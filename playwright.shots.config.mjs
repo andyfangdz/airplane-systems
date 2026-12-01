@@ -60,6 +60,13 @@ const views = [
       if (ac === "engines" && /^[a-z0-9-]+$/.test(sys ?? "") && existsSync(join(ROOT, "engines", sys, "spec.ts"))) {
         return [`engines/${sys}`];
       }
+      if (
+        ac === "maneuvers" &&
+        sys &&
+        /^[a-z0-9-]+$/.test(sys) &&
+        existsSync(join(ROOT, "app/maneuvers", sys, "page.tsx"))
+      )
+        return [`maneuvers/${sys}`];
       if (ac === "all") return ids.flatMap((id) => systemsOf(id).map((s) => `${id}/${s}`));
       if (!ids.includes(ac)) throw new Error(`Unknown airplane "${ac}" (one of ${ids.join(", ")}, or "all")`);
       if (sys) {

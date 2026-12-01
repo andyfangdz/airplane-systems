@@ -1,12 +1,9 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useAircraft } from "@/lib/fleet";
-import { ENGINES } from "@/engines";
-import { COMPONENTS } from "@/engines/components";
-import { FDR_REPLAYS } from "@/fdr";
 import { FLEET_INDEX } from "@/lib/fleet-index";
 import { Picker } from "./Picker";
-import { componentEntries, engineEntries, replayEntries } from "./pickerEntries";
+import { studyGroups } from "./pickerEntries";
 
 /**
  * The airplane pages' picker. Each airplane is its own route: picking one navigates to its overview (without this page's
@@ -20,19 +17,13 @@ export function Fleet() {
     <Picker
       current={current}
       kind="airplane"
-      groups={[
-        {
-          label: "Airplanes",
-          entries: FLEET_INDEX.map((a) => ({
-            ...a,
-            current: a.id === current.id,
-            onPick: () => router.push(`/${a.id}/overview`),
-          })),
-        },
-        { label: "Engines", entries: engineEntries(ENGINES) },
-        { label: "Components", entries: componentEntries(COMPONENTS), compact: true },
-        { label: "Flight data", entries: replayEntries(FDR_REPLAYS), compact: true },
-      ]}
+      groups={studyGroups({
+        airplanes: FLEET_INDEX.map((a) => ({
+          ...a,
+          current: a.id === current.id,
+          onPick: () => router.push(`/${a.id}/overview`),
+        })),
+      })}
     />
   );
 }

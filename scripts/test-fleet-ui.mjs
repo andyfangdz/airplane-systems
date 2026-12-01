@@ -70,7 +70,7 @@ test("fleet picker, keyboard, touch and camera preservation", async ({
     await trigger.getByText("Choose a model", { exact: true }).isVisible(),
     "The control explicitly names the switching action",
   );
-  const dialog = page.getByRole("dialog", { name: "Choose an airplane, engine, component or flight data replay" });
+  const dialog = page.getByRole("dialog", { name: "Choose a model" });
   const choices = dialog.getByRole("group", { name: "Airplanes" }).getByRole("button");
   const waitForClosed = async () => {
     await dialog.waitFor({ state: "hidden" });
@@ -113,6 +113,10 @@ test("fleet picker, keyboard, touch and camera preservation", async ({
   assert.deepEqual(await replays.evaluateAll((links) => links.map((a) => a.getAttribute("href"))), [
     "/fdr/c5-diego-garcia",
   ]);
+  const maneuvers = dialog.getByRole("group", { name: "Maneuvers" }).getByRole("link");
+  assert.deepEqual(await maneuvers.evaluateAll((links) => links.map((a) => a.getAttribute("href"))), [
+    "/maneuvers/eights-on-pylons",
+  ]);
   for (const link of await replays.all()) assert.ok((await link.boundingBox()).height >= 44);
   assert.equal(await trigger.getAttribute("aria-expanded"), "true");
   assert.equal(await dialog.getByRole("button", { pressed: true }).count(), 1);
@@ -134,6 +138,8 @@ test("fleet picker, keyboard, touch and camera preservation", async ({
   await page.keyboard.press("ArrowDown");
   assert.ok(await choices.nth(1).evaluate((el) => el === document.activeElement));
   await page.keyboard.press("End");
+  assert.ok(await maneuvers.last().evaluate((el) => el === document.activeElement));
+  for (let i = 0; i < (await maneuvers.count()); i++) await page.keyboard.press("ArrowUp");
   assert.ok(
     await replays.last().evaluate((el) => el === document.activeElement),
     "The engines, the components and then the replays follow the airplanes",
@@ -147,7 +153,11 @@ test("fleet picker, keyboard, touch and camera preservation", async ({
   assert.ok(await engines.last().evaluate((el) => el === document.activeElement), "The components follow the engines");
   for (let i = 0; i < (await engines.count()); i++) await page.keyboard.press("ArrowUp");
   assert.ok(await choices.last().evaluate((el) => el === document.activeElement));
-  for (let i = 0; i < (await engines.count()) + (await components.count()) + (await replays.count()) + 1; i++)
+  for (
+    let i = 0;
+    i < (await engines.count()) + (await components.count()) + (await replays.count()) + (await maneuvers.count()) + 1;
+    i++
+  )
     await page.keyboard.press("ArrowDown");
   assert.ok(await choices.nth(0).evaluate((el) => el === document.activeElement));
   await page.keyboard.press("Home");

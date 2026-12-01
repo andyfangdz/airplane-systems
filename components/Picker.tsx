@@ -26,7 +26,7 @@ export function Picker({
   groups,
 }: {
   current: { name: string; sub: string };
-  kind: "airplane" | "engine" | "component" | "replay";
+  kind: "airplane" | "engine" | "component" | "replay" | "maneuver";
   groups: { label: string; entries: PickerEntry[]; compact?: boolean }[];
 }) {
   const menu = useRef<HTMLDivElement>(null);
@@ -34,7 +34,6 @@ export function Picker({
   const id = useId();
   const [open, setOpen] = useState(false);
   const touchClick = useTouchClick();
-  // the menu offers airplanes, engines, components and flight data replays; the label names what this page shows
   const label = "Choose a model";
 
   useLayoutEffect(() => {
@@ -79,7 +78,7 @@ export function Picker({
         Object.assign(panel.style, { left: `${x}px`, top: `${y}px` });
         if (placed) return;
         placed = true;
-        // the entry shown can sit below a scrolling menu's fold (the flight data replays end it): scroll the menu,
+        // the entry shown can sit below a scrolling menu's fold: scroll the menu,
         // and only the menu, to it once its height is set
         const shown = panel.querySelector('[aria-pressed="true"]');
         if (!shown) return;
@@ -138,7 +137,7 @@ export function Picker({
         className="fleet-menu"
         popover="auto"
         role="dialog"
-        aria-label="Choose an airplane, engine, component or flight data replay"
+        aria-label={label}
         onToggle={(event) => setOpen(event.newState === "open")}
         onBlur={(event) => {
           // Safari can blur a tapped option without focusing its replacement. Hiding now would swallow the click.

@@ -69,8 +69,7 @@ const test = baseTest.extend({
 // Only this suite exercises the production worker; other suites must retain their network fault injection.
 test.use({ serviceWorkers: "allow" });
 
-const picker = (page) =>
-  page.getByRole("dialog", { name: "Choose an airplane, engine, component or flight data replay" });
+const picker = (page) => page.getByRole("dialog", { name: "Choose a model" });
 
 async function openPicker(page) {
   await page.getByRole("button", { name: /^Choose a model/ }).click();
@@ -260,6 +259,7 @@ test("the installed study pack opens and renders unvisited models offline", asyn
     "/engines/o360",
     "/components/piston-cylinder",
     "/fdr/c5-diego-garcia",
+    "/maneuvers/eights-on-pylons",
   ])
     expect(inventory.routes[route]).toBeTruthy();
   const font = inventory.files.find((file) => file.url.endsWith(".woff2"));

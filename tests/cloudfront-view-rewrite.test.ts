@@ -5,6 +5,7 @@ import { AIRCRAFT_IDS } from "@/lib/systems";
 import { VIEW_PATHS } from "@/aircraft/metas";
 import { ENGINE_IDS } from "@/engines";
 import { COMPONENT_IDS } from "@/engines/components";
+import { MANEUVERS } from "@/maneuvers";
 import { FDR_IDS } from "@/fdr";
 
 // Read through fs below. Listing it to Vite (never loading it) makes it a dependency, so `vitest --changed` reruns this
@@ -61,6 +62,13 @@ describe("CloudFront viewer-request view rule", () => {
     expect(run("/fdr/nope").result.uri).toBe("/fdr/nope");
     expect(run(`/fdr/${COMPONENT_IDS[0]}`).result.uri).toBe(`/fdr/${COMPONENT_IDS[0]}`);
     expect(run(`/components/${FDR_IDS[0]}`).result.uri).toBe(`/components/${FDR_IDS[0]}`);
+  });
+
+  it.each(MANEUVERS)("serves the exported maneuver $id and canonicalizes its trailing slash", ({ id }) => {
+    const path = `/maneuvers/${id}`;
+    expect(run(path).result.uri).toBe(path + ".html");
+    expect(run(path + "/").result.headers.location.value).toBe(path);
+    expect(run("/maneuvers/unknown").result.uri).toBe("/maneuvers/unknown");
   });
 
   it("maps an unknown system to a file the export doesn't have, so the origin answers 404", () => {
