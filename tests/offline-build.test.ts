@@ -33,7 +33,16 @@ async function fixture() {
   await put(root, "aircraft/views.json", JSON.stringify([{ id: "plane", systems: ["fuel"] }]));
   await put(root, ".next/BUILD_ID", "fixture-build");
   const routes: Record<string, object> = {};
-  for (const route of ["/", "/plane", "/plane/fuel", "/engines/demo", "/components/demo", "/fdr/demo", "/login"]) {
+  for (const route of [
+    "/",
+    "/plane",
+    "/plane/fuel",
+    "/engines/demo",
+    "/components/demo",
+    "/fdr/demo",
+    "/maneuvers/demo",
+    "/login",
+  ]) {
     const key = route === "/" ? "index" : route.slice(1);
     routes[route] = { routeType: "page", initialRevalidateSeconds: false };
     await put(root, `.next/server/app/${key}.html`, `<!doctype html><title>${route}</title>`);
@@ -97,7 +106,16 @@ async function adapterFixture() {
       fallback: { filePath: await relocate(pathname, source), initialRevalidate: false },
     });
   };
-  for (const route of ["/", "/plane", "/plane/fuel", "/engines/demo", "/components/demo", "/fdr/demo", "/login"]) {
+  for (const route of [
+    "/",
+    "/plane",
+    "/plane/fuel",
+    "/engines/demo",
+    "/components/demo",
+    "/fdr/demo",
+    "/maneuvers/demo",
+    "/login",
+  ]) {
     const key = route === "/" ? "index" : route.slice(1);
     await prerender(route, `.next/server/app/${key}.html`);
     await prerender(`/${key}.rsc`, `.next/server/app/${key}.rsc`);
@@ -151,6 +169,7 @@ describe("production offline pack", () => {
       "/components/demo",
       "/engines/demo",
       "/fdr/demo",
+      "/maneuvers/demo",
       "/plane",
       "/plane/fuel",
     ]);
@@ -253,6 +272,7 @@ describe("Next adapter offline publication", () => {
       "/components/demo",
       "/engines/demo",
       "/fdr/demo",
+      "/maneuvers/demo",
       "/plane",
       "/plane/fuel",
     ]);

@@ -1,0 +1,122 @@
+.maneuver-panel h2 {
+  margin: 0 0 10px;
+  font: 600 21px/1.15 var(--f-disp);
+}
+.maneuver-panel p {
+  margin: 9px 0;
+}
+.maneuver-panel .maneuver-intro {
+  margin: 0 0 18px;
+  font-size: 17px;
+  line-height: 1.4;
+}
+.maneuver-panel section {
+  padding: 16px 0;
+  border-top: 1px solid var(--rule);
+}
+.maneuver-phases,
+.maneuver-wind,
+.maneuver-playback,
+.maneuver-key {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.maneuver-phases,
+.maneuver-wind {
+  flex-wrap: wrap;
+}
+.maneuver-panel button {
+  cursor: pointer;
+  padding: 6px 9px;
+  border: 1px solid var(--rule);
+  background: var(--panel2);
+  border-radius: 4px;
+  font: 600 14px/1.3 var(--f-body);
+}
+.maneuver-panel button[aria-pressed="true"],
+.maneuver-playback button {
+  background: var(--accent);
+  color: var(--on-accent);
+  border-color: var(--accent);
+}
+.maneuver-panel .maneuver-cue {
+  min-height: 3em;
+  margin: 13px 0 10px;
+}
+.maneuver-playback {
+  gap: 12px;
+}
+.maneuver-playback button {
+  min-width: 78px;
+}
+.maneuver-playback input {
+  accent-color: var(--accent);
+  flex: 1;
+  min-width: 0;
+}
+.maneuver-data {
+  display: grid;
+  grid-template-columns: 1fr 1.2fr;
+  margin: 14px 0 10px;
+  background: var(--panel2);
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+}
+.maneuver-data div {
+  padding: 10px 12px;
+}
+.maneuver-data div + div {
+  border-left: 1px solid var(--rule);
+}
+.maneuver-data dt {
+  font-size: 13px;
+  color: var(--muted);
+}
+.maneuver-data dd {
+  margin: 0;
+  font: 500 25px/1.3 var(--f-mono);
+}
+.maneuver-data small {
+  font: 14px var(--f-body);
+  color: var(--muted);
+}
+.maneuver-sources a {
+  display: block;
+  margin: 6px 0;
+  color: var(--accent);
+  text-underline-offset: 2px;
+}
+.maneuver-sources p {
+  font-size: 13px;
+  color: var(--muted);
+}
+.maneuver-key {
+  flex-wrap: wrap;
+  gap: 6px 15px;
+  background: var(--panel);
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  padding: 7px 10px;
+  font-size: 13px;
+}
+.maneuver-key span::before {
+  display: inline-block;
+  content: "";
+  width: 18px;
+  border-top: 3px solid #197cba;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+.maneuver-key span:nth-child(2)::before {
+  border-top: 2px dashed var(--muted);
+}
+.maneuver-key span:nth-child(3)::before {
+  border-color: #e46922;
+}
+@media (pointer: coarse) {
+  .maneuver-panel button,
+  .maneuver-playback input {
+    min-height: 44px;
+  }
+}

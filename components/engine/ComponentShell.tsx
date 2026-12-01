@@ -6,13 +6,11 @@
  * The layout is the engine page's (engine.css).
  */
 import { useState, type ReactNode } from "react";
-import { ENGINES } from "@/engines";
-import { COMPONENTS, componentById } from "@/engines/components";
-import { FDR_REPLAYS } from "@/fdr";
+import { componentById } from "@/engines/components";
 import { useNarrowLayout } from "@/lib/view";
 import { useCollapsed } from "@/lib/panels";
 import { Picker, type PickerEntry } from "../Picker";
-import { airplaneLinks, componentEntries, engineEntries, replayEntries } from "../pickerEntries";
+import { studyGroups } from "../pickerEntries";
 import { ModelSizeToggle, ThemeButton } from "../ui/chrome";
 import { useScenarioMarks } from "../ui/controls";
 import { ModelPanelToggle, StageResetButton, useTheme } from "./chrome";
@@ -29,14 +27,6 @@ export interface ShellParts {
   panel: ReactNode;
 }
 
-/** The picker's groups on a simulation page, marking the one shown. */
-export const simulationGroups = (current: { component?: string; replay?: string }) => [
-  { label: "Airplanes", entries: airplaneLinks() },
-  { label: "Engines", entries: engineEntries(ENGINES) },
-  { label: "Components", entries: componentEntries(COMPONENTS, current.component), compact: true },
-  { label: "Flight data", entries: replayEntries(FDR_REPLAYS, current.replay), compact: true },
-];
-
 export function SimulationShell({
   id,
   current,
@@ -49,7 +39,7 @@ export function SimulationShell({
 }: ShellParts & {
   id: string;
   current: { name: string; sub: string };
-  kind: "component" | "replay";
+  kind: "component" | "replay" | "maneuver";
   groups: { label: string; entries: PickerEntry[]; compact?: boolean }[];
 }) {
   const narrow = useNarrowLayout();
@@ -105,7 +95,7 @@ export function ComponentShell({ id, ...parts }: ShellParts & { id: string }) {
       id={id}
       current={componentById(id)!}
       kind="component"
-      groups={simulationGroups({ component: id })}
+      groups={studyGroups({ component: id })}
       {...parts}
     />
   );

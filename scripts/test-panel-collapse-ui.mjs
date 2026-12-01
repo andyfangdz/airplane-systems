@@ -97,7 +97,7 @@ test(
 test("Duo headers collapse in place and give their height back to the scene", phoneOnly, async ({ page }) => {
   const rail = page.locator(".rail");
   const picker = rail.getByRole("button", { name: /^Choose a model/ });
-  const dialog = page.getByRole("dialog", { name: "Choose an airplane, engine, component or flight data replay" });
+  const dialog = page.getByRole("dialog", { name: "Choose a model" });
   const checkButtons = async (collapsed = false) => {
     const controls = await rail
       .locator(".fleet-trigger:visible, .rail-settings .tb:visible, .panel-toggle:visible")

@@ -6,11 +6,9 @@
  */
 import dynamic from "next/dynamic";
 import { useCollapsed } from "@/lib/panels";
-import { ENGINES, engineById } from "@/engines";
-import { COMPONENTS } from "@/engines/components";
-import { FDR_REPLAYS } from "@/fdr";
+import { engineById } from "@/engines";
 import { Picker } from "../Picker";
-import { airplaneLinks, componentEntries, engineEntries, engineSub, replayEntries } from "../pickerEntries";
+import { engineSub, studyGroups } from "../pickerEntries";
 import { ThemeButton } from "../ui/chrome";
 import { useScenarioMarks } from "../ui/controls";
 import { ModelPanelToggle, useTheme } from "./chrome";
@@ -39,12 +37,7 @@ export default function EngineApp({ id }: { id: string }) {
           <Picker
             current={{ name: spec.name, sub: engineSub(spec) }}
             kind="engine"
-            groups={[
-              { label: "Airplanes", entries: airplaneLinks() },
-              { label: "Engines", entries: engineEntries(ENGINES, spec.id) },
-              { label: "Components", entries: componentEntries(COMPONENTS), compact: true },
-              { label: "Flight data", entries: replayEntries(FDR_REPLAYS), compact: true },
-            ]}
+            groups={studyGroups({ engine: spec.id })}
           />
           <ThemeButton />
         </div>
