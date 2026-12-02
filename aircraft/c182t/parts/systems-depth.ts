@@ -7,6 +7,7 @@
 import { glowAnim, brakeAmount } from "@/lib/anims";
 import { type InstanceKey, type PartSpec } from "@/lib/catalogue";
 import { box, cyl, tubeGeo } from "../geometry";
+import { tankFiller, tankVentValve } from "./fuel";
 import { DEPTH as D } from "../depth-anchors";
 import { EL, P3, S, cAt, part, wp } from "./catalogue";
 import type { Vec3 } from "@/lib/math";
@@ -332,7 +333,7 @@ for (const side of [-1, 1])
 
 /* Fuel vent valve internals and float gauging; existing supply/return stack and ten sump drains remain. */
 for (const side of [-1, 1]) {
-  const vent = wp(side * 97, 0.3, 0);
+  const vent = tankVentValve(side);
   unit(
     ["fuel-vent-check-valve", side],
     "Fuel vent check valve",
@@ -370,7 +371,7 @@ for (const side of [-1, 1]) {
   unit(
     ["filler-cap-vacuum-relief", side],
     "Filler-cap vacuum relief",
-    wp(side * 92, 0.2, 1, -0.05),
+    tankFiller(side, -0.05),
     [0.02, 0.015, 0.02],
     ["fuel"],
     "Vacuum-vented filler cap permits air entry if normal wing vents obstruct; pressure relief/bypass is a distinct function in vent valve (POH 7-44; MM 28-20-00 p. 206).",

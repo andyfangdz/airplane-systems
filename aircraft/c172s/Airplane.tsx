@@ -15,7 +15,7 @@ import { D2R, clamp, type Vec3 } from "@/lib/math";
 import { useView } from "@/lib/view";
 import { drawMfdScreen, drawOff, drawPfdScreen, drawStbyAtt, drawStbyAlt, drawStbyAsi } from "./displays";
 import { FLOWS, cabinAirColor, flowRates, isCabinAir } from "./flows";
-import { DOORS, Z, loft, sided, windowOutlines, wingSec } from "./geometry";
+import { AF, DOORS, TANK_BL, windowOutlines } from "./geometry";
 import { live } from "./model";
 import { DOOR_POSE, doorTarget, CAT, LIGHTS, NOSE, NOSE_CASTER, P3, PROP, YOKES, surfacePivot } from "./parts";
 import { NAV3_BL } from "../cessna/faceplate";
@@ -203,13 +203,7 @@ const TANKS: TankSpec[] = (
   ] as const
 ).map(([k, s]) => ({
   key: k,
-  geo: () =>
-    loft(
-      sided(
-        [23, 40, 60, 80, 95].map((b) => wingSec(s * Z(b), 0.12, 0.62, 0.82)),
-        s,
-      ),
-    ),
+  geo: () => AF.wingFuelBay(s, TANK_BL),
   level: () => {
     const f = useC172.getState().s.fuel;
     return ((k === "L" ? f.qL : f.qR) + 1.5) / 28;

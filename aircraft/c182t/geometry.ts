@@ -120,6 +120,8 @@ export const SPEC: CessnaSpec = {
   rudderBottom: 46.5,
 };
 
+/** Integral tank end ribs (wing stations in inches, MM 12-14-01 p. 301). */
+export const TANK_BL = [23.62, 85.96] as const;
 export const AF = cessnaAirframe(SPEC);
 export const {
   X,

@@ -2,16 +2,24 @@
 /** C172S catalogue: fuel system (POH Figure 7-6). */
 import type { Vec3 } from "@/lib/math";
 import { glowAnim as glow, pushPull } from "@/lib/anims";
-import { X, box, cyl, sph, tubeGeo } from "../geometry";
+import { TANK_BL, X, box, cyl, sph, tubeGeo } from "../geometry";
 import { P3, part, S, EL, wp } from "./catalogue";
 
 /* ---------- fuel system (POH Figure 7-6) ---------- */
+export const tankOutlet = (s: number) => wp(s * TANK_BL[0], 0.32, -1, 0.022);
 const FUEL = "#2F7FE6";
+/** The crossover joins the inboard ends of the two wet bays. Fitting offsets schematic. */
+export const tankVentPath = [
+  wp(-TANK_BL[0], 0.36, 1, -0.022),
+  wp(-10, 0.36, 1, -0.04),
+  wp(10, 0.36, 1, -0.04),
+  wp(TANK_BL[0], 0.36, 1, -0.022),
+];
 [1, -1].forEach((s) => {
   part(() => cyl(0.04, 0.012), ["fuel"], {
     instance: [s],
     id: "parts.fuel.fuel-filler-cap.001",
-    pos: wp(s * 36, 0.2, 1, 0.006),
+    pos: wp(s * 36, 0.39, 1, 0.006),
     color: FUEL,
     name: "Fuel filler cap",
     note: "Top of each wing near the inboard end of the tank (BL ≈ 36, scaled from the Figure 1-1 top view), within reach of the refueling steps and assist handles on the forward fuselage (POH 4-3). Placard FUEL 100LL / 100 MIN. GRADE, 26.5 gal usable, 17.5 gal to the bottom of the filler indicator tab. Caps are vacuum vented (POH 2-24, 7-44).",
@@ -21,7 +29,7 @@ const FUEL = "#2F7FE6";
   part(() => box(0.02, 0.05, 0.02), ["fuel"], {
     instance: [s],
     id: "parts.fuel.reduced-capacity-filler-tab.002",
-    pos: wp(s * 36, 0.2, 1, -0.04),
+    pos: wp(s * 36, 0.39, 1, -0.04),
     color: "#7EB3F5",
     name: "Reduced capacity filler tab",
     note: "Inside the filler neck: filling to its bottom edge gives 17.5 gal usable per tank (POH 7-44).",
@@ -29,7 +37,7 @@ const FUEL = "#2F7FE6";
   part(() => box(0.03, 0.03, 0.03), ["fuel"], {
     instance: [s],
     id: "parts.fuel.tank-outlet-screen.003",
-    pos: wp(s * 23.5, 0.28, -1, 0.02),
+    pos: tankOutlet(s),
     color: FUEL,
     name: "Tank outlet screen",
     note: "At each tank outlet (Fig. 7-6). At 1/4 tank or less, prolonged uncoordinated flight can uncover the outlets (POH 7-45).",
@@ -46,38 +54,40 @@ const FUEL = "#2F7FE6";
   });
   (
     [
-      ["row-001", 24],
-      ["row-002", 42],
-      ["row-003", 60],
-      ["row-004", 78],
-      ["row-005", 94],
+      ["row-001", 33, 0.62],
+      ["row-002", 37.5, 0.31],
+      ["row-003", 55.8, 0.62],
+      ["row-004", 63.8, 0.53],
+      ["row-005", 63.8, 0.31],
     ] as const
-  ).forEach(([rowKey1, b], i) =>
+  ).forEach(([rowKey1, b, chord], i) =>
     part(() => sph(0.018), ["fuel"], {
       id: "parts.fuel.fuel-tank-sump-drain.005",
       instance: [s, rowKey1],
-      pos: wp(s * b, 0.5, -1, -0.012),
+      pos: wp(s * b, chord, -1, -0.012),
       color: "#0B3A80",
       name: "Fuel tank sump drain",
-      note: "Figure 7-6 labels “Fuel Tank Drain Valve (5 Total)” under each tank. Sample every sump before each flight and after refueling (POH 7-46, 4-7).",
+      note: "Figure 7-6 labels “Fuel Tank Drain Valve (5 Total)” under each tank. Sample every sump before each flight and after refueling (POH 7-46, 4-7). Locations scaled from MM 28-20-00 Fig. 202.",
       ext: true,
       pin: s > 0 && i === 0,
     }),
   );
 });
-part(
-  () =>
-    tubeGeo([wp(-23, 0.15, 1, -0.02), wp(-8, 0.15, 1, -0.04), wp(8, 0.15, 1, -0.04), wp(23, 0.15, 1, -0.02)], 0.006),
-  ["fuel"],
-  {
-    id: "parts.fuel.fuel-vent-interconnect.006",
-    color: "#7EB3F5",
-    name: "Fuel vent interconnect",
-    note: "Interconnecting vent line between the tanks (POH 7-44). Fuel can slosh between nearly full tanks if the wings aren't level — park with the selector on LEFT or RIGHT (POH 4-22).",
-    pin: true,
-  },
-);
-part(() => tubeGeo([wp(-92, 0.3, -1, 0.01), wp(-92, 0.3, -1, -0.08)], 0.008), ["fuel"], {
+part(() => tubeGeo(tankVentPath, 0.006, 0), ["fuel"], {
+  id: "parts.fuel.fuel-vent-interconnect.006",
+  color: "#7EB3F5",
+  name: "Fuel vent interconnect",
+  note: "Interconnecting vent line between the tanks (POH 7-44). Fuel can slosh between nearly full tanks if the wings aren't level — park with the selector on LEFT or RIGHT (POH 4-22).",
+  pin: true,
+});
+const ventElbow = wp(-92, 0.3, -1, 0.01);
+part(() => tubeGeo([wp(-TANK_BL[1], 0.3), ventElbow], 0.008, 0), ["fuel"], {
+  id: "parts.fuel.tank-vent-line",
+  name: "Tank vent line",
+  color: FUEL,
+  note: "The left tank vents through the lower wing near the lift strut (POH 7-44). Internal route schematic.",
+});
+part(() => tubeGeo([ventElbow, wp(-92, 0.3, -1, -0.08)], 0.008), ["fuel"], {
   id: "parts.fuel.overboard-fuel-vent-check-valve.007",
   color: FUEL,
   name: "Overboard fuel vent (check valve)",

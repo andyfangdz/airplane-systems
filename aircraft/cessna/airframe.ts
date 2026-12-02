@@ -30,6 +30,9 @@ import {
 import { V, clamp, lerp, toVec3, type Vec3 } from "@/lib/math";
 
 export const IN = 0.0254;
+/** Schematic chord fractions shared by the spar webs, wet bays and strut fittings. */
+export const FRONT_SPAR = 0.25;
+export const REAR_SPAR = 0.655;
 
 export interface CessnaSpec {
   cowlInlets: CowlInlet[];
@@ -236,6 +239,10 @@ export function cessnaAirframe(S: CessnaSpec) {
       ),
     );
 
+  /** Fit the liquid just inside the spar webs and end ribs, beneath the rib flanges. */
+  const wingFuelBay = (side: number, ends: readonly [number, number]) =>
+    wingLoft(side, ends.map(Z), FRONT_SPAR + 0.004, REAR_SPAR - 0.004, 0.86);
+
   /** Window outline (list of [FS, h] in inches) projected onto both sides of the skin. */
   const projectLoop = (pts: number[][], side: number, step = 0.03) =>
     densify(
@@ -293,6 +300,7 @@ export function cessnaAirframe(S: CessnaSpec) {
     wingSec: WING.sec,
     wingStations,
     wingLoft,
+    wingFuelBay,
     sLE,
     sC,
     SY,

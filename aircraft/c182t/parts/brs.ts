@@ -10,6 +10,7 @@ import type { PartAnim } from "@/lib/catalogue";
 import { curveOf } from "@/lib/geometry";
 import type { Vec3 } from "@/lib/math";
 import { RELEASE_T, ROCKET_T, TAUT_T, strapOut } from "../brs";
+import { FRONT_SPAR } from "../../cessna/airframe";
 import { X, Z, box, cyl, sph, topY, tubeGeo, wingP } from "../geometry";
 import { live } from "../model";
 import { P3, S, part } from "./catalogue";
@@ -163,8 +164,7 @@ part(() => cyl(0.014, 0.06), ["brs"], {
 });
 
 /* ---------- front harness straps (IM p. 1-2) ---------- */
-/** Chord fraction of the front carry-through spar (structure.ts), where the wings attach at the cabin top. */
-const FSPAR = 0.25;
+
 /** Rear-window slot the straps leave the cabin through: on the centreline near the window's top edge (IM Fig. 2). */
 const SLOT_FS = 92;
 /**
@@ -183,7 +183,7 @@ export const frontStrap = (s: number): Vec3[] => {
     const p = wingP(s * Z(10 + 12 * (1 - c)), c, 1);
     pts.push([p.x, p.y + 0.015, p.z]);
   }
-  const fit = wingP(s * Z(22), FSPAR, 1);
+  const fit = wingP(s * Z(22), FRONT_SPAR, 1);
   pts.push([fit.x, fit.y + 0.015, fit.z]);
   return pts;
 };

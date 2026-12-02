@@ -25,7 +25,16 @@ export const { P3, P: PV } = AF;
  * labels instead of piling them up around the firewall, the cockpit and the tail.
  */
 const QUIET: Partial<Record<SysId, string[]>> = {
-  airframe: ["Refueling step", "Assist handle", "Leveling screws", "Tail tiedown ring"],
+  airframe: [
+    "Forward door-post bulkhead",
+    "Main gear bulkhead",
+    "Engine mount stringer",
+    "Tailcone stringer",
+    "Refueling step",
+    "Assist handle",
+    "Leveling screws",
+    "Tail tiedown ring",
+  ],
   controls: [
     "Static discharger",
     "Elevator balance weight",
@@ -55,7 +64,7 @@ const QUIET: Partial<Record<SysId, string[]>> = {
   cabin: [
     "Main gear step bracket",
     "Tow bar (stowed)",
-    "Aft baggage wall — FS 108",
+    "Baggage extension frame — FS 108",
     "Front passenger seat",
     "Control lock",
     "Stall warning horn",

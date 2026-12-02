@@ -209,3 +209,7 @@ box's size are illustrative; the fiberglass strap fairing is not drawn. In the d
 only the order of events, the eight-second fuse (shown starting at line stretch) and the ≈ 10° nose-down touchdown
 attitude come from the manual. Rocket and line-stretch times, the inflation rate, the nose-low angle on the short rear
 section and the canopy's drawn size (the shared 2,400 ft² CAPS canopy) are illustrative.
+
+## Airframe cutaway
+
+POH 7-5 identifies the carry-through spars, front and rear door-post bulkheads, main gear forgings and four engine mount stringers. The Model 182/T182 maintenance manual describes formed bulkheads, longitudinal stringers, rib flanges, spar caps and sheet webs (51-10-00 p. 1). Fuselage and wing stations follow 6-15-00 Figs. 1–2. The integral bay extends from WS 23.62 to 85.96 between the spars (12-14-01 p. 301). The five drain positions per wing are scaled from 28-20-00 Fig. 203. Chord positions, structural sections, rib openings and individual stringer runs are schematic. [182SMM14](https://www.aeroelectric.com/Reference_Docs/Cessna/cessna-maintenance-manuals/Cessna_182S_1997on_MM_182SMM.pdf)
