@@ -23,7 +23,7 @@ import {
   drawStbyAsi,
 } from "./displays";
 import { FLOWS, cabinAirColor, flowRates, isCabinAir } from "./flows";
-import { DOORS, Z, loft, sided, windowOutlines, wingSec } from "./geometry";
+import { AF, DOORS, TANK_BL, windowOutlines } from "./geometry";
 import { live } from "./model";
 import {
   DOOR_POSE,
@@ -37,7 +37,6 @@ import {
   NOSE_RAKE,
   P3,
   PROP,
-  TANK_BL,
   YOKES,
   surfacePivot,
 } from "./parts";
@@ -332,13 +331,7 @@ const TANKS: TankSpec[] = (
   ] as const
 ).map(([k, s]) => ({
   key: k,
-  geo: () =>
-    loft(
-      sided(
-        [TANK_BL[0], 40, 60, 80, TANK_BL[1]].map((b) => wingSec(s * Z(b), 0.12, 0.62, 0.82)),
-        s,
-      ),
-    ),
+  geo: () => AF.wingFuelBay(s, TANK_BL),
   level: () => {
     const f = st().s.fuel;
     return ((k === "L" ? f.qL : f.qR) + 2.5) / 46;

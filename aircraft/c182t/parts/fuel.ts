@@ -2,16 +2,30 @@
 /** C182T catalogue: fuel system (POH Figure 7-6, 7-38 – 7-46). */
 import type { Vec3 } from "@/lib/math";
 import { glowAnim as glow } from "@/lib/anims";
-import { box, cyl, sph, tubeGeo } from "../geometry";
+import { TANK_BL, box, cyl, sph, tubeGeo } from "../geometry";
 import { EL, P3, S, cAt, part, wp } from "./catalogue";
 
 /* ---------- fuel system (POH Figure 7-6, 7-38 – 7-46) ---------- */
 const FUEL = "#2F7FE6";
-/** Integral tank span (BL, in) used by the tank volumes in Airplane.tsx: between the spars of the constant-chord inboard panel. */
-export const TANK_BL = [24, 100] as const;
+/** The crossover joins the inboard ends of the two wet bays. Fitting offsets schematic. */
+export const tankVentPath = [
+  wp(-TANK_BL[0], 0.36, 1, -0.022),
+  wp(-10, 0.36, 1, -0.04),
+  wp(10, 0.36, 1, -0.04),
+  wp(TANK_BL[0], 0.36, 1, -0.022),
+];
+export { TANK_BL };
+const tankOutlet = (s: number) => wp(s * TANK_BL[0], 0.62, -1, 0.02);
+export const tankFiller = (s: number, offset: number) => wp(s * 47, 0.4, 1, offset);
+export const tankVentValve = (s: number) => wp(s * TANK_BL[1], 0.3, 0);
+export const overboardVentPath = (s: number) => [
+  wp(s * 100, 0.38, -1, -0.07),
+  wp(s * 100, 0.36, -1, 0.01),
+  tankVentValve(s),
+];
 /** Schematic aft-doorpost route, shared by the pipe and its fuel particles; the upper elbow enters under the wing root. */
 export const fuelManifoldPath = (s: number): Vec3[] => [
-  wp(s * 24.5, 0.62, -1, 0.02),
+  tankOutlet(s),
   P3(68, s * 16, 80.3),
   P3(68, s * 16, 76),
   P3(68, s * 19.4, 30),
@@ -23,7 +37,7 @@ export const fuelManifoldPath = (s: number): Vec3[] => [
   part(() => cyl(0.04, 0.012), ["fuel"], {
     instance: [s],
     id: "parts.fuel.fuel-filler-cap.001",
-    pos: wp(s * 92, 0.2, 1, 0.006),
+    pos: tankFiller(s, 0.006),
     color: FUEL,
     name: "Fuel filler cap",
     note: "Top of each wing. Placard: FUEL 100LL/100 MIN. GRADE AVIATION GASOLINE CAP. 43.5 U.S. GAL. USABLE, CAP. 32.0 U.S. GAL. USABLE TO BOTTOM OF FILLER INDICATOR TAB. Vacuum-vented caps open if the overboard vents block (POH 2-19, 7-44).",
@@ -33,7 +47,7 @@ export const fuelManifoldPath = (s: number): Vec3[] => [
   part(() => box(0.02, 0.05, 0.02), ["fuel"], {
     instance: [s],
     id: "parts.fuel.filler-indicator-tab.002",
-    pos: wp(s * 92, 0.2, 1, -0.04),
+    pos: tankFiller(s, -0.04),
     color: "#7EB3F5",
     name: "Filler indicator tab",
     note: "Inside the filler neck: filling to its bottom gives 32.0 gal usable per tank (64.0 total) (POH 7-39).",
@@ -41,7 +55,7 @@ export const fuelManifoldPath = (s: number): Vec3[] => [
   part(() => box(0.03, 0.03, 0.03), ["fuel"], {
     instance: [s],
     id: "parts.fuel.tank-outlet-screen.003",
-    pos: wp(s * 24.5, 0.62, -1, 0.02),
+    pos: tankOutlet(s),
     color: FUEL,
     name: "Tank outlet screen",
     note: "Aft inboard corner of each tank: “aft pickup only” into the fuel manifold in the aft door post (POH 7-40). With ¼ tank or less, slips or skids can uncover the outlet (POH 7-39).",
@@ -58,26 +72,34 @@ export const fuelManifoldPath = (s: number): Vec3[] => [
   });
   (
     [
-      ["row-001", 26],
-      ["row-002", 44],
-      ["row-003", 62],
-      ["row-004", 80],
-      ["row-005", 97],
+      ["row-001", 26, 0.62],
+      ["row-002", 30, 0.29],
+      ["row-003", 55.5, 0.62],
+      ["row-004", 84, 0.29],
+      ["row-005", 84, 0.52],
     ] as const
-  ).forEach(([rowKey1, b], i) =>
+  ).forEach(([rowKey1, b, chord], i) =>
     part(() => sph(0.018), ["fuel"], {
       id: "parts.fuel.fuel-tank-sump-quick-drain.005",
       instance: [s, rowKey1],
-      pos: wp(s * b, 0.5, -1, -0.012),
+      pos: wp(s * b, chord, -1, -0.012),
       color: "#0B3A80",
       name: "Fuel tank sump quick drain",
-      note: "Figure 7-6 labels “DRAIN VALVE (5 TOTAL)” under each tank; the checklist drains “each sump location” on both wings (POH 4-9, 4-11). Their exact positions are not in the POH.",
+      note: "Figure 7-6 labels “DRAIN VALVE (5 TOTAL)” under each tank; the checklist drains “each sump location” on both wings (POH 4-9, 4-11). Positions scaled from MM 28-20-00 Fig. 203.",
       ext: true,
       pin: s > 0 && i === 0,
     }),
   );
   // overboard vent: below the wing behind the strut, slightly below the upper strut attach point (POH 7-44)
-  part(() => tubeGeo([wp(s * 100, 0.36, -1, 0.01), wp(s * 100, 0.38, -1, -0.07)], 0.007), ["fuel"], {
+  const [outlet, elbow, valve] = overboardVentPath(s);
+  part(() => tubeGeo([valve, elbow], 0.007, 0), ["fuel"], {
+    id: "parts.fuel.tank-vent-line",
+    instance: [s],
+    name: "Tank vent line",
+    color: FUEL,
+    note: "The vent line runs from the outboard end of the tank to the lower wing near the lift strut (MM 28-20-00 p. 206). Internal bends schematic.",
+  });
+  part(() => tubeGeo([elbow, outlet], 0.007), ["fuel"], {
     instance: [s],
     id: "parts.fuel.overboard-fuel-vent-check-valve.006",
     color: FUEL,
@@ -96,22 +118,13 @@ export const fuelManifoldPath = (s: number): Vec3[] => [
     pin: s > 0,
   });
 });
-part(
-  () =>
-    tubeGeo(
-      [wp(-90, 0.14, 1, -0.04), wp(-23, 0.14, 1, -0.04), wp(23, 0.14, 1, -0.04), wp(90, 0.14, 1, -0.04)],
-      0.006,
-      0,
-    ),
-  ["fuel"],
-  {
-    id: "parts.fuel.fuel-vent-interconnect.008",
-    color: "#7EB3F5",
-    name: "Fuel vent interconnect",
-    note: "Vent line joining the tanks' air spaces: fuel may slosh between nearly full tanks if the wings aren't level — park with the selector on LEFT or RIGHT to stop crossfeeding (POH 7-45, 4-24).",
-    pin: true,
-  },
-);
+part(() => tubeGeo(tankVentPath, 0.006, 0), ["fuel"], {
+  id: "parts.fuel.fuel-vent-interconnect.008",
+  color: "#7EB3F5",
+  name: "Fuel vent interconnect",
+  note: "Vent line joining the tanks' air spaces: fuel may slosh between nearly full tanks if the wings aren't level — park with the selector on LEFT or RIGHT to stop crossfeeding (POH 7-45, 4-24).",
+  pin: true,
+});
 /** Fuel selector handle on the floor at the base of the pedestal (Fig 7-2 item 28); the valve body is below the floor. */
 export const FSEL: Vec3 = P3(27.4, 0, 27.6);
 part(() => cyl(0.05, 0.02), ["fuel"], {

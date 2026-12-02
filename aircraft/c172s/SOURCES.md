@@ -120,3 +120,9 @@ are illustrative model corrections verified against the unchanged exterior loft;
 
 Forward-post trim encloses the Figure 7-1 control runs (and the C172 fuel feeds); its section is illustrative.
 The lining ends at the traced wraparound roof glazing and cuts both rear side-window regions.
+
+## Airframe cutaway
+
+The forward door-post bulkhead carries the strut fittings, the main gear bulkhead carries the gear forgings, and four stringers connect the forward posts to the firewall (POH 7-5). The open tailcone frames, longitudinal stringers, spar webs and caps, and perforated wing ribs follow the Model 172 illustrated parts catalogue, 53-11-00 Figs. 01–03, 53-20-00 and 53-21-00 Fig. 01, and 57-10-00 through 57-10-02 Fig. 01. The frame at FS 108 has an opening above the raised baggage extension floor and a perforated upper web (53-20-01 Fig. 01). [172RPC24](https://mxdocs.thrustinstitute.com/wp-content/uploads/2025/06/172RPC-compressed-1.pdf)
+
+The Model 172 maintenance manual gives the fuselage and wing stations in 6-15-00 Figs. 1–2. The integral tank extends from WS 31.38 to 65.125 between the spars (12-14-01 p. 301). The two intermediate rib webs have openings at WS 40.08 and 51.50 (IPC 57-10-02 Fig. 01, sheet 2). The five drain positions are scaled from MM 28-20-00 Fig. 202. Chord positions, structural sections, openings and stringer runs are schematic. [Model 172 maintenance manual](https://www.aeroelectric.com/Reference_Docs/Cessna/cessna-maintenance-manuals/Cessna_172R_1996on_MM_C172RMM.pdf)

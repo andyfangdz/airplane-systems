@@ -166,6 +166,11 @@ export function Airframe() {
           ["MAC", "58.80 in, LEMAC at FS 25.90"],
         ]}
       />
+      <p>
+        The wing ribs follow the airfoil from the leading edge to the control surfaces. In X-ray, follow the spar webs
+        across the cabin roof, then trace the stringers through the open tailcone frames. The cross-sections and
+        lightening holes are schematic.
+      </p>
       <H3>Structure — tap to locate</H3>
       <PartsList cat={CAT} sys="airframe" />
       <H3>Weight &amp; balance check (normal category)</H3>

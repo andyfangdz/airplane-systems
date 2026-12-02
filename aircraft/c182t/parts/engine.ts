@@ -369,7 +369,7 @@ export const COWL_FLAP = { fs: -9.5, h: 24.2, bl: 8, len: 7.5 * IN, base: 0.2, o
 // engine mount
 [1, -1].forEach((s) =>
   [1, -1].forEach((u) =>
-    part(() => tubeGeo([P3(-0.5, s * 14, 48 + u * 10), P3(-10, s * 9, 47 + u * 4.5)], 0.009), ["engine", "airframe"], {
+    part(() => tubeGeo([P3(0, s * 14, 48 + u * 10), P3(-10, s * 9, 47 + u * 4.5)], 0.009), ["engine", "airframe"], {
       id: "parts.engine.engine-mount.031",
       instance: [s, u],
       color: "#5C6E7E",

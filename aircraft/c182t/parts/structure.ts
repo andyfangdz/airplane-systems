@@ -4,9 +4,15 @@
  * cockpit panel, pedestal and seats.
  */
 import * as THREE from "three";
+import { FRONT_SPAR, REAR_SPAR } from "../../cessna/airframe";
+import { registerInternalStructure, spar } from "../../cessna/internal-structure";
 import { V } from "@/lib/math";
 import { mergeGeos } from "@/lib/geometry";
 import {
+  AF,
+  AIL_C,
+  FLAP_C,
+  TANK_BL,
   X,
   Y,
   Z,
@@ -21,10 +27,11 @@ import {
   tubeGeo,
   wingP,
 } from "../geometry";
-import { P3, PV, part } from "./catalogue";
+import { CAT, P3, PV, part } from "./catalogue";
 import { RUD_TRIM } from "../rig";
 
 /* ---------- structure ---------- */
+const attachBL = 22;
 part(() => planeRing(X(0)), ["airframe", "engine"], {
   id: "parts.structure.firewall-fs-0-datum.001",
   plate: true,
@@ -39,35 +46,33 @@ part(() => planeRing(X(134), 0.97), ["airframe", "cabin"], {
   name: "Aft cabin wall — FS 134",
   note: "Aft baggage wall (≈ FS 134), “a convenient interior reference point” (POH 6-14). The ELT is behind this partition; the main battery, GIAs, AHRS and transponder sit in the tailcone (POH 2-21, 6-20).",
 });
-const FSPAR = 0.25,
-  RSPAR = 0.68;
 (
   [
     [
       "row-001",
-      FSPAR,
+      FRONT_SPAR,
       "Front carry-through spar",
       "The wings attach to front and rear carry-through spars across the cabin top (POH 7-5).",
     ],
-    ["row-002", RSPAR, "Rear carry-through spar", "Rear carry-through spar at the rear door posts (POH 7-5)."],
+    ["row-002", REAR_SPAR, "Rear carry-through spar", "Rear carry-through spar at the rear door posts (POH 7-5)."],
   ] as [string, number, string, string][]
 ).forEach(([rowKey1, c, name, note]) =>
-  part(
-    () =>
-      tubeGeo(
-        [-22, 0, 22].map((b) => wingP(Z(b), c, 0)),
-        0.03,
-      ),
-    ["airframe"],
-    { instance: [rowKey1], id: "parts.structure.part.003", color: "#3D5A73", name, note, pin: true },
-  ),
+  part(() => spar(AF, [-attachBL, 0, attachBL], c), ["airframe"], {
+    instance: [rowKey1],
+    id: "parts.structure.part.003",
+    color: "#3D5A73",
+    name,
+    note,
+    pin: true,
+  }),
 );
 [1, -1].forEach((s) => {
   part(
     () =>
-      tubeGeo(
-        [22, 60, 100, 140, 180, 206].map((b) => wingP(s * Z(b), FSPAR, 0)),
-        0.024,
+      spar(
+        AF,
+        [attachBL, AF.S.wing.kinkBL, 208].map((b) => s * b),
+        FRONT_SPAR,
       ),
     ["airframe"],
     {
@@ -81,9 +86,10 @@ const FSPAR = 0.25,
   );
   part(
     () =>
-      tubeGeo(
-        [22, 60, 102, 132].map((b) => wingP(s * Z(b), RSPAR, 0)),
-        0.018,
+      spar(
+        AF,
+        [attachBL, AF.S.wing.kinkBL, 136].map((b) => s * b),
+        REAR_SPAR,
       ),
     ["airframe"],
     {
@@ -97,7 +103,7 @@ const FSPAR = 0.25,
   );
   // lift strut: base of the forward door post → front spar near the chord break (Fig 1-1)
   const lo = PV(onSkin(X(29.5), Y(28.5), s, 1.0)),
-    hi = PV(wingP(s * Z(100), FSPAR, -1).add(V(0, -0.02, 0)));
+    hi = PV(wingP(s * Z(100), FRONT_SPAR, -1).add(V(0, -0.02, 0)));
   part(() => strutGeo(lo, hi, 0.16, 0.055), ["airframe"], {
     instance: [s],
     id: "parts.structure.wing-strut.006",
@@ -159,7 +165,7 @@ const FSPAR = 0.25,
   part(() => new THREE.TorusGeometry(0.02, 0.006, 6, 12), ["airframe"], {
     instance: [s],
     id: "parts.structure.wing-tiedown-ring.011",
-    pos: PV(wingP(s * Z(100), FSPAR + 0.08, -1).add(V(0, -0.03, 0))),
+    pos: PV(wingP(s * Z(100), FRONT_SPAR + 0.08, -1).add(V(0, -0.03, 0))),
     color: "#8C959C",
     name: "Wing tiedown ring",
     note: "Wing, tail and nose tiedown fittings: 700 lb ropes or chains (POH 8-10).",
@@ -245,6 +251,41 @@ part(() => box(0.06, 0.04, 0.005), ["airframe", "cabin"], {
   note: "On the aft left tailcone; a secondary plate is on the lower part of the left forward door post (POH 8-4).",
   ext: true,
   pin: true,
+});
+
+registerInternalStructure(CAT, AF, {
+  ribs: [
+    ["tank-root", TANK_BL[0]],
+    ["tank-inner", 40.12],
+    ["tank-middle", 56.78],
+    ["tank-outer", 72.44],
+    ["tank-end", TANK_BL[1]],
+    ["strut", 100],
+    ["aileron-inner", 118],
+    ["spar-end", 136],
+    ["outer-mid", 154],
+    ["outer", 172],
+    ["outer-end", 190],
+    ["tip", 208],
+  ],
+  tank: TANK_BL,
+  attachBL,
+  flapChord: FLAP_C,
+  aileronChord: AIL_C,
+  tailStart: 134,
+  frames: [
+    ["forward", 140],
+    ["forward-mid", 156],
+    ["middle", 172],
+    ["aft-mid", 185.5],
+    ["aft", 199],
+    ["stabilizer", 209],
+    ["end", 230.18],
+  ],
+  strutPost: [29.5, 29],
+  gearPost: [65, 29],
+  mount: [14, 38, 58],
+  reference: "182SMM14 6-15-00 Figs. 1–2 and 51-10-00 p. 1.",
 });
 
 /* ---------- cockpit: panel, pedestal, seats ---------- */

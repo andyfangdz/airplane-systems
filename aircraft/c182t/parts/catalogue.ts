@@ -25,6 +25,10 @@ export const { P3, P: PV } = AF;
  */
 const QUIET: Partial<Record<SysId, string[]>> = {
   airframe: [
+    "Forward door-post bulkhead",
+    "Main gear bulkhead",
+    "Engine mount stringer",
+    "Tailcone stringer",
     "Refueling step",
     "Assist handle",
     "Leveling screws",

@@ -20,6 +20,8 @@ import {
   PITOT,
   PV,
   STALL_INLET,
+  tankOutlet,
+  tankVentPath,
   STATIC_PORT,
 } from "./parts";
 import { CABLES } from "./rig";
@@ -37,7 +39,7 @@ const wp = (bl: number, c: number, up = 0, dy = 0): Vec3 => PV(wingP(Z(bl), c, u
   flow(
     "fuel" + sd,
     [
-      wp(s * 23.5, 0.28, -1, 0.02),
+      tankOutlet(s),
       wp(s * 17, 0.2, -1, 0.03),
       P3(28, s * 17.8, 75.5),
       P3(28, s * 18.2, 32),
@@ -135,7 +137,7 @@ flow(
     color: "#7EB3F5",
   },
 );
-flow("vent", [wp(-90, 0.15, 0), wp(-12, 0.15, 0), wp(12, 0.15, 0), wp(90, 0.15, 0)], ["fuel"], {
+flow("vent", tankVentPath, ["fuel"], {
   tube: false,
   pcolor: "#CFE3FF",
   size: 0.05,

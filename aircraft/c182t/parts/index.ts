@@ -31,7 +31,7 @@ export { MG, NOSE, NOSE_CASTER, NOSE_RAKE } from "./gear";
 export { COWL_FLAP, CYLS, INTAKES, KNOB, NOZZLES, PROP } from "./engine";
 import "./structure";
 export { FLAP_LEVER, YOKES } from "./controls";
-export { DIVIDER, FSEL, TANK_BL, fuelManifoldPath } from "./fuel";
+export { DIVIDER, FSEL, TANK_BL, fuelManifoldPath, tankVentPath, overboardVentPath } from "./fuel";
 export { GOVERNOR } from "./governor";
 export { JBOX } from "./electrical";
 export { KAP, KAP_LCD } from "./avionics";

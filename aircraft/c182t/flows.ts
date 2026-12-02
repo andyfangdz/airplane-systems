@@ -24,6 +24,8 @@ import {
   STALL_VANE,
   STATIC_PORTS,
   fuelManifoldPath,
+  tankVentPath,
+  overboardVentPath,
 } from "./parts";
 import { CABLES, RIG_SPEC } from "./rig";
 import { NAV3_BL } from "../cessna/faceplate";
@@ -145,19 +147,15 @@ flow(
     note: "Orificed fitting in the top of the servo → flexible hose to the firewall → aluminum line to the top (return) section of the selector: ≈ 7 GPH of fuel and vapor back to the tanks for hot-weather idling (POH 7-43).",
   },
 );
-flow(
-  "vent",
-  [wp(-90, 0.14, 1, -0.04), wp(-23, 0.14, 1, -0.04), wp(23, 0.14, 1, -0.04), wp(90, 0.14, 1, -0.04)],
-  ["fuel"],
-  { tube: false, tension: 0, pcolor: "#CFE3FF", size: 0.05, name: "Vent" },
-);
+flow("vent", tankVentPath, ["fuel"], { tube: false, tension: 0, pcolor: "#CFE3FF", size: 0.05, name: "Vent" });
 [1, -1].forEach((s) =>
-  flow(
-    "ovb" + (s > 0 ? "R" : "L"),
-    [wp(s * 100, 0.38, -1, -0.07), wp(s * 100, 0.36, -1, 0.0), wp(s * 96, 0.3, 0, 0)],
-    ["fuel"],
-    { tube: false, pcolor: "#CFE3FF", size: 0.04, count: 4 },
-  ),
+  flow("ovb" + (s > 0 ? "R" : "L"), overboardVentPath(s), ["fuel"], {
+    tube: false,
+    tension: 0,
+    pcolor: "#CFE3FF",
+    size: 0.04,
+    count: 4,
+  }),
 );
 
 /* ---------- oil, governor, induction, exhaust, cooling (POH 7-34 – 7-37) ---------- */

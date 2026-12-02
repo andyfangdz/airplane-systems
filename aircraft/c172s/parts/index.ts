@@ -24,7 +24,7 @@ export { MG, NOSE, NOSE_CASTER } from "./gear";
 export { CYLS, INTAKES, NOZZLES, PROP, SPARK_PLUGS, MAGNETOS } from "./engine";
 import "./structure";
 export { YOKES } from "./controls";
-export { FSEL } from "./fuel";
+export { FSEL, tankOutlet, tankVentPath } from "./fuel";
 export { ALTERNATOR, BATTERY_TERMINAL, JBOX } from "./electrical";
 import "./avionics";
 export { PITOT, STALL_INLET, STATIC_PORT, OAT_PROBE } from "./pitot";

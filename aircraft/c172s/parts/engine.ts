@@ -343,7 +343,7 @@ part(() => mergeGeos([-1, 1].map((s) => box(0.32, 0.02, 0.18).translate(0, 0, s 
 // engine mount
 [1, -1].forEach((s) =>
   [1, -1].forEach((u) =>
-    part(() => tubeGeo([P3(-0.5, s * 13, 49 + u * 9), P3(-9, s * 9, 47 + u * 4)], 0.009), ["engine", "airframe"], {
+    part(() => tubeGeo([P3(0, s * 13, 49 + u * 9), P3(-9, s * 9, 47 + u * 4)], 0.009), ["engine", "airframe"], {
       id: "parts.engine.engine-mount.030",
       instance: [s, u],
       color: "#5C6E7E",
