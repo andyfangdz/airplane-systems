@@ -4,7 +4,7 @@ import { Line } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import { CanvasTexture, DoubleSide, SRGBColorSpace, type Group } from "three";
-import { LOAD_RADIUS, propellerLoading } from "@/engines/components/p-factor/model";
+import { LOAD_RADIUS, SECTION_PITCH_DEG, propellerLoading } from "@/engines/components/p-factor/model";
 import { D2R, type Vec3 } from "@/lib/math";
 import { ComponentStage } from "../ComponentStage";
 import { installedPropeller } from "../scene/io360/propeller";
@@ -132,7 +132,7 @@ function Rotor({ angle, thrust, rotating }: { angle: number; thrust: number; rot
         {[firstArrow, secondArrow].map((arrow, i) => (
           <group key={i} rotation={[i * Math.PI, 0, 0]}>
             {/* Mirror the blade section so its leading edge faces the clockwise direction of travel. */}
-            <group rotation={[0, 16 * D2R, 0]} scale={[1, 1, -1]}>
+            <group rotation={[0, SECTION_PITCH_DEG * D2R, 0]} scale={[1, 1, -1]}>
               <mesh name="Propeller blade" geometry={parts.blade}>
                 <meshStandardMaterial color="#9cafba" metalness={0.25} roughness={0.42} />
               </mesh>

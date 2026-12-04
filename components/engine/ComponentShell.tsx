@@ -22,6 +22,8 @@ export interface ShellParts {
   scene: ReactNode;
   /** The view's toggles, grouped before Reset view (chrome.tsx `Toggle`). */
   toolbar?: ReactNode;
+  /** Show the reset control when the current view has an orbit camera. */
+  showCameraReset?: boolean;
   /** Readouts over the bottom of the view. */
   foot?: ReactNode;
   panel: ReactNode;
@@ -34,6 +36,7 @@ export function SimulationShell({
   groups,
   scene,
   toolbar,
+  showCameraReset = true,
   foot,
   panel,
 }: ShellParts & {
@@ -68,7 +71,7 @@ export function SimulationShell({
                   {toolbar}
                 </div>
               )}
-              <StageResetButton />
+              {showCameraReset && <StageResetButton />}
             </div>
             {kind === "component" && <ModelPanelToggle collapsed={collapsed} toggle={togglePanel} />}
             {narrow && !collapsed && (

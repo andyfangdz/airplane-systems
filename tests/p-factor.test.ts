@@ -1,5 +1,10 @@
 import { expect, test } from "vitest";
-import { LOAD_RADIUS, propellerLoading } from "@/engines/components/p-factor/model";
+import {
+  LOAD_RADIUS,
+  SECTION_PITCH_DEG,
+  bladeSectionFlow,
+  propellerLoading,
+} from "@/engines/components/p-factor/model";
 
 // FAA PHAK, pp. 5-32–5-33, fig. 5-51. Azimuth zero is the descending blade at three o'clock.
 test("two opposite blades have equal thrust with the shaft aligned", () => {
@@ -37,4 +42,23 @@ test("negative incidence reverses the yaw, and reducing thrust reduces the momen
   const idle = propellerLoading(12, 0);
   expect(idle.bladeThrust(0)).toBe(0);
   expect(idle.yawMoment).toBeCloseTo(0);
+});
+
+// FAA PHAK fig. 5-44: section AoA is measured from local relative wind to the chord.
+test("at zero shaft incidence both sections retain the example's three degrees of blade AoA", () => {
+  const rising = bladeSectionFlow(0, "rising");
+  expect(rising).toEqual(bladeSectionFlow(0, "descending"));
+  expect(rising.attackDeg).toBeCloseTo(3);
+  expect(rising.inflowDeg + rising.attackDeg).toBeCloseTo(SECTION_PITCH_DEG);
+});
+
+test("crossflow flattens the descending blade's inflow and reverses sides at negative incidence", () => {
+  for (const incidence of [1, 12, 15]) {
+    const rising = bladeSectionFlow(incidence, "rising");
+    const descending = bladeSectionFlow(incidence, "descending");
+    expect(descending.attackDeg).toBeGreaterThan(rising.attackDeg);
+    expect(descending.inflowDeg).toBeLessThan(rising.inflowDeg);
+    expect(descending).toEqual(bladeSectionFlow(-incidence, "rising"));
+    expect(rising).toEqual(bladeSectionFlow(-incidence, "descending"));
+  }
 });

@@ -40,3 +40,23 @@ test("two rotating blades exchange thrust as they cross the disk", async ({ page
   await expect.poll(arrows).toEqual([0, 0]);
   await expect(page.getByText("No P-factor yaw", { exact: true })).toBeVisible();
 });
+
+test("side views compare both blade angles and retain flow settings when returning to the disk", async ({ page }) => {
+  await page.goto("/components/p-factor");
+  const view = page.getByRole("button", { name: "Blade side views" });
+  await view.click();
+  const rising = page.getByLabel("Rising blade angle of attack", { exact: true });
+  const descending = page.getByLabel("Descending blade angle of attack", { exact: true });
+  await expect(rising).toHaveText("α 2.7°");
+  await expect(descending).toHaveText("α 3.8°");
+  await page.getByRole("button", { name: "Aligned", exact: true }).click();
+  await expect(rising).toHaveText("α 3.0°");
+  await expect(descending).toHaveText("α 3.0°");
+  await page.getByRole("button", { name: "Nose low", exact: true }).click();
+  await expect(rising).toHaveText("α 3.8°");
+  await expect(descending).toHaveText("α 2.7°");
+  await view.click();
+  await expect(page.locator("canvas")).toBeVisible();
+  await expect(page.getByText("Nose yaws right", { exact: true })).toBeVisible();
+  await expect(view).toHaveAttribute("aria-pressed", "false");
+});
