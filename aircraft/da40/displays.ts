@@ -17,7 +17,18 @@ import {
 import { bandAlert, f0, f1, type GaugeBand } from "@/lib/avionics/g1000/gauges";
 import { gfc700Annunc } from "@/lib/avionics/gfc700";
 import { drawOff } from "@/lib/canvas";
-import { AFCS_CFG, BUSES, SPARE_CB, annunciations, displays, live, type Elec, type Sim } from "./model";
+import {
+  AFCS_CFG,
+  BUSES,
+  SPARE_CB,
+  engineDataAvailable,
+  fuelFlowAvailable,
+  annunciations,
+  displays,
+  live,
+  type Elec,
+  type Sim,
+} from "./model";
 import { FUEL_PRESSURE, fuelPressureState } from "./limits";
 
 export { drawOff };
@@ -43,7 +54,7 @@ type Band = GaugeBand;
 
 /** EIS strip items, top to bottom (CRG p. 6). Values are null (red X) when the GEA 71 or both GIAs are lost. */
 export function eisGauges(s: Sim, E: Elec): Gauge[] {
-  const ok = E.gea && (E.gia1 || E.gia2);
+  const ok = engineDataAvailable(E);
   const v = (x: number) => (ok ? x : null);
   const rpm = Math.round(live.rpm / 10) * 10;
   const g = (
@@ -107,7 +118,7 @@ export function eisGauges(s: Sim, E: Elec): Gauge[] {
         [1, 20, "green"],
         [20, 25, "red"],
       ],
-      v(live.ff),
+      fuelFlowAvailable(s, E) ? live.ff : null,
       f1,
       undefined,
       "GPH",

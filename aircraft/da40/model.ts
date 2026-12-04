@@ -17,6 +17,26 @@ export type FuelSel = "L" | "R" | "OFF";
 export type CanopyPos = "CLOSED" | "GAP" | "OPEN";
 /** Flap selector: 0 = UP (cruise), 1 = T/O, 2 = LDG. */
 export type FlapSel = 0 | 1 | 2;
+export const FLAP_ANGLES = [0, 20, 42] as const;
+
+/** Cam at a detent, or between contacts. The integrator lands exactly on the selected stop. */
+export function flapDetent(angle: number): FlapSel | null {
+  const index = FLAP_ANGLES.findIndex((stop) => stop === angle);
+  return index === -1 ? null : (index as FlapSel);
+}
+
+/** AFM 7-6: the contacts on either side of an intermediate position light together. */
+export function flapLamp(angle: number, pos: FlapSel, powered: boolean) {
+  if (!powered) return false;
+  switch (pos) {
+    case 0:
+      return angle < FLAP_ANGLES[1];
+    case 1:
+      return angle > FLAP_ANGLES[0] && angle < FLAP_ANGLES[2];
+    case 2:
+      return angle > FLAP_ANGLES[1];
+  }
+}
 
 export interface Sim {
   /** On the ground (ramp) or airborne — drives the flight-state integrator and ram-air effects. */
@@ -56,15 +76,15 @@ export interface Sim {
   };
   /** Pulled circuit breakers, keyed by label. */
   cb: Record<string, boolean>;
-  fuel: { sel: FuelSel; pump: boolean; qL: number; qR: number };
-  flaps: { cmd: FlapSel };
+  fuel: { sel: FuelSel; pump: boolean; qL: number; qR: number; flowSignalLost: boolean };
+  flaps: { cmd: FlapSel; detent: FlapSel | null };
   /** Pilot stick and pedals −1..1 (pitch + = aft/nose up, roll + = right, yaw + = right pedal). */
   ctrl: { pitch: number; roll: number; yaw: number };
   /** Toe brakes −1 (left) … +1 (right) and the parking brake lever (down = set). */
   gear: { diff: number; park: boolean; held: { L: number; R: number } };
   /** Cabin heat lever 0 (OFF) … 1 (ON); air distribution 0 (floor ▼) … 1 (canopy ▲); left canopy window open. */
   env: { heat: number; dist: number; window: boolean; extraVents: boolean };
-  pitot: { heat: boolean; oat: number; heaterFail: boolean; altStatic: boolean };
+  pitot: { heat: boolean; oat: number; heaterFail: boolean; thermalOpen: boolean; altStatic: boolean };
   /** Stall-warning demo: indicated airspeed and a blocked orifice. */
   stall: { ias: number; blocked: boolean };
   lights: { landing: boolean; taxi: boolean; position: boolean; strobe: boolean; instr: number; flood: number };
@@ -105,12 +125,12 @@ export const initialSim: Sim = {
     emergencyMinutes: 0,
   },
   cb: {},
-  fuel: { sel: "L", pump: false, qL: 21, qR: 20 },
-  flaps: { cmd: 0 },
+  fuel: { sel: "L", pump: false, qL: 21, qR: 20, flowSignalLost: false },
+  flaps: { cmd: 0, detent: 0 },
   ctrl: { pitch: 0, roll: 0, yaw: 0 },
   gear: { diff: 0, park: false, held: { L: 0, R: 0 } },
   env: { heat: 0.4, dist: 0.3, window: false, extraVents: true },
-  pitot: { heat: true, oat: 6, heaterFail: false, altStatic: false },
+  pitot: { heat: true, oat: 6, heaterFail: false, thermalOpen: false, altStatic: false },
   stall: { ias: 90, blocked: false },
   lights: { landing: false, taxi: false, position: true, strobe: true, instr: 0, flood: 0 },
   doors: { canopy: "CLOSED", rear: true },
@@ -173,6 +193,10 @@ export const initialLive = () => ({
   egt: 1360,
   /** Flap angle (deg, 0 … 42). The elevator trim position lives in `afcs.trim` (wheel, MET and autotrim share it). */
   flapAng: 0,
+  // Normalized heat accumulated during ground operation. The AFM gives no trip temperature or timing.
+  pitotWarmth: 0,
+  // Pilot-entered starting estimate and sensed use, independent of subsequent changes to either tank.
+  totalizer: { remaining: initialSim.fuel.qL + initialSim.fuel.qR, used: 0 },
   /** Key START hold time left, cranking time (s), starvation timer, priming (s of pump+RICH), time since the engine fired (−1 = settled). */
   startTimer: 0,
   crankT: 0,
@@ -244,7 +268,9 @@ export interface Elec extends Record<BusId, number> {
   stbyAtt: boolean;
   floodPwr: boolean;
   pitotPwr: boolean;
+  pitotAmps: number;
   flapsPwr: boolean;
+  flapMotor: boolean;
   landPwr: boolean;
   taxiPwr: boolean;
   posPwr: boolean;
@@ -279,10 +305,9 @@ const LOAD = {
   position: 3.4,
   landing: 1.2,
   taxi: 1.2,
-  // pitot heat: 5.8 A element cycled by its thermal switch, duty-cycle factor 0.20 → 1.16 A (ELA p. 6, 8; AFM 7-45)
   inst: 1.19,
   flood: 0.5,
-  pitot: 1.16,
+  pitot: 5.8, // ELA pp. 6, 8: element current, with a 0.20 duty factor in the in-flight load analysis
   pump: 2.2,
   flaps: 3.0,
   fans: 0.64,
@@ -356,6 +381,9 @@ export function solve(s: Sim, prev?: ElectricalMemory): Elec {
   const pitotPwr = pw(essOn, "PITOT"),
     flapsPwr = pw(essOn, "FLAPS"),
     landPwr = pw(essOn, "LANDING");
+  const pitotAmps =
+    pitotPwr && s.pitot.heat && !s.pitot.heaterFail && !s.pitot.thermalOpen ? LOAD.pitot * (s.air ? 0.2 : 1) : 0;
+  const flapMotor = flapsPwr && s.flaps.cmd !== s.flaps.detent;
   const taxiPwr = pw(mainOn, "TAXI/MAP"),
     posPwr = pw(mainOn, "POSITION"),
     strobePwr = pw(mainOn, "STROBE"),
@@ -389,7 +417,8 @@ export function solve(s: Sim, prev?: ElectricalMemory): Elec {
   add("main", taxiPwr && L.taxi, LOAD.taxi);
   add("main", instPwr && L.instr > 0, LOAD.inst * L.instr);
   add("ess", pw(essOn, "FLOOD") && L.flood > 0 && !e.emerg, LOAD.flood * L.flood);
-  add("ess", pitotPwr && s.pitot.heat && !s.pitot.heaterFail, LOAD.pitot);
+  ld.ess += pitotAmps;
+  add("ess", flapMotor, LOAD.flaps);
   add("main", pumpPwr && s.fuel.pump, LOAD.pump);
   add("main", cduFan, LOAD.fans / 2);
   add("main", avFan, LOAD.fans / 2);
@@ -456,7 +485,9 @@ export function solve(s: Sim, prev?: ElectricalMemory): Elec {
     stbyAtt: e.emerg ? !emergDead : horizonNormal,
     floodPwr: e.emerg ? !emergDead : pw(essOn, "FLOOD"),
     pitotPwr,
+    pitotAmps,
     flapsPwr,
+    flapMotor,
     landPwr,
     taxiPwr,
     posPwr,
@@ -580,14 +611,24 @@ export function extLit(s: Sim, E: Elec) {
 /* ---------- G1000 annunciations (AFMS 190-00492-10 §2.6, CRG 190-00324-10 p. 61) ---------- */
 
 export type { CasLevel };
+
+export const engineDataAvailable = (E: Elec) => E.gea && (E.gia1 || E.gia2);
+
+export const fuelFlowAvailable = (s: Sim, E: Elec) => !s.fuel.flowSignalLost && engineDataAvailable(E);
+
+/** The DA40 ENGINE page softkeys are available on the MFD in normal display mode. */
+export function fuelPageAvailable(s: Sim, E: Elec) {
+  const display = displays(s, E);
+  return display.mfd && !display.mfdRev;
+}
+
 /**
  * Annunciation window text, exactly as listed for the DA 40. Engine, fuel, door, starter and pitot-heat
  * sensing comes through the GEA 71 (ENG INST breaker) and a GIA to the displays.
  */
 export function annunciations(s: Sim, E: Elec, sample: typeof live = live): [CasLevel, string][] {
   const m: [CasLevel, string][] = [];
-  const sensed = E.gea && (E.gia1 || E.gia2);
-  if (sensed) {
+  if (engineDataAvailable(E)) {
     const fuelPressure = fuelPressureState(sample.fuelP);
     if (sample.oilP < 25) m.push(["w", "OIL PRES LO"]);
     if (fuelPressure === "low") m.push(["w", "FUEL PRES LO"]);
@@ -596,7 +637,7 @@ export function annunciations(s: Sim, E: Elec, sample: typeof live = live): [Cas
     if (E.starterOn && s.eng.key !== "START") m.push(["w", "STARTER ENGD"]);
     if (s.doors.canopy !== "CLOSED" || !s.doors.rear) m.push(["w", "DOOR OPEN"]);
     if (!s.pitot.heat) m.push(["c", "PITOT OFF"]);
-    else if (!E.pitotPwr || s.pitot.heaterFail) m.push(["c", "PITOT FAIL"]);
+    else if (!E.pitotAmps) m.push(["c", "PITOT FAIL"]);
     if (s.fuel.qL < 3) m.push(["c", "L FUEL LOW"]);
     if (s.fuel.qR < 3) m.push(["c", "R FUEL LOW"]);
     if (E.volts < 24) m.push(["c", "LOW VOLTS"]);

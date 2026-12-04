@@ -11,7 +11,7 @@ import { type Vec3 } from "@/lib/math";
 import type { SysId } from "@/lib/systems";
 import { glowAnim, magFires } from "@/lib/anims";
 import { paintSkin } from "../geometry";
-import { live } from "../model";
+import { flapLamp, live } from "../model";
 import { useDA40 } from "../store";
 
 export const CAT = new Catalogue(
@@ -60,15 +60,7 @@ export const trimWheelAnim: PartAnim = (m) => {
 export const flapLight =
   (pos: 0 | 1 | 2, lit: string): PartAnim =>
   (m) => {
-    const { E } = sim(),
-      a = live.flapAng,
-      th = [0, 20, 42][pos];
-    const on =
-      E.flapsPwr &&
-      (Math.abs(a - th) < 1 ||
-        (pos === 0 && a > 1 && a < 19) ||
-        (pos === 1 && ((a > 1 && a < 19) || (a > 21 && a < 41))) ||
-        (pos === 2 && a > 21 && a < 41));
+    const on = flapLamp(live.flapAng, pos, sim().E.flapsPwr);
     m.material = on ? mats(lit).hi : mats("#3A4249").on;
   };
 

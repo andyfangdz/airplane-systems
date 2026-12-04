@@ -22,6 +22,9 @@ import {
   EMERG_MIN,
   chargeUsed,
   DA40_FLIGHT,
+  FLAP_ANGLES,
+  flapDetent,
+  fuelFlowAvailable,
   fuelAvail,
   fuelDeliveryAvailable,
   ignitionAvailable,
@@ -64,7 +67,12 @@ function accrueResources(s: Sim, E: Elec, live: typeof presentationLive, dt: num
   let tankEmpty = false;
   if (deliveredGph > 0 && s.fuel.sel !== "OFF") {
     const tank = s.fuel.sel === "L" ? "qL" : "qR";
-    p[tank] = Math.min(s.fuel[tank], p[tank] + (deliveredGph * dt) / 3600);
+    const delivered = Math.min(s.fuel[tank] - p[tank], (deliveredGph * dt) / 3600);
+    p[tank] += delivered;
+    if (fuelFlowAvailable(s, E) && (E.mfd || E.pfd)) {
+      live.totalizer.used += delivered;
+      live.totalizer.remaining = Math.max(0, live.totalizer.remaining - delivered);
+    }
     tankEmpty = p[tank] >= s.fuel[tank];
   }
   p.ah += chargeUsed(E, dt);
@@ -238,9 +246,26 @@ export function stepModel(context: SimulationContext<Sim, Elec, typeof presentat
   );
 
   // ---------- flaps: electric motor (travel time not in the AFM; ~7°/s assumed) ----------
-  const ft = [0, 20, 42][s.flaps.cmd];
-  if (E.flapsPwr && Math.abs(live.flapAng - ft) > 0.01)
-    live.flapAng += Math.sign(ft - live.flapAng) * Math.min(Math.abs(ft - live.flapAng), 7 * dt);
+  const ft = FLAP_ANGLES[s.flaps.cmd];
+  if (E.flapsPwr) live.flapAng += clamp(ft - live.flapAng, -7 * dt, 7 * dt);
+  const detent = flapDetent(live.flapAng);
+  if (detent !== s.flaps.detent) {
+    up((d) => {
+      d.flaps.detent = detent;
+    });
+    ({ s, E } = sim.getState());
+  }
+
+  // AFM 7.11: prolonged ground heating opens the thermostat, then cooling resets it.
+  // The warm-up and cool-down times are illustrative. In flight the ELA models a mean duty cycle.
+  const warming = !s.air && E.pitotAmps > 0;
+  live.pitotWarmth = clamp(live.pitotWarmth + (warming ? dt / 30 : -dt / 20), 0, 1);
+  if ((!s.pitot.thermalOpen && live.pitotWarmth === 1) || (s.pitot.thermalOpen && live.pitotWarmth === 0)) {
+    up((d) => {
+      d.pitot.thermalOpen = live.pitotWarmth === 1;
+    });
+    ({ s, E } = sim.getState());
+  }
 
   // ---------- long-range fuel gauges: pointer migrates to 16 over 30 s (AFMS §7.10) ----------
   const gauge = (cur: number, q: number) => {

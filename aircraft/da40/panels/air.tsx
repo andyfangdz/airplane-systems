@@ -1,6 +1,7 @@
 "use client";
 import { useLiveSnapshot } from "@/lib/useLiveSnapshot";
 import {
+  BtnRow,
   Caution,
   Check,
   Ctl,
@@ -14,9 +15,9 @@ import {
   Slider,
   Small,
 } from "@/components/ui/controls";
-import { stallSpeed, hornLevel, live, type FlapSel } from "../model";
+import { engineDataAvailable, stallSpeed, hornLevel, live, type FlapSel } from "../model";
 import { CAT } from "../parts";
-import { useDA40 } from "../store";
+import { da40Runtime, scenarioCruise, useDA40 } from "../store";
 
 export function Environment() {
   const s = useDA40((x) => x.s),
@@ -139,7 +140,7 @@ export function Pitot() {
     vs = stallSpeed(snapshot.flapAng);
   const heatState = !s.pitot.heat
     ? (["PITOT OFF", "warnc"] as [string, "warnc"])
-    : !E.pitotPwr || s.pitot.heaterFail
+    : !E.pitotAmps
       ? (["PITOT FAIL", "warnc"] as [string, "warnc"])
       : "Heating";
   return (
@@ -153,6 +154,18 @@ export function Pitot() {
       </p>
       <H3>Pitot heat</H3>
       <Ctl>
+        <BtnRow>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => da40Runtime.dispatch({ type: "scenario", name: "pitotGround" })}
+          >
+            Start on ramp with pitot heat
+          </button>
+          <button type="button" className="btn" onClick={scenarioCruise}>
+            Start in cruise
+          </button>
+        </BtnRow>
         <div className="switches">
           <Rocker
             label="PITOT"
@@ -200,12 +213,22 @@ export function Pitot() {
         />
         <Readouts
           items={[
-            ["Pitot heat", heatState],
+            ["Pitot heat", !engineDataAvailable(E) || !(E.pfd || E.mfd) ? "No display data" : heatState],
+            ["Thermal switch", s.pitot.thermalOpen ? "Open · cooling" : "Closed"],
+            [
+              "Heater load",
+              s.air && E.pitotAmps ? `${E.pitotAmps.toFixed(2)} A average` : `${E.pitotAmps.toFixed(1)} A`,
+            ],
             ["PITOT 10 A", E.pitotPwr ? "ESSENTIAL · OK" : ["NO POWER", "bad"]],
             ["Static source", s.pitot.altStatic ? ["CABIN", "warnc"] : "Mast"],
           ]}
         />
       </Ctl>
+      <Small>
+        Leave the heater on during the ramp demonstration. The thermal switch opens, the load drops and PITOT FAIL
+        appears. Cooling closes the switch automatically. A blown thermal fuse keeps the heater off after cooling. The
+        heating and cooling intervals are illustrative (AFM 7.11).
+      </Small>
       <H3>Stall warning</H3>
       <Ctl>
         <Slider

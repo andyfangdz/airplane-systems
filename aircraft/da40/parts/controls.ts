@@ -292,15 +292,7 @@ part(() => box(0.08, 0.07, 0.24), ["flaps", "electrical"], {
   id: "parts.controls.flap-actuator.013",
   pos: FLAP_ACT,
   color: "#7C57CF",
-  anim: glow(
-    "#5C4A8A",
-    "#B9A3F0",
-    () => {
-      const t = [0, 20, 42][sim().s.flaps.cmd];
-      return sim().E.flapsPwr && Math.abs(live.flapAng - t) > 0.3;
-    },
-    ["flaps"],
-  ),
+  anim: glow("#5C4A8A", "#B9A3F0", () => sim().E.flapMotor, ["flaps"]),
   name: "Flap actuator",
   note: "Electric motor drive (P/N 430555); keeps running until the selected position is reached; UP and LDG have limit switches (AFM 7-5, 7-6). Under the left rear seat (AMM 27-50-00 Fig. 1).",
   pin: true,

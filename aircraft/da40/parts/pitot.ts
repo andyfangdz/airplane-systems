@@ -38,8 +38,7 @@ part(
   {
     id: "parts.pitot.pitot-static-mast-heated.001",
     anim: (m) => {
-      const { s, E } = sim();
-      const hot = s.pitot.heat && E.pitotPwr && !s.pitot.heaterFail;
+      const hot = sim().E.pitotAmps > 0;
       m.material =
         sysNow() === "pitot" || sysNow() === "overview"
           ? hot
