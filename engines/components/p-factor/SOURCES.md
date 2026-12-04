@@ -1,0 +1,5 @@
+# P-factor
+
+The FAA describes asymmetric propeller loading for clockwise rotation viewed from the pilot's seat. At a positive angle to the airflow the descending blade encounters a higher resultant airspeed, shifting the center of thrust right and yawing the nose left. Alignment of the shaft with the flow eliminates that asymmetry. See the [Pilot’s Handbook of Aeronautical Knowledge, chapter 5, pp. 5-32–5-33, figure 5-51](https://www.faa.gov/sites/faa.gov/files/07_phak_ch5_0.pdf#page=32).
+
+The drawing samples two opposite blades at the same radius. Each arrow shows relative forward thrust at that blade’s current position. A first-harmonic loading pattern makes the difference proportional to the in-plane component of the airflow and the blade’s vertical velocity. The plan view averages the pair over one revolution. Arrow lengths, the loading gain, rotation speed and the control ranges are illustrative. The thrust setting scales the forces directly. The study isolates P-factor and does not model a specific propeller or the aircraft’s response to a yawing moment.
