@@ -5,8 +5,7 @@ import { Slider } from "@/components/ui/controls";
 import { propellerLoading, SECTION_PITCH_DEG } from "@/engines/components/p-factor/model";
 import { ComponentShell } from "../ComponentShell";
 import { Toggle } from "../chrome";
-import PFactorScene from "./PFactorScene";
-import BladeSideViews from "./BladeSideViews";
+import PFactorScene, { type PropellerView } from "./PFactorScene";
 import "./p-factor.css";
 
 const SOURCE = "https://www.faa.gov/sites/faa.gov/files/07_phak_ch5_0.pdf";
@@ -43,7 +42,8 @@ export default function PFactorApp() {
   const [angle, setAngle] = useState(12);
   const [thrust, setThrust] = useState(85);
   const [rotating, setRotating] = useState(false);
-  const [sideViews, setSideViews] = useState(false);
+  const [magnify, setMagnify] = useState(true);
+  const [view, setView] = useState<PropellerView>("pilot");
   const { offset, yawMoment } = propellerLoading(angle, thrust);
   const yaw = yawMoment === 0 ? "No P-factor yaw" : yawMoment < 0 ? "Nose yaws left" : "Nose yaws right";
   const reason = !thrust
@@ -57,23 +57,21 @@ export default function PFactorApp() {
     <ComponentShell
       id="p-factor"
       scene={
-        sideViews ? (
-          <BladeSideViews angle={angle} />
-        ) : (
-          <PFactorScene angle={angle} thrust={thrust} rotating={rotating} />
-        )
+        <PFactorScene angle={angle} thrust={thrust} rotating={rotating} view={view} angleScale={magnify ? 3 : 1} />
       }
-      showCameraReset={!sideViews}
       toolbar={
         <>
-          <Toggle
-            on={sideViews}
-            title="Compare both blade sections from the side"
-            onClick={() => setSideViews(!sideViews)}
+          <select
+            className="tb pf-view"
+            aria-label="Propeller view"
+            value={view}
+            onChange={(event) => setView(event.target.value as PropellerView)}
           >
-            Blade side views
-          </Toggle>
-          {!sideViews && (
+            <option value="pilot">Pilot view</option>
+            <option value="rising">Rising blade side</option>
+            <option value="descending">Descending blade side</option>
+          </select>
+          {view === "pilot" && (
             <Toggle on={rotating} title="Show blade rotation in slow motion" onClick={() => setRotating(!rotating)}>
               Slow rotation
             </Toggle>
@@ -81,26 +79,25 @@ export default function PFactorApp() {
         </>
       }
       foot={
-        sideViews ? (
-          <div className="pf-legend pf-profile-key">
-            <span>Chord line</span>
-            <span>Local relative wind</span>
-            <span>Plane of rotation</span>
-          </div>
-        ) : (
-          <div className="pf-legend">
-            <span>Blade thrust</span>
-            <span>Relative wind</span>
-          </div>
-        )
+        <div className="pf-legend">
+          <span className="pf-key-wind">Local relative wind</span>
+          <span className="pf-key-chord">Chord line</span>
+          <span className="pf-key-thrust">Blade thrust</span>
+          <label className="pf-magnify">
+            <input type="checkbox" checked={magnify} onChange={(event) => setMagnify(event.target.checked)} />
+            Magnify angles 3×
+          </label>
+        </div>
       }
       panel={
         <div className="panel-inner pf-panel">
-          <h2>{sideViews ? "Blade angle of attack" : "Blade loading"}</h2>
+          <h2>Blade loading</h2>
           <p className="lead">
-            {sideViews
-              ? "Angle of attack (α) is the angle between the blade’s chord line and its local relative wind. Tilt the shaft to compare the two blades as they pass through horizontal."
-              : "Follow either blade around the disk. When the shaft tilts up into the airflow, the descending blade meets the air faster and pulls harder."}
+            {view === "pilot"
+              ? "Follow the wind and thrust arrows at each blade. Switch to either side view to see the angle between the local relative wind and the blade’s chord."
+              : "Look across the hub from the " +
+                view +
+                " blade tip. The amber angle (α) lies between the blade’s chord and the incoming local relative wind."}
           </p>
           <h3>Flow conditions</h3>
           <Slider
@@ -149,26 +146,23 @@ export default function PFactorApp() {
             centerline.
           </p>
           <h3>Reading the model</h3>
-          {sideViews ? (
-            <p>
-              Each section is viewed at 75% radius with its leading edge facing left. Both have {SECTION_PITCH_DEG}° of
-              pitch. The example holds airspeed and rotational speed fixed, giving 3° of blade angle of attack with the
-              shaft aligned. The thrust slider scales the force arrows.
-            </p>
-          ) : (
-            <p>
-              The propeller turns clockwise as seen from the pilot’s seat. Each green arrow follows its blade and grows
-              with its forward thrust. The largest difference occurs when the blades pass through horizontal.
-            </p>
-          )}
-          <p className="pf-caption">
-            Arrow lengths illustrate relative loading. The model isolates P-factor from other turning tendencies.
+          <p>
+            The propeller turns clockwise from the pilot’s seat. Both blades have {SECTION_PITCH_DEG}° of pitch at the
+            marked 75% radius station. The side views hold the blades horizontal.
           </p>
-          {sideViews ? (
-            <a href={SOURCE + "#page=29"}>FAA Pilot’s Handbook · Fig. 5-44, p. 5-29</a>
-          ) : (
-            <a href={SOURCE + "#page=32"}>FAA Pilot’s Handbook · Fig. 5-51, pp. 5-32–5-33</a>
-          )}
+          <p>
+            Each percentage is that blade’s share of total thrust. Green arrow length shows the amount of thrust. Tilt
+            the shaft to redistribute the load, or lower thrust to shorten both arrows.
+          </p>
+          <p className="pf-caption">
+            The angle control enlarges the drawing. The readouts always show the modeled angle. This fixed-speed example
+            gives 3° with the shaft aligned. Arrow lengths illustrate relative loading.
+          </p>
+          <a href={SOURCE + (view === "pilot" ? "#page=32" : "#page=29")}>
+            {view === "pilot"
+              ? "FAA Pilot’s Handbook · Fig. 5-51, pp. 5-32–5-33"
+              : "FAA Pilot’s Handbook · Fig. 5-44, p. 5-29"}
+          </a>
         </div>
       }
     />

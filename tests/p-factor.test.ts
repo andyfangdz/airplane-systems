@@ -46,19 +46,23 @@ test("negative incidence reverses the yaw, and reducing thrust reduces the momen
 
 // FAA PHAK fig. 5-44: section AoA is measured from local relative wind to the chord.
 test("at zero shaft incidence both sections retain the example's three degrees of blade AoA", () => {
-  const rising = bladeSectionFlow(0, "rising");
-  expect(rising).toEqual(bladeSectionFlow(0, "descending"));
+  const rising = bladeSectionFlow(0, Math.PI);
+  expect(rising).toEqual(bladeSectionFlow(0, 0));
   expect(rising.attackDeg).toBeCloseTo(3);
   expect(rising.inflowDeg + rising.attackDeg).toBeCloseTo(SECTION_PITCH_DEG);
 });
 
 test("crossflow flattens the descending blade's inflow and reverses sides at negative incidence", () => {
   for (const incidence of [1, 12, 15]) {
-    const rising = bladeSectionFlow(incidence, "rising");
-    const descending = bladeSectionFlow(incidence, "descending");
+    const rising = bladeSectionFlow(incidence, Math.PI);
+    const descending = bladeSectionFlow(incidence, 0);
     expect(descending.attackDeg).toBeGreaterThan(rising.attackDeg);
+    expect(descending.relativeSpeed).toBeGreaterThan(rising.relativeSpeed);
+    expect(bladeSectionFlow(incidence, Math.PI / 2).attackDeg).toBeCloseTo(
+      bladeSectionFlow(incidence, -Math.PI / 2).attackDeg,
+    );
     expect(descending.inflowDeg).toBeLessThan(rising.inflowDeg);
-    expect(descending).toEqual(bladeSectionFlow(-incidence, "rising"));
-    expect(rising).toEqual(bladeSectionFlow(-incidence, "descending"));
+    expect(descending).toEqual(bladeSectionFlow(-incidence, Math.PI));
+    expect(rising).toEqual(bladeSectionFlow(-incidence, 0));
   }
 });
