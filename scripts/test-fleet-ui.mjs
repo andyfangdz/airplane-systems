@@ -106,6 +106,7 @@ test("fleet picker, keyboard, touch and camera preservation", async ({
     "/components/fuel-injector",
     "/components/surefly",
     "/components/governor",
+    "/components/p-factor",
     "/components/pitot-static",
   ]);
   for (const link of await components.all()) assert.ok((await link.boundingBox()).height >= 44);

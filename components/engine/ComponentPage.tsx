@@ -13,6 +13,7 @@ export const PAGES: Record<ComponentId, ComponentType> = {
   "fuel-injector": dynamic(() => import("./fuel-injector/FuelInjectorApp")),
   surefly: dynamic(() => import("./surefly/App")),
   governor: dynamic(() => import("./governor/GovernorApp")),
+  "p-factor": dynamic(() => import("./p-factor/PFactorApp")),
   "pitot-static": dynamic(() => import("./pitot-static/PitotStaticApp")),
 };
 
