@@ -2,7 +2,6 @@
  * Sampled operating poses of the schematic model, not surveyed installation tolerances. */
 import * as THREE from "three";
 import { MeshBVH } from "three-mesh-bvh";
-import type { PartSpec } from "@/lib/catalogue";
 import { describe, expect, it } from "vitest";
 import * as SR20 from "@/aircraft/sr20/geometry";
 import * as C172 from "@/aircraft/c172s/geometry";
@@ -95,7 +94,7 @@ describe.each(fleet)("$id door surface crossings", ({ geo, cat }) => {
   }, 30_000);
 });
 
-import { CAT as da40, CANOPY_SHELL, DOOR_SHELL, CANOPY_HINGE, DOOR_HINGE } from "@/aircraft/da40/parts";
+import { CAT as da40, CANOPY_HINGE, DOOR_HINGE } from "@/aircraft/da40/parts";
 import { DOOR_POSE as diamondPose } from "@/aircraft/da40/parts/mechanisms";
 import { DOOR_POSE as cirrusPose } from "@/aircraft/sr20/parts/door-motion";
 import { useDA40 } from "@/aircraft/da40/store";
@@ -106,13 +105,9 @@ it("DA40 canopy, rear door, locks and strut do not cross fixed exterior skins th
     const g = s.geo().clone();
     return { name: s.name, g, bvh: new MeshBVH(g) };
   });
-  const moving: PartSpec[] = [
-    ...da40.parts.filter(
-      (p) => p.parent === "door" || p.parent === "canopy" || p.name?.startsWith("Rear door gas strut"),
-    ),
-    { ...CANOPY_SHELL, sys: [], parent: "canopy" },
-    { ...DOOR_SHELL, sys: [], parent: "door" },
-  ];
+  const moving = da40.parts.filter(
+    (p) => p.parent === "door" || p.parent === "canopy" || p.name?.startsWith("Rear door gas strut"),
+  );
   const failures: string[] = [];
   try {
     saved.update((s) => {

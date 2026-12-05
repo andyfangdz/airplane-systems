@@ -1,3 +1,5 @@
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { fuselageOpenings } from "@/lib/fuselage-openings";
 import { cutCowlInlets } from "@/lib/cowl";
 import { COWL_INLETS } from "../cowl-inlets";
 import { drawLivery, liveryLabels, tailTexture } from "../liveries";
@@ -22,11 +24,12 @@ import * as THREE from "three";
 import { densify, finSurface, fuselage, liftingSurface, loft, roundPoly, type Ring } from "@/lib/geometry";
 import { V, clamp, lerp } from "@/lib/math";
 
-export { box, cyl, sph, tubeGeo, pantGeo, loft, af } from "@/lib/geometry";
+export { box, cyl, sph, tubeGeo, loft, af } from "@/lib/geometry";
 
 /** Fuselage station (m aft of the datum) → model x. */
 export const fs = (station: number) => 3.0 - station;
 export const GROUND_Y = -1.235;
+export const COWL_FACE_JOIN = fs(0.525);
 
 /* ---------- fuselage ---------- */
 
@@ -125,21 +128,29 @@ const PI = Math.PI;
 const sill = (x: number) => thetaAt(x, SILL_Y);
 const hingeTh = (x: number) => thetaAt(x, doorHingeY(x));
 
+export const OIL_ACCESS = { x: fs(1.17), z: -0.16, radius: 0.071 };
+
 /** Fixed fuselage skin: nose, cabin lower half, rear cabin minus the left rear door, tailcone. */
 export function fuselageGeos() {
-  const nose = arcLoft(FUSE.xNose, CANOPY.x0, () => [0, 2 * PI]);
+  const nose = cutCowlInlets(arcLoft(COWL_FACE_JOIN, CANOPY.x0, () => [0, 2 * PI]).rotateZ(-PI / 2), [
+    {
+      y: -OIL_ACCESS.x,
+      z: OIL_ACCESS.z,
+      width: OIL_ACCESS.radius / 0.45,
+      height: OIL_ACCESS.radius / 0.45,
+      exponent: 2,
+      minX: 0.08,
+    },
+  ]).rotateZ(PI / 2);
   const lower = arcLoft(CANOPY.x0, CANOPY.x1, (x) => [PI - sill(x), 2 * PI + sill(x)]);
   // between the roll bar and the door front post the skin is closed
   const post = arcLoft(CANOPY.x1, DOOR.x0, () => [0, 2 * PI]);
-  // around the door: from the left sill down under the belly, up the right side, over the roof to the left hinge
-  const rear = arcLoft(DOOR.x0, DOOR.x1, (x) => [PI - sill(x), 3 * PI - hingeTh(x)]);
+  const rearLower = arcLoft(DOOR.x0, DOOR.x1, (x) => [PI - sill(x), 2 * PI + sill(x)]);
+  const rearRoof = arcLoft(DOOR.x0, DOOR.x1, (x) => [PI / 2, PI - hingeTh(x)], 0.04, 12);
+  const rightFrame = rearFrameGeo(1);
   const tail = arcLoft(DOOR.x1, FUSE.xTail, () => [0, 2 * PI]);
-  return [nose, lower, post, rear, tail];
+  return [nose, lower, post, rearLower, rearRoof, rightFrame, tail];
 }
-/** Front canopy shell (world coordinates): over the top from the right sill to the left sill. */
-export const canopyGeo = () => arcLoft(CANOPY.x0, CANOPY.x1, (x) => [sill(x), PI - sill(x)], 0.04, 40);
-/** Rear passenger door (left side): from the roof hinge line down to the sill. */
-export const doorGeo = () => arcLoft(DOOR.x0, DOOR.x1, (x) => [PI - hingeTh(x), PI - sill(x)], 0.04, 16);
 
 /* ---------- wing: Wortmann FX 63-137, 5° dihedral, ~1° LE sweep (AFM 1.4) ---------- */
 /** Stub-wing joint (root rib, FS 2.194), end of the straight outer panel, wing tip. */
@@ -233,25 +244,21 @@ export const rudHs = [RUD_BOT, -0.49, -0.45, -0.38, -0.3, -0.2, -0.1, 0, 0.1, 0.
 
 /* ---------- windows & painted skin ---------- */
 export const WIN = {
-  /** One-piece front canopy: everything above the glass line is transparent. */
-  canopy: [
-    [fs(1.41), 0.19],
-    [fs(1.71), -0.0],
-    [fs(2.7), 0.0],
-    [fs(2.72), 0.08],
-    [fs(2.72), 0.8],
-    [fs(1.38), 0.8],
-  ],
   /** Rear side window (in the left rear door; fixed on the right). */
   rear: roundPoly(
     [
-      [fs(2.86), 0.0],
-      [fs(2.86), 0.43],
-      [fs(3.3), 0.41],
-      [fs(3.6), 0.33],
-      [fs(3.72), 0.22],
-      [fs(3.71), 0.08],
-      [fs(3.58), -0.01],
+      [fs(2.85), -0.016],
+      [fs(2.87), 0.32],
+      [fs(2.93), 0.415],
+      [fs(3.05), 0.425],
+      [fs(3.36), 0.365],
+      [fs(3.6), 0.282],
+      [fs(3.72), 0.202],
+      [fs(3.74), 0.156],
+      [fs(3.67), 0.085],
+      [fs(3.51), 0.036],
+      [fs(3.16), -0.012],
+      [fs(2.92), -0.025],
     ],
     0.22,
     2,
@@ -259,15 +266,78 @@ export const WIN = {
   /** Opening emergency / vent window in the left side of the canopy (AFM 7.8). */
   vent: roundPoly(
     [
-      [fs(2.15), 0.08],
-      [fs(2.15), 0.3],
-      [fs(2.55), 0.32],
-      [fs(2.6), 0.08],
+      [fs(1.96), 0.015],
+      [fs(1.96), 0.158],
+      [fs(2.19), 0.158],
+      [fs(2.19), 0.015],
     ],
     0.2,
     2,
   ),
 };
+
+// The N949KC windshield wraps across the nose of the canopy. A painted roof fairing
+// widens aft between the two side lights. Both halves meet at q=1 (the roof crown).
+const cabinSkin = fuselageOpenings(FUSE);
+const crown = (x: number) => new THREE.Vector2(x, 1);
+const skinAt = (x: number, y: number) => cabinSkin.parameter(onSkin(x, y, 1, 1));
+const glassEdge = () => {
+  const front = fs(1.46),
+    roof = fs(2.13);
+  return [
+    crown(front),
+    ...densify(
+      [
+        [fs(1.47), topY(fs(1.47)) - 0.009],
+        [fs(1.54), 0.14],
+        [fs(1.64), 0.062],
+        [fs(1.76), 0.005],
+        [fs(1.88), -0.018],
+        [fs(2.16), -0.022],
+        [fs(2.43), -0.015],
+        [fs(2.57), 0.005],
+        [fs(2.64), 0.044],
+        [fs(2.69), 0.13],
+        [fs(2.72), 0.31],
+        [fs(2.7), 0.38],
+        [fs(2.65), 0.409],
+        [fs(2.43), 0.427],
+        [fs(2.29), 0.452],
+        [fs(2.18), 0.485],
+      ],
+      0.045,
+      false,
+    ).map(([x, y]) => skinAt(x, y)),
+    crown(roof),
+  ];
+};
+
+function cabinEdge(from: number, to: number, height = (_x: number) => SILL_Y) {
+  const steps = Math.ceil(Math.abs(to - from) / 0.04);
+  return Array.from({ length: steps + 1 }, (_, i) => {
+    const x = lerp(from, to, i / steps);
+    return skinAt(x, height(x));
+  });
+}
+
+// Build matching apertures and panes from the same curves in unwrapped skin coordinates.
+export const canopyGeo = () => {
+  const frame = [...glassEdge(), crown(CANOPY.x1), ...cabinEdge(CANOPY.x1, CANOPY.x0), crown(CANOPY.x0)];
+  const halves = [-1, 1].map((side) => cabinSkin.patch(frame, [], side));
+  return sidePaintUV(joinSkin(halves), SK);
+};
+export const canopyGlassGeo = () =>
+  joinSkin([-1, 1].map((side) => cabinSkin.patch(glassEdge(), side < 0 ? [cabinSkin.outline(WIN.vent)] : [], side)));
+export const ventGlassGeo = () => cabinSkin.patch(cabinSkin.outline(WIN.vent), [], -1);
+const rearFrameGeo = (side: number) => {
+  const upper = side > 0 ? [crown(DOOR.x0), crown(DOOR.x1)] : cabinEdge(DOOR.x0, DOOR.x1, doorHingeY);
+  return sidePaintUV(
+    cabinSkin.patch([...upper, ...cabinEdge(DOOR.x1, DOOR.x0)], [cabinSkin.outline(WIN.rear)], side),
+    SK,
+  );
+};
+export const doorGeo = () => rearFrameGeo(-1);
+export const rearGlassGeo = (side: number) => cabinSkin.patch(cabinSkin.outline(WIN.rear), [], side);
 
 /** Static outlines on the fixed skin: right rear window and the cowling / firewall seam. */
 export function windowOutlines(): THREE.Vector3[][] {
@@ -293,75 +363,23 @@ export function doorOutlines(): THREE.Vector3[][] {
 /** Outlines that ride on the canopy: the left emergency window. */
 export const canopyOutlines = (): THREE.Vector3[][] => [densify(WIN.vent).map(([x, y]) => onSkin(x, y, -1, 1.01))];
 
-/** Fuselage geometries merged for the fixed shell. */
-export const fixedFuselageGeo = () => {
-  const gs = fuselageGeos();
-  const pos: number[] = [],
-    normals: number[] = [],
-    uv: number[] = [],
-    idx: number[] = [];
-  let off = 0;
-  gs.forEach((g) => {
-    const p = g.attributes.position,
-      u = g.attributes.uv;
-    for (let i = 0; i < p.count; i++) {
-      pos.push(p.getX(i), p.getY(i), p.getZ(i));
-      uv.push(u.getX(i), u.getY(i));
-      const n = g.attributes.normal;
-      normals.push(n.getX(i), n.getY(i), n.getZ(i));
-    }
-    const ix = g.index!;
-    for (let i = 0; i < ix.count; i++) idx.push(ix.getX(i) + off);
-    off += p.count;
-  });
-  gs.forEach((g) => g.dispose());
-  const out = new THREE.BufferGeometry();
-  out.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-  out.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
-  out.setIndex(idx);
-  out.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
-  return cutCowlInlets(out, COWL_INLETS.da40);
-};
+function joinSkin(pieces: THREE.BufferGeometry[]) {
+  const result = mergeGeometries(pieces)!;
+  pieces.forEach((piece) => piece.dispose());
+  return result;
+}
+export const fixedFuselageGeo = () => cutCowlInlets(joinSkin(fuselageGeos()), COWL_INLETS.da40);
 
-/** Paints N949KC’s gray sweeping graphics, canopy and rear windows (browser only). */
+/** Paints N949KC's fuselage graphics (browser only). */
 export function paintSkin(): THREE.CanvasTexture {
   const c = document.createElement("canvas");
   c.width = SK.W;
   c.height = SK.H;
   const g = c.getContext("2d")!;
   const P = ([x, y]: number[]) => [((x - SK.x0) / (SK.x1 - SK.x0)) * SK.W, (1 - (y - SK.y0) / (SK.y1 - SK.y0)) * SK.H];
-  const path = (pts: number[][], close = true) => {
-    g.beginPath();
-    pts.forEach((q, i) => {
-      const [a, b] = P(q);
-      if (i) g.lineTo(a, b);
-      else g.moveTo(a, b);
-    });
-    if (close) g.closePath();
-  };
   g.fillStyle = "#F4F6F7";
   g.fillRect(0, 0, SK.W, SK.H);
   drawLivery("da40", g, P);
-  const glass = () => {
-    const gr = g.createLinearGradient(0, P([0, 0.6])[1], 0, P([0, 0])[1]);
-    gr.addColorStop(0, "#2E4252");
-    gr.addColorStop(1, "#111A22");
-    return gr;
-  };
-  path(WIN.canopy);
-  g.fillStyle = glass();
-  g.fill();
-  path(WIN.rear);
-  g.fillStyle = glass();
-  g.fill();
-  g.strokeStyle = "#0B1014";
-  g.lineWidth = 3;
-  g.stroke();
-  // canopy frame line along the glass edge
-  path(WIN.canopy.slice(0, 4), false);
-  g.strokeStyle = "#0B1014";
-  g.lineWidth = 3;
-  g.stroke();
   return paintAtlas(c, P, liveryLabels("da40", "fuselage"));
 }
 

@@ -20,7 +20,6 @@ import { drawOff } from "@/lib/canvas";
 import {
   AFCS_CFG,
   BUSES,
-  SPARE_CB,
   engineDataAvailable,
   fuelFlowAvailable,
   annunciations,
@@ -292,39 +291,66 @@ export function drawStbyAtt(ctx: CanvasRenderingContext2D, W: number, H: number,
 
 /** Circuit-breaker panel face: ESSENTIAL / MAIN / AVIONICS rows; pulled breakers show their white collar. */
 export function drawBreakers(ctx: CanvasRenderingContext2D, W: number, H: number, s: Sim) {
-  ctx.fillStyle = "#2F3439";
-  ctx.fillRect(0, 0, W, H);
-  const cols = 6,
-    dx = W / cols;
-  let y = 4;
+  // XLS Intro slide 17. The right-hand air nozzle interrupts the middle rows.
+  ctx.save();
+  ctx.scale(W / 480, H / 608);
+  ctx.fillStyle = "#777D7E";
+  ctx.fillRect(0, 0, 480, 608);
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  for (const [, name, , loads] of BUSES) {
-    ctx.fillStyle = "#D8DCDF";
-    ctx.font = "bold 10px sans-serif";
-    ctx.fillText(name.replace("MAIN AVIONICS", "AVIONICS"), W / 2, y + 6);
-    y += 14;
-    loads.forEach(([n], i) => {
-      const cx = dx * (i % cols) + dx / 2,
-        cy = y + Math.floor(i / cols) * 30 + 9;
-      const pulled = !!s.cb[n],
-        spare = SPARE_CB.includes(n);
-      if (pulled) {
-        ctx.fillStyle = "#F4F6F8";
-        ctx.beginPath();
-        ctx.arc(cx, cy, 10, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.fillStyle = spare ? "#3A3F44" : "#121518";
+  const rows = [
+    [0, 0, 1, 2, 3, 4, 5, 6],
+    [0, 7, 8, 9, 10, 11],
+    [0, 12, 13, 14, 15, 16],
+    [1, -1, 0, 1, 2, 3],
+    [1, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+    [2, 0, 1, -1, 2, 3, 4, -1, -1, 5],
+  ];
+  const yRows = [61, 154, 247, 336, 430, 550];
+  for (const [row, [bus, ...slots]] of rows.entries()) {
+    const y = yRows[row];
+    slots.forEach((index, col) => {
+      const x = 27 + 53 * col;
+      const entry = BUSES[bus][3][index];
+      const name = entry?.[0] ?? (row === 5 ? (col === 6 ? "Wx 500" : col === 7 ? "ADF" : "") : "");
+      ctx.font = "bold 12px sans-serif";
+      ctx.fillStyle = "#F6F6EE";
+      ctx.fillText(name, x, y - 24, 52);
+      const pulled = entry && !!s.cb[name];
+      ctx.fillStyle = pulled ? "#ECEDE9" : "#414647";
       ctx.beginPath();
-      ctx.arc(cx, cy, pulled ? 7 : 8, 0, Math.PI * 2);
+      ctx.arc(x, y, 15, 0, 2 * Math.PI);
       ctx.fill();
-      ctx.fillStyle = spare ? "#7C858C" : "#C9CED2";
-      ctx.font = "7px sans-serif";
-      ctx.fillText(n.length > 9 ? n.slice(0, 9) : n, cx, cy + 15);
+      if (entry) {
+        ctx.fillStyle = "#292E30";
+        ctx.beginPath();
+        ctx.arc(x, y, pulled ? 10 : 13, 0, 2 * Math.PI);
+        ctx.fill();
+        ctx.fillStyle = "#ECEEEB";
+        ctx.fillText(String(entry[1]), x, y);
+      }
     });
-    y += Math.ceil(loads.length / cols) * 30 + 2;
   }
+  for (const [name, y] of [
+    ["ESSENTIAL BUS", 15],
+    ["MAIN BUS", 290],
+    ["AVIONICS BUS", 500],
+  ] as const) {
+    ctx.fillStyle = "#F4F4EF";
+    ctx.font = "bold 10px sans-serif";
+    ctx.fillText(name, 140, y);
+  }
+  for (const [r, color] of [
+    [59, "#484C4F"],
+    [52, "#252A2E"],
+    [36, "#16191B"],
+  ] as const) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(367, 223, r, 0, 2 * Math.PI);
+    ctx.fill();
+  }
+  ctx.restore();
 }
 
 const GMA_KEYS = [

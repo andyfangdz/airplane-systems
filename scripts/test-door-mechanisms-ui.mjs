@@ -36,6 +36,7 @@ const cases = [
     id: "da40",
     view: "cabin",
     door: "Rear passenger door (left)",
+    glass: "Rear door window",
     control: "Rear door closed and locked",
     checked: false,
   },
@@ -96,6 +97,8 @@ for (const scenario of cases.filter(
         .getByRole("navigation", { name: "Systems" })
         .getByRole("button", { name: /^Canopy, door & safety/ })
         .click();
+      // The ramp scenario leaves the front canopy latched in the cooling gap.
+      await page.getByRole("button", { name: "Closed & locked", exact: true }).click();
     }
     await page.evaluate(() => {
       for (const label of ["X-ray", "Labels"]) {
@@ -159,12 +162,27 @@ for (const scenario of cases.filter(
       await settle("Baggage door panel");
       assert.ok(delta(await pose("Baggage door panel"), bagClosed) > 0.2, `${scenario.id}: baggage panel must open`);
     }
+    const canopyClosed = scenario.id === "da40" && (await pose("Front canopy glazing"));
+    if (canopyClosed) {
+      await page.getByRole("button", { name: "Open", exact: true }).click();
+      await settle("Front canopy glazing");
+      assert.ok(delta(await pose("Front canopy glazing"), canopyClosed) > 0.2, "front glazing swings forward");
+      assert.ok(
+        delta(await pose("Front canopy glazing"), await pose("Front canopy")) < 1e-6,
+        "glazing fits its moving frame",
+      );
+    }
     if (shots) {
       await page.evaluate(() => window.scrollTo(0, 0));
       await page.screenshot({
         path: `.shots/mechanisms/${scenario.id}-open${phone ? "-phone" : ""}.png`,
         timeout: 120_000,
       });
+    }
+    if (canopyClosed) {
+      await page.getByRole("button", { name: "Closed & locked", exact: true }).click();
+      await settle("Front canopy glazing");
+      assert.ok(delta(await pose("Front canopy glazing"), canopyClosed) < 1e-5, "closing restores the front glazing");
     }
     if (scenario.bag) {
       await page.getByRole("checkbox", { name: scenario.bag, exact: true }).setChecked(!scenario.checked);
@@ -186,6 +204,36 @@ for (const scenario of cases.filter(
       delta(await pose(scenario.door), opened) < 1e-5,
       `${scenario.id}: second opening does not accumulate transforms`,
     );
+    if (scenario.id === "da40") {
+      const release = page.locator("#rear-emergency-release");
+      const lever = "Rear door emergency hinge-release lever";
+      const stowed = await pose(lever);
+      await release.click();
+      await settle(lever);
+      assert.ok(delta(stowed, await pose(lever)) > 0.2, "rear hinge lever swings down");
+      await release.click();
+      const checkDoor = (visible) =>
+        page.waitForFunction(
+          ({ name, visible }) => {
+            let matches = false;
+            window.__doors.scene.traverse((object) => {
+              if (object.isMesh && object.userData.pick?.name === name) {
+                let displayed = true;
+                for (let node = object; node; node = node.parent) displayed &&= node.visible;
+                matches = displayed === visible;
+              }
+            });
+            return matches;
+          },
+          { name: scenario.glass, visible },
+          { timeout: 120_000 },
+        );
+      await checkDoor(false);
+      assert.ok(await control.isDisabled(), "the detached door cannot be latched");
+      await release.click();
+      await checkDoor(true);
+      assert.ok(await control.isEnabled(), "refit restores the normal latch");
+    }
     assert.deepEqual(errors, [], `${scenario.id}: runtime errors`);
     console.log(
       `${scenario.id}: open, close, reopen${scenario.window ? ", independent nested window" : ""} passed (${phone ? "phone" : "desktop"})`,

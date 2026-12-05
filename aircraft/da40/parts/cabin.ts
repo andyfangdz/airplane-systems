@@ -1,4 +1,5 @@
 import { PANEL_X, box, cyl, fs, sectionSlab } from "../geometry";
+import { cabinSidewall, panelHood, seatBack, seatPan } from "../cabin-geometry";
 import { ARMS, STICK } from "../rig";
 import { part } from "./catalogue";
 
@@ -15,9 +16,10 @@ part(() => sectionSlab(PANEL_X, -0.26, 0.2, 0.96, 0.04, PANEL_X), ["avionics", "
   name: "Instrument panel",
   note: "G1000 panel: PFD left, GMA 1347 centre, MFD right, breakers far right; standby instruments in the raised centre row (SMM Fig. 2-1). All panel items are at arm 1.78 m (AFM 6.5).",
 });
-part(() => sectionSlab(PANEL_X + 0.09, 0.2, 0.26, 0.95, 0.14, PANEL_X + 0.16), ["cabin", "lighting"], {
+part(panelHood, ["cabin", "lighting"], {
   id: "parts.cabin.glareshield.002",
   color: "#2B3238",
+  fairing: true,
   name: "Glareshield",
   note: "Projects over the panel; the electroluminescent flood-light panel is mounted under it.",
 });
@@ -37,37 +39,43 @@ part(() => box(0.7, 0.16, 0.14), ["cabin"], {
 });
 (
   [
-    ["member-1", [fs(2.3), -0.26, "Pilot seat", 0.34] as [number, number, string, number]],
-    ["member-2", [fs(2.3), 0.26, "Front passenger seat", 0.34] as [number, number, string, number]],
-    ["member-3", [fs(3.25), -0.26, "Rear seat (L)", 0.36] as [number, number, string, number]],
-    ["member-4", [fs(3.25), 0.26, "Rear seat (R)", 0.36] as [number, number, string, number]],
+    ["member-1", fs(2.3), -0.266, "Pilot seat", true],
+    ["member-2", fs(2.3), 0.266, "Front passenger seat", true],
+    ["member-3", fs(3.25), -0.224, "Rear seat (L)", false],
+    ["member-4", fs(3.25), 0.224, "Rear seat (R)", false],
   ] as const
-).forEach(([instance1, [x, z, name, w]], i) => {
-  part(() => box(0.46, 0.08, w), ["cabin"], {
+).forEach(([instance1, x, z, name, front], i) => {
+  part(() => seatPan(front), ["cabin"], {
     id: "parts.cabin.part.005",
     instance: [instance1],
-    pos: [x, -0.47, z],
-    color: "#6B5A48",
+    pos: [x, -0.45, z],
+    color: "#A96943",
     name,
-    note:
-      i < 2
-        ? "Carbon/Kevlar and GFRP seat with energy-absorbing foam; removable to inspect the control runs underneath (AFM 7-15). Front seat arm 2.30 m. Three-point Schroth harness."
-        : "Rear seat (arm 3.25 m); the backs fold forward after pulling up the locking-bolt knob (AFM 7-15).",
+    note: front
+      ? "Carbon/Kevlar and GFRP seat with energy-absorbing foam; removable to inspect the control runs underneath (AFM 7-15). Front seat arm 2.30 m. Three-point Schroth harness."
+      : "Rear seat (arm 3.25 m); the backs fold forward after pulling up the locking-bolt knob (AFM 7-15).",
     pin: i === 0 || i === 2,
   });
-  part(() => box(0.08, 0.6, w * 0.8), ["cabin"], {
+  part(() => seatBack(front), ["cabin"], {
     id: "parts.cabin.part.006",
     instance: [instance1],
-    pos: [x - 0.26, -0.17, z],
-    rot: [0, 0, 0.18],
-    color: "#6B5A48",
+    pos: [x - 0.22, -0.44, z],
+    color: "#A96943",
     name,
-    note:
-      i < 2
-        ? "Three-point safety harness (Schroth); AmSafe inflatable lap belts on some seats (AFM 7-15)."
-        : "Three-point harness; seat back folds forward for long items.",
+    note: front
+      ? "Three-point safety harness (Schroth); AmSafe inflatable lap belts on some seats (AFM 7-15)."
+      : "Three-point harness; seat back folds forward for long items.",
   });
 });
+for (const side of [-1, 1]) {
+  part(() => cabinSidewall(side), ["cabin"], {
+    id: "parts.cabin.sidewall-trim",
+    instance: [side],
+    name: "Cabin sidewall trim",
+    fairing: true,
+    color: "#C6BBA9",
+  });
+}
 part(() => box(0.5, 0.05, 0.74), ["cabin"], {
   id: "parts.cabin.baggage-compartment.007",
   pos: [fs(3.75), -0.46, 0],

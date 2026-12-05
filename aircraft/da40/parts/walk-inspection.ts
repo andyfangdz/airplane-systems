@@ -1,9 +1,13 @@
 /** Thin physical inspection patches preserve precise walk-around highlights. */
+import { DoubleSide, MeshStandardMaterial, PlaneGeometry } from "three";
+import { skinMat } from "@/lib/materials";
+import { faceLegend } from "../placards";
 import { useView } from "@/lib/view";
 import { sided } from "@/lib/geometry";
-import { type Vec3 } from "@/lib/math";
-import { FW, WJ, AIL, box, cyl, fRing, fs, loft, onSkin, wingSec } from "../geometry";
-import { part } from "./catalogue";
+import { toVec3, type Vec3 } from "@/lib/math";
+import { oilDoor, oilDoorFrame, oilDoorHardware, oilDoorPoint } from "../cowling-geometry";
+import { FW, WJ, AIL, cyl, fRing, fs, loft, wingSec } from "../geometry";
+import { part, sim } from "./catalogue";
 const only =
   (name: string, side = 0) =>
   (m: { visible: boolean }) => {
@@ -48,13 +52,70 @@ part(() => cyl(0.015, 0.14), ["engine"], {
   note: "Oil filler neck and dipstick through the cowling access door: check 4–8 qt, IFR minimum 6 qt (AFM 2-5,4A-9; Lycoming IPC 72-50 pp 32–33). Neck station schematic.",
   pin: true,
 });
-part(() => box(0.055, 0.008, 0.065), ["engine", "airframe"], {
+part(() => cyl(0.019, 0.012, "y", 12), ["engine"], {
+  id: "parts.walk-inspection.dipstick-cap",
+  name: "Dipstick cap",
+  color: "#D6AE3C",
+  pos: [filler[0], filler[1] + 0.071, filler[2]],
+});
+const oilCenter = oilDoorPoint(0, 0);
+const oilHinge = oilDoorPoint(-0.066, 0);
+const oilAxis = oilDoorPoint(-0.066, 0.012).sub(oilDoorPoint(-0.066, -0.012)).normalize();
+const swingOilDoor: import("@/lib/catalogue").PartAnim = (mesh) => {
+  const open = sim().s.doors.oilOpen || useView.getState().spot?.names.includes("Oil dipstick / filler");
+  mesh.quaternion.setFromAxisAngle(oilAxis, open ? 1.85 : 0);
+  mesh.position.copy(oilCenter).sub(oilHinge).applyQuaternion(mesh.quaternion).add(oilHinge);
+};
+const oilDoorFinish = new MeshStandardMaterial({ color: "#DADDDD", side: DoubleSide, roughness: 0.5 });
+part(oilDoor, ["engine", "airframe"], {
   id: "parts.walk-inspection.oil-access-door.004",
   name: "Oil-access door",
-  pos: (() => {
-    const v = onSkin(fs(1.17), 0.2, -1, 1.002);
-    return [v.x, v.y, v.z] as Vec3;
-  })(),
+  pos: toVec3(oilCenter),
+  anim: swingOilDoor,
+  color: "#DADDDD",
+  solidMaterial: () => oilDoorFinish,
   ext: true,
-  note: "Upper cowling access to oil filler/dipstick; check closed after oil inspection (AFM 4A-9). Position and outline schematic.",
+  note: "Hinged upper-cowling panel with a quick-release stud over the filler and dipstick (AMM 71-10-00, Fig. 1; AFM 4A-9).",
 });
+part(oilDoorHardware, ["engine", "airframe"], {
+  id: "parts.walk-inspection.oil-door-hardware",
+  name: "Oil door quick-release stud",
+  pos: toVec3(oilCenter),
+  anim: swingOilDoor,
+  ext: true,
+  color: "#727779",
+});
+
+part(oilDoorFrame, ["engine", "airframe"], {
+  id: "parts.walk-inspection.oil-door-frame",
+  name: "Oil access rim and hinge",
+  ext: true,
+  color: "#777D80",
+});
+const oilPlacard = faceLegend(
+  ["OIL", "SAE 15W50", "VFR Min./Max.  4/8 qts", "IFR Min./Max.  6/8 qts"],
+  "#222323",
+  "#FAFAF4",
+);
+part(
+  () => {
+    const panel = new PlaneGeometry(0.085, 0.052, 8, 6).rotateX(Math.PI / 2);
+    const p = panel.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const point = oilDoorPoint(p.getX(i), p.getZ(i)).sub(oilCenter);
+      p.setXYZ(i, point.x, point.y - 0.0013, point.z);
+    }
+    panel.computeVertexNormals();
+    return panel;
+  },
+  ["engine", "airframe"],
+  {
+    id: "parts.walk-inspection.oil-door-placard",
+    name: "Oil quantity placard",
+    ext: true,
+    pos: toVec3(oilCenter),
+    color: "#262626",
+    anim: swingOilDoor,
+    solidMaterial: () => skinMat(oilPlacard),
+  },
+);

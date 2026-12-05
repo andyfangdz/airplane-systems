@@ -22,7 +22,7 @@ import {
   advanceElectricalTime,
   solve,
   BUSES,
-  SPARE_CB,
+  ACCESSORY_CB,
   fuelAvail,
   initialSim,
   type BusId,
@@ -54,8 +54,8 @@ function Bus({ id, name, src, loads }: { id: BusId; name: string; src: string; l
             className={"chip" + (cb[n] ? " pulled" : "")}
             aria-pressed={!!cb[n]}
             title={
-              SPARE_CB.includes(n)
-                ? `${n}: KAP 140 / Stormscope position on the panel drawing — no load on a GFC 700 airplane (inference)`
+              ACCESSORY_CB.includes(n)
+                ? `${n}: accessory breaker shown in the aircraft photo; operating current is undocumented`
                 : `Pull / reset the ${n} breaker`
             }
             onClick={() =>
@@ -67,7 +67,7 @@ function Bus({ id, name, src, loads }: { id: BusId; name: string; src: string; l
           >
             {n}
             {a ? ` ${a}` : ""}
-            {SPARE_CB.includes(n) ? "*" : ""}
+            {ACCESSORY_CB.includes(n) ? "*" : ""}
             <BreakerState open={!!cb[n]} powered={on} />
           </button>
         ))}
@@ -321,14 +321,20 @@ export function Electrical() {
       <Small>
         Tap a breaker to pull it (white collar) or reset it. Pulled breakers remove that load everywhere: try PFD (MFD
         goes reversionary), ENG INST (EIS red X), AFCS (autopilot gone), ALT (ALTERNATOR warning), CDU FAN (fan
-        advisories) or MSTR CNTRL (no avionics bus, ESS BUS switch dead). * = KAP 140 / Stormscope positions on the
-        panel drawing, no load here.
+        advisories) or MSTR CNTRL (no avionics bus, ESS BUS switch dead). * marks the photographed TAS and USB accessory
+        breakers. Their operating loads are undocumented.
       </Small>
       <div className="buses">
         {BUSES.map(([id, name, src, loads]) => (
           <Bus key={id} id={id} name={name} src={src} loads={loads} />
         ))}
       </div>
+      <Readouts
+        items={[
+          ["TAS feed", E.tasPwr ? "Powered" : "Off"],
+          ["USB feed", E.usbPwr ? "Powered" : "Off"],
+        ]}
+      />
       <StudySection title="Reference and source notes">
         <H3>What each bus keeps</H3>
         <Facts
@@ -341,7 +347,7 @@ export function Electrical() {
               "MAIN",
               "MFD, electric fuel pump, strobe, position, taxi/map and instrument lights, cooling fans, alternator field",
             ],
-            ["MAIN AVIONICS", "GIA 2 (COM 2, GPS/NAV 2), GFC 700 servos, GDL 69A, ADF / DME if installed"],
+            ["MAIN AVIONICS", "GIA 2 (COM 2, GPS/NAV 2), GFC 700 servos, GDL 69A, TAS and USB accessory feeds"],
           ]}
         />
         <H3>Indications &amp; annunciations</H3>

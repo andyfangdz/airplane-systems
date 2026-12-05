@@ -11,6 +11,7 @@ export const ENGINE_PUMP: Vec3 = [fs(1.28), -0.12, -0.12];
 export const FUEL_SERVO: Vec3 = [fs(1.08), -0.31, 0];
 export const FLOW_SENSOR: Vec3 = [fs(0.98), -0.27, 0.15];
 export const FUEL_DIVIDER: Vec3 = [fs(0.92), 0.15, 0];
+export const MAIN_BATTERY: Vec3 = [fs(1.19), -0.14, 0.31];
 export const AIR_FILTER: Vec3 = [fs(1.02), -0.405, 0];
 export const ALTERNATE_AIR: Vec3 = [fs(1.045), -0.37, 0];
 export const AIR_INLET: Vec3 = [fs(0.92), -0.41, 0];

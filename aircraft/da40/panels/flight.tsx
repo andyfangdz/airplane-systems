@@ -18,7 +18,16 @@ import {
   Small,
 } from "@/components/ui/controls";
 import { gfc700Engaged } from "@/lib/avionics/gfc700";
-import { FLAP_ANGLES, flapLamp, TO_TRIM, live, setBrakePedals, setBrakeValve, type FlapSel } from "../model";
+import {
+  FLAP_ANGLES,
+  flapBrightness,
+  flapLamp,
+  TO_TRIM,
+  live,
+  setBrakePedals,
+  setBrakeValve,
+  type FlapSel,
+} from "../model";
 import { CAT } from "../parts";
 import { deflections } from "../rig";
 import { useDA40 } from "../store";
@@ -265,7 +274,8 @@ export function Flaps() {
     up = useDA40((x) => x.update);
   const a = snapshot.flapAng;
   const lit = (pos: FlapSel) => flapLamp(a, pos, E.flapsPwr);
-  const whiteLamp = { background: "#F4F6F8", boxShadow: "0 0 6px #fff" };
+  const opacity = flapBrightness(s.lights.instr, E.instPwr);
+  const whiteLamp = { opacity, background: "#F4F6F8", boxShadow: "0 0 6px #fff" };
   return (
     <>
       <p className="lead">
@@ -300,9 +310,23 @@ export function Flaps() {
             })
           }
         />
+        <Slider
+          id="flap-instrument-dimmer"
+          label="Instrument dimmer"
+          min={0}
+          max={1}
+          step={0.05}
+          value={s.lights.instr}
+          onChange={(v) =>
+            up((d) => {
+              d.lights.instr = v;
+            })
+          }
+          fmt={(v) => Math.round(v * 100) + "%"}
+        />
         <div className="lights3">
           <span>
-            <i className={lit(0) ? "g" : ""} />
+            <i style={lit(0) ? { opacity } : undefined} className={lit(0) ? "g" : ""} />
             UP
           </span>
           <span>
@@ -373,6 +397,16 @@ export function Gear() {
       </p>
       <H3>Try it</H3>
       <Ctl>
+        <Check
+          id="wheel-fairings"
+          label="Remove wheel fairings for inspection"
+          checked={!!s.gear.pantsOff}
+          onChange={(v) =>
+            up((d) => {
+              d.gear.pantsOff = v;
+            })
+          }
+        />
         <Slider
           id="diff"
           label="Toe brakes (differential)"

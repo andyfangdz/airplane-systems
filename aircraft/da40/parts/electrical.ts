@@ -1,15 +1,20 @@
+import { mergeGeos } from "@/lib/geometry";
+import { PlaneGeometry } from "three";
+import { faceLegend } from "../placards";
+import { skinMat } from "@/lib/materials";
 import type { InstanceKey } from "@/lib/catalogue";
 import { toVec3 } from "@/lib/math";
 import type { SysId } from "@/lib/systems";
 import { PANEL_X, box, cyl, fs, onSkin } from "../geometry";
 import { part, sim, glow } from "./catalogue";
+import { MAIN_BATTERY } from "../depth-anchors";
 import { CBP_Z } from "./cabin";
 
 /* ---------- electrical ---------- */
 // arm 1.19 m puts it between the rear right cylinder (cyl 3) and the firewall, so it stands with its narrow side fore-aft
 part(() => box(0.1, 0.18, 0.24), ["electrical", "engine"], {
   id: "parts.electrical.main-battery-24-v-11-ah.001",
-  pos: [fs(1.19), -0.14, 0.31],
+  pos: MAIN_BATTERY,
   pinIn: ["electrical"],
   color: "#D9960F",
   name: "Main battery — 24 V, 11 Ah",
@@ -46,7 +51,7 @@ part(() => box(0.02, 0.19, 0.15), ["electrical"], {
   color: "#3A3F44",
   pinIn: [],
   name: "Circuit-breaker panel",
-  note: "Right of the MFD, six rows around the right air nozzle (SMM Fig. 2-1): rows 1–3 essential, 4–5 main, 6 avionics (inferred from the schematics — the drawing has no bus headings; AUDIO is re-bussed to ESSENTIAL on the GFC 700 airplane). Push-pull breakers with the rating on the button.",
+  note: "Right of the MFD, six rows around the right air nozzle (SMM Fig. 2-1): rows 1–3 essential, 4–5 main, 6 avionics (XLS Intro slide 17; AUDIO ends the top essential row). Push-pull breakers with the rating on the button.",
   pin: true,
 });
 part(() => box(0.06, 0.05, 0.05), ["electrical"], {
@@ -135,17 +140,44 @@ SW(
   "Placard: 'Ess. Bus NOT for normal operation. See AFM.' ON opens the tie relay so the battery feeds only the ESSENTIAL bus (alternator failure, smoke) (AFM 2-28; AFMS pp. 30–34).",
   () => sim().s.elec.essBus,
 );
-SW(
-  ["horizon-emergency-switch"],
-  "HORIZON EMERGENCY switch",
-  -0.18,
-  0.15,
-  ["electrical", "avionics", "lighting"],
-  "Sealed, guarded switch. ON feeds the standby attitude and flood light from the emergency battery. IFR is not permitted with the seal broken (AFM 2-32, 7-42).",
-  () => sim().s.elec.emerg,
-  "#B53A3A",
-  true,
-  ["avionics", "lighting"],
+const horizonPivot: [number, number, number] = [PANEL_X - 0.03, 0.15, -0.18];
+part(() => cyl(0.004, 0.026, "x").translate(-0.008, 0, 0), ["electrical", "avionics", "lighting"], {
+  id: "parts.electrical.part.009",
+  instance: ["horizon-emergency-switch"],
+  name: "HORIZON EMERGENCY switch",
+  pos: horizonPivot,
+  color: "#BABDBB",
+  pin: true,
+  pinIn: ["avionics", "lighting"],
+  note: "Guarded switch for the standby attitude indicator and flood light (AFM 7-42; XLS Intro slide 51).",
+  anim: (m) => {
+    m.rotation.z = sim().s.elec.emerg ? 0.38 : -0.38;
+  },
+});
+const emergencyLegend = faceLegend(["HORIZON", "OFF", "ON", "EMERGENCY"], "#A63232", "#F2ECE0");
+part(() => new PlaneGeometry(0.055, 0.073).rotateY(-Math.PI / 2).translate(0.006, 0, 0), ["electrical", "lighting"], {
+  id: "parts.electrical.horizon-switch-plate",
+  pos: horizonPivot,
+  solidMaterial: () => skinMat(emergencyLegend),
+  color: "#A63232",
+});
+part(
+  () =>
+    mergeGeos([
+      box(0.003, 0.047, 0.021).translate(-0.022, -0.022, 0),
+      ...[-1, 1].map((side) => box(0.023, 0.045, 0.002).translate(-0.01, -0.022, side * 0.011)),
+      cyl(0.003, 0.028, "z"),
+    ]),
+  ["electrical", "lighting"],
+  {
+    id: "parts.electrical.horizon-switch-guard",
+    name: "Horizon emergency switch guard",
+    pos: [horizonPivot[0], horizonPivot[1] + 0.024, horizonPivot[2]],
+    color: "#953B33",
+    anim: (m) => {
+      m.rotation.z = sim().s.elec.emerg ? -1.62 : 0;
+    },
+  },
 );
 SW(
   ["pitot-switch"],

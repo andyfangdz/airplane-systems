@@ -5,6 +5,9 @@ import {
   annunciations,
   BAT_AH,
   flapLamp,
+  flapBrightness,
+  advanceRearRelease,
+  BUSES,
   hornLevel,
   initialSim,
   setBrakePedals,
@@ -448,4 +451,55 @@ it("restores a pre-totalizer checkpoint with moving flaps and fractional fuel us
   advance(r, 4);
   expect(r.live.flapAng).toBe(20);
   expect(r.store.getState().E.flapMotor).toBe(false);
+});
+
+it("separates the hinge release from the rear latch and supports a study reset (AFM 3-41, XLS Intro 44–45)", () => {
+  const s = structuredClone(initialSim);
+  advanceRearRelease(s.doors);
+  expect(s.doors).toMatchObject({ rear: true, rearRelease: "down" });
+  advanceRearRelease(s.doors);
+  expect(s.doors).toMatchObject({ rear: false, rearRelease: "released" });
+  expect(annunciations(s, solve(s)).map(([, name]) => name)).toContain("DOOR OPEN");
+  advanceRearRelease(s.doors);
+  expect(s.doors.rear).toBe(true);
+  expect(s.doors.rearRelease).toBeUndefined();
+});
+
+it("dims a powered flap lamp separately from its position contacts (AFM 7-6, XLS Intro 12)", () => {
+  expect(flapBrightness(0, true)).toBeLessThan(flapBrightness(0.5, true));
+  expect(flapBrightness(0.5, true)).toBeLessThan(flapBrightness(1, true));
+  expect(flapBrightness(0, false)).toBe(1);
+  expect(flapLamp(20, 1, false)).toBe(false);
+});
+
+it("shows more cylinder-head cooling at higher IAS at the same governed power (XLS Intro 36–37)", () => {
+  const runAt = (ias: number) => {
+    const r = runtime();
+    r.live.fs.ias = ias;
+    r.step(1 / 120);
+    return { cht: r.live.cht, map: r.live.map, rpm: r.live.rpm };
+  };
+  const slow = runAt(80),
+    fast = runAt(100);
+  expect(slow.map).toBeCloseTo(fast.map, 9);
+  expect(slow.rpm).toBeCloseTo(fast.rpm, 9);
+  expect(slow.cht).toBeGreaterThan(fast.cht);
+});
+
+it("follows the installed breaker face instead of the KAP 140 schematic (XLS Intro 17–18)", () => {
+  const s = structuredClone(initialSim);
+  expect(solve(s)).toMatchObject({ tasPwr: true, usbPwr: true });
+  s.cb.TAS = true;
+  expect(solve(s)).toMatchObject({ tasPwr: false, usbPwr: true });
+  s.elec.avMaster = false;
+  expect(solve(s)).toMatchObject({ tasPwr: false, usbPwr: false });
+  expect(BUSES[0][3][6]).toEqual(["AUDIO", 5]);
+  expect(BUSES[2][3]).toEqual([
+    ["COM 2", 5],
+    ["GPS/NAV 2", 5],
+    ["TAS", 3],
+    ["AFCS", 5],
+    ["GDL 69", 5],
+    ["USB", 2],
+  ]);
 });

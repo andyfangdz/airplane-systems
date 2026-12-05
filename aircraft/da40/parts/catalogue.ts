@@ -11,7 +11,7 @@ import { type Vec3 } from "@/lib/math";
 import type { SysId } from "@/lib/systems";
 import { glowAnim, magFires } from "@/lib/anims";
 import { paintSkin } from "../geometry";
-import { flapLamp, live } from "../model";
+import { flapBrightness, flapLamp, live } from "../model";
 import { useDA40 } from "../store";
 
 export const CAT = new Catalogue(
@@ -45,7 +45,7 @@ export const fires = (mag: "R" | "L") => () =>
 export const glow = (base: string, lit: string, cond: () => boolean, sys: SysId[]) => glowAnim(base, cond, sys, lit);
 export const selPtrAnim: PartAnim = (m) => {
   const sel = sim().s.fuel.sel;
-  m.rotation.y = sel === "L" ? Math.PI * 0.75 : sel === "R" ? Math.PI * 0.25 : -Math.PI * 0.25;
+  m.rotation.y = ((sel === "L" ? 46 : sel === "R" ? -46 : -136) * Math.PI) / 180;
 };
 /** Throttle-quadrant lever knob slides fore/aft with its value. */
 export const leverAnim =
@@ -57,12 +57,23 @@ export const leverAnim =
 export const trimWheelAnim: PartAnim = (m) => {
   m.rotation.z = live.afcs.trim * 2.6;
 };
-export const flapLight =
-  (pos: 0 | 1 | 2, lit: string): PartAnim =>
-  (m) => {
-    const on = flapLamp(live.flapAng, pos, sim().E.flapsPwr);
-    m.material = on ? mats(lit).hi : mats("#3A4249").on;
+export const flapLight = (pos: 0 | 1 | 2, lit: string): PartAnim => {
+  const color = new THREE.Color(lit);
+  const levels = Array.from(
+    { length: 17 },
+    (_, i) =>
+      "#" +
+      color
+        .clone()
+        .multiplyScalar(i / 16)
+        .getHexString(),
+  );
+  return (m) => {
+    const { s, E } = sim();
+    const index = Math.round(flapBrightness(s.lights.instr, E.instPwr) * 16);
+    m.material = flapLamp(live.flapAng, pos, E.flapsPwr) ? mats(levels[index]).hi : mats("#3A4249").on;
   };
+};
 
 /* ---------- hinge-relative helpers (canopy, door and the parts riding on them) ---------- */
 export const rel = (g: THREE.BufferGeometry, o: Vec3) => {

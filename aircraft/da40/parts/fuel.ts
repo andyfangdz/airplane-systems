@@ -1,4 +1,8 @@
 import { V, toVec3, type Vec3 } from "@/lib/math";
+import { PlaneGeometry } from "three";
+import { faceLegend } from "../placards";
+import { skinMat } from "@/lib/materials";
+import { paintSelectorPlate, selectorCatch, selectorHandle, selectorPlate } from "../fuel-selector";
 import { PANEL_X, box, botY, cyl, fs, sph, wingP } from "../geometry";
 import { part, sim, glow, selPtrAnim } from "./catalogue";
 
@@ -54,17 +58,56 @@ import { part, sim, glow, selPtrAnim } from "./catalogue";
   );
 });
 export const SEL: Vec3 = [fs(2.38), -0.32, 0];
-part(() => cyl(0.04, 0.025, "y"), ["fuel"], {
+part(() => cyl(0.023, 0.025, "y").translate(0, -0.006, 0), ["fuel"], {
   id: "parts.fuel.fuel-tank-selector.005",
   pos: SEL,
+  color: "#777D7F",
   name: "Fuel tank selector",
   note: "On the centre console: LEFT / RIGHT / OFF. To reach OFF, pull up the safety catch while turning right. No BOTH position — switch tanks to stay within 8 US gal (AFM 7-33, 2-23).",
   pin: true,
 });
-part(() => box(0.07, 0.012, 0.015), ["fuel"], {
+part(selectorPlate, ["fuel", "cabin"], {
+  id: "parts.fuel.selector-placard",
+  name: "Fuel selector placard",
+  pos: [SEL[0], -0.339, 0],
+  color: "#BFC5C5",
+  solidMaterial: () => skinMat(paintSelectorPlate),
+});
+const handlePosition: Vec3 = [SEL[0], SEL[1] + 0.012, SEL[2]];
+part(selectorHandle, ["fuel", "cabin"], {
   id: "parts.fuel.part.006",
-  pos: [SEL[0], SEL[1] + 0.016, SEL[2]],
-  color: "#F2F5F7",
+  pos: handlePosition,
+  name: "Fuel selector handle",
+  color: "#B02924",
+  anim: selPtrAnim,
+});
+const gripLegend = faceLegend(["FUEL"], null, "#F6F2E8");
+part(
+  () =>
+    new PlaneGeometry(0.018, 0.009)
+      .rotateX(-Math.PI / 2)
+      .rotateY(-Math.PI / 2)
+      .translate(-0.017, 0.0085, 0),
+  ["fuel", "cabin"],
+  {
+    id: "parts.fuel.selector-grip-legend",
+    name: "Fuel selector grip legend",
+    pos: handlePosition,
+    color: "#B02924",
+    solidMaterial: () => {
+      const material = skinMat(gripLegend);
+      material.alphaTest = 0.4;
+      return material;
+    },
+    anim: selPtrAnim,
+  },
+);
+part(selectorCatch, ["fuel", "cabin"], {
+  id: "parts.fuel.selector-safety-catch",
+  pos: handlePosition,
+  name: "Fuel selector safety catch",
+  note: "Lift the safety lock while turning the handle to OFF (AMM 28-20-00, Fig. 1 and p. 3).",
+  color: "#BCC0C2",
   anim: selPtrAnim,
 });
 part(() => box(0.02, 0.045, 0.02), ["fuel", "electrical"], {

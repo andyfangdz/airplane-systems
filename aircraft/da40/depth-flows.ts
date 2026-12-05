@@ -3,6 +3,7 @@ import type { FlowSpec } from "@/lib/catalogue";
 import { V, toVec3, type Vec3 } from "@/lib/math";
 import { cabinHarness } from "@/lib/cabinRouting";
 import { FW, PANEL_X, ROLLBAR_X, FUSE, fs, onSkin, wingP } from "./geometry";
+import { pickupOutlet } from "./cowling-geometry";
 import { CYLS, PROP } from "./parts/engine";
 import { PITOT_Z, pitotBase } from "./parts/pitot";
 import { LIGHTS } from "./parts/lights";
@@ -509,11 +510,24 @@ for (const side of [-1, 1]) {
 }
 add(
   "alternatorCooling",
-  [[fs(0.48), -0.06, 0.25], [fs(0.7), -0.2, 0.2], ALTERNATOR],
+  [pickupOutlet("alternator"), [fs(0.7), -0.2, 0.2], ALTERNATOR],
   ["environment", "electrical"],
   "Alternator cooling branch",
   "Small hose from RH intake adaptor cools alternator (AMM 21-00-00 p 1).",
   { r: 0.01, count: 5, pcolor: "#5FC8F0" },
+);
+add(
+  "batteryCooling",
+  [
+    pickupOutlet("battery"),
+    [fs(0.76), -0.084, 0.36],
+    [fs(1.03), -0.12, 0.361],
+    [A.MAIN_BATTERY[0] + 0.05, A.MAIN_BATTERY[1], A.MAIN_BATTERY[2]],
+  ],
+  ["environment", "electrical"],
+  "Battery cooling hose",
+  "The RH inlet feeds the battery cooling hose (AMM 71-10-00 p. 1, XLS Intro slide 23).",
+  { r: 0.008, count: 5, pcolor: "#5FC8F0" },
 );
 add(
   "freshCross",
@@ -749,7 +763,7 @@ export function depthRates(s: Sim, E: Elec): Record<string, number> {
   r.fuelFlow = E.gea && !s.fuel.flowSignalLost ? 0.5 : 0;
   r.flapMotorFeed = E.flapMotor ? 0.5 : 0;
   r.pitotHeatWire = E.pitotAmps > 0 ? 0.5 : 0;
-  r.alternatorCooling = r.freshCross = s.air ? 1 : run ? 0.5 : 0;
+  r.batteryCooling = r.alternatorCooling = r.freshCross = s.air ? 1 : run ? 0.5 : 0;
   r.freshPanel = r.freshPanelR = s.env.extraVents ? (s.air ? 0.8 : run ? 0.25 : 0) : 0;
   return r;
 }

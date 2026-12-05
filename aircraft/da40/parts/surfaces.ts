@@ -1,5 +1,6 @@
 import { TAIL_PAINT_BOX, paintTail } from "../geometry";
-import { sided } from "@/lib/geometry";
+import { STRIP_SPANS, stallStrip } from "../stall-strip";
+import { mergeGeos, tubeGeo, sided } from "@/lib/geometry";
 import { D2R, V, toVec3 } from "@/lib/math";
 import {
   AIL,
@@ -179,21 +180,26 @@ const WICK = "#2A2F33";
   // stall strips: 2 per wing (AFM 4A-7)
   (
     [
-      ["member-1", 1.6],
-      ["member-2", 2.0],
+      ["member-1", "inboard"],
+      ["member-2", "outboard"],
     ] as const
-  ).forEach(([instance3, z], i) =>
-    part(() => box(0.03, 0.025, 0.22), ["airframe"], {
+  ).forEach(([instance3, section], i) => {
+    const [start, end] = STRIP_SPANS[section];
+    part(() => stallStrip(s, section), ["airframe"], {
       id: "parts.surfaces.stall-strips.006",
       instance: [instance3, s],
-      pos: toVec3(wingP(s * z, 0.0, 0).add(V(0.005, 0, 0))),
+      pos: toVec3(wingP((s * (start + end)) / 2, 0, 0)),
       color: "#8C959C",
+      solidColor: "#E8E9E8",
       name: "Stall strips",
-      note: "Two per wing on the leading edge (AFM 4A-7); they make the inboard wing stall first. The fuel measuring device is held against a marked bore in the stall strip (AFM 7-38).",
+      note:
+        section === "inboard"
+          ? "Inboard leading-edge stall strip. Its marked bore locates the fuel measuring device (AFM 4A-7, 7-38)."
+          : "Short outboard leading-edge stall strip. Inspect both strips on each wing during preflight (AFM 4A-7–8).",
       ext: true,
       pin: s > 0 && i === 0,
-    }),
-  );
+    });
+  });
   part(() => box(0.18, 0.012, 0.16), ["airframe", "cabin"], {
     instance: [s],
     id: "parts.surfaces.wing-step.007",
@@ -244,19 +250,96 @@ onSurf("rudder", V(fLE(0.0) - fC(0.0) - 0.03, 0.0, 0), () => box(0.07, 0.12, 0.0
 {
   const pv = surfacePivot("elev"),
     axis = V(...TAB.axis);
+  const tabPosition = toVec3(V(...TAB.pivot).sub(V(...pv)));
+  const tabMotion: import("@/lib/catalogue").PartAnim = (m) => {
+    const t = live.afcs.trim;
+    m.quaternion.setFromAxisAngle(axis, (t > 0 ? t * 12 : t * 39) * D2R);
+  };
+  // Tail inspection, looking up at the two trim levers (AMM 27-38-00 Fig. 2; XLS Intro slides 13–14).
+  for (const side of [-1, 1]) {
+    const z = side * 0.021;
+    part(
+      () =>
+        mergeGeos([
+          tubeGeo(
+            [
+              [-0.022, -0.001, z],
+              [-0.014, -0.029, z],
+              [0.008, -0.037, z],
+            ],
+            0.0035,
+          ),
+          cyl(0.005, 0.012, "z", 6).translate(0.008, -0.037, z),
+        ]),
+      ["controls"],
+      {
+        id: "parts.surfaces.trim-tab-crank",
+        instance: [side],
+        name: side < 0 ? "Trim cable lever" : "Trim damper lever",
+        parent: "surf:elev",
+        pos: tabPosition,
+        anim: tabMotion,
+        chan: ["elevator"],
+        ext: true,
+        color: "#8B9293",
+      },
+    );
+  }
+  part(
+    () =>
+      mergeGeos([
+        cyl(0.007, 0.053, "z").translate(0.008, -0.037, 0),
+        cyl(0.009, 0.014, "z").translate(0.008, -0.037, 0.026),
+      ]),
+    ["controls"],
+    {
+      id: "parts.surfaces.trim-friction-damper",
+      name: "Trim friction damper",
+      parent: "surf:elev",
+      pos: tabPosition,
+      anim: tabMotion,
+      chan: ["elevator"],
+      ext: true,
+      color: "#9D9B88",
+    },
+  );
+  part(
+    () =>
+      tubeGeo(
+        [
+          [0.009, -0.045, -0.003],
+          [0.006, -0.044, 0.002],
+          [0.002, -0.04, 0.006],
+          [0.003, -0.033, 0.009],
+          [0.009, -0.031, 0.011],
+          [0.014, -0.036, 0.013],
+          [0.013, -0.042, 0.014],
+        ],
+        0.001,
+      ),
+    ["controls"],
+    {
+      id: "parts.surfaces.trim-locking-wire",
+      name: "Trim locking wire",
+      parent: "surf:elev",
+      pos: tabPosition,
+      anim: tabMotion,
+      chan: ["elevator"],
+      ext: true,
+      color: "#CCC8AC",
+      note: "Locking wire at the trim linkage (AFM 4A-7; XLS Intro slide 13).",
+    },
+  );
   part(TAB.geo, ["controls"], {
     id: "parts.surfaces.elevator-trim-tab.012",
     parent: "surf:elev",
     chan: ["elevator"],
-    pos: [TAB.pivot[0] - pv[0], TAB.pivot[1] - pv[1], TAB.pivot[2] - pv[2]],
+    pos: tabPosition,
     color: "#9F85E6",
     ext: true,
     pin: true,
     // nose-up trim puts the tab trailing edge down, so the air load holds the elevator trailing edge up (+ rotation = TE down)
-    anim: (m) => {
-      const t = live.afcs.trim;
-      m.quaternion.setFromAxisAngle(axis, (t > 0 ? t * 12 : t * 39) * D2R);
-    },
+    anim: tabMotion,
     name: "Elevator trim tab",
     note: "One GFRP tab in the middle of the elevator trailing edge, behind the top of the fin. Walk-around: visual inspection, check the locking wire (AFM 4A-7). Two cranked levers from the actuator bracket at the fin top drive it: the left one by the Bowden cable from the trim wheel (also moved by the GFC 700 trim servo), the right one through a friction damper that stops the tab fluttering if the cable fails (AMM 27-38-00). Tab travel with the elevator neutral: nose up 12° trailing edge down, nose down 39° trailing edge up (TCDS +12° / −39°). Span, chord and clearances are illustrative.",
   });

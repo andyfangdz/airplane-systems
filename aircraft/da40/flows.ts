@@ -19,6 +19,7 @@ import {
   pitotBase,
 } from "./parts";
 import { DEPTH_FLOWS, DEPTH_REPLACEMENTS, depthRates } from "./depth-flows";
+import { pickupOutlet } from "./cowling-geometry";
 import { CABLES } from "./rig";
 
 const F: FlowSpec[] = [];
@@ -228,8 +229,8 @@ const HV: Vec3 = [FW + 0.045, -0.4, 0.12],
 flow(
   "heatIn",
   [
-    [fs(0.48), -0.06, 0.25],
-    [fs(0.53), -0.15, 0.25],
+    pickupOutlet("heater"),
+    [fs(0.59), -0.15, 0.25],
     [fs(0.7), -0.25, 0.28],
     [fs(0.86), -0.36, 0.15],
     [fs(0.95), -0.36, 0.155],

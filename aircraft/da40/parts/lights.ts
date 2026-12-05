@@ -13,8 +13,8 @@ export const LIGHTS = {
    * Landing and taxi lights built into the left wing leading edge, outboard of the pitot mast: the AFM walk-around checks
    * them after the pitot probe and just before the wing tip (AFM 4A-7). Span stations not in the documents.
    */
-  land: toVec3(wingP(-4.45, 0, 0).add(V(0.01, 0, 0))),
-  taxi: toVec3(wingP(-4.7, 0, 0).add(V(0.01, 0, 0))),
+  land: toVec3(wingP(-4.81, 0, 0).add(V(0.01, 0, 0))),
+  taxi: toVec3(wingP(-4.672, 0, 0).add(V(0.01, 0, 0))),
   flood: [PANEL_X + 0.06, 0.18, 0] as Vec3,
   instr: [PANEL_X - 0.05, 0.05, -0.1] as Vec3,
   map: [ROLLBAR_X + 0.03, 0.42, -0.2] as Vec3,

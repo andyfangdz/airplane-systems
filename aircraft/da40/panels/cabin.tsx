@@ -1,7 +1,7 @@
 "use client";
 import { useLiveSnapshot } from "@/lib/useLiveSnapshot";
 import { Caution, Check, Ctl, Facts, H3, Notes, PartsList, Readouts, Seg, Small } from "@/components/ui/controls";
-import { live, annunciations, displays, type CanopyPos } from "../model";
+import { live, advanceRearRelease, annunciations, displays, type CanopyPos } from "../model";
 import { CAT } from "../parts";
 import { useDA40 } from "../store";
 
@@ -42,6 +42,7 @@ export function Cabin() {
         <Check
           id="rear"
           label="Rear door closed and locked"
+          disabled={s.doors.rearRelease === "released"}
           checked={s.doors.rear}
           onChange={(v) =>
             up((x) => {
@@ -49,6 +50,18 @@ export function Cabin() {
             })
           }
         />
+        <button
+          type="button"
+          className="btn"
+          id="rear-emergency-release"
+          onClick={() => up((x) => advanceRearRelease(x.doors))}
+        >
+          {s.doors.rearRelease === "released"
+            ? "Refit rear door (study reset)"
+            : s.doors.rearRelease === "down"
+              ? "Withdraw hinge pin and remove door"
+              : "Lower emergency hinge-release lever"}
+        </button>
         <Readouts
           items={[
             [
@@ -63,7 +76,14 @@ export function Cabin() {
                   ? ["Position 2 — cooling gap", "warnc"]
                   : ["Open", "warnc"],
             ],
-            ["Rear door", s.doors.rear ? "Locked" : ["Open / unlocked", "warnc"]],
+            [
+              "Rear door",
+              s.doors.rearRelease === "released"
+                ? ["Detached", "warnc"]
+                : s.doors.rear
+                  ? "Locked"
+                  : ["Open / unlocked", "warnc"],
+            ],
             ["Phase", s.air ? "In flight" : "On the ground"],
           ]}
         />

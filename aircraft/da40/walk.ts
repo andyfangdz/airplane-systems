@@ -3,7 +3,7 @@ import { createFleetWalk, fleetGroupMatrix } from "@/lib/fleet-walk";
 import { toVec3 } from "@/lib/math";
 import { GROUND_Y } from "./geometry";
 import { initialSim, type Sim } from "./model";
-import { CAT, NOSE_GEAR, NOSE_CASTER, PROP, CYLS, CANOPY_HINGE, DOOR_HINGE, CANOPY_SHELL, DOOR_SHELL } from "./parts";
+import { CAT, NOSE_GEAR, NOSE_CASTER, PROP, CYLS, CANOPY_HINGE, DOOR_HINGE } from "./parts";
 import { STICK, PIVOTS, FLAP_TUBE } from "./rig";
 import { WALK_DATA } from "./walkaround";
 export function rampState(prior: Sim): Sim {
@@ -57,14 +57,7 @@ export function groupMatrix(parent: string): THREE.Matrix4 {
 export const walk = createFleetWalk({
   data: WALK_DATA,
   cat: CAT,
-  extraShells: [CANOPY_SHELL, DOOR_SHELL],
   groundY: GROUND_Y,
   ramp: rampState,
   groupMatrix,
-  shellMatrix: (name) =>
-    name === CANOPY_SHELL.name
-      ? groupMatrix("canopy")
-      : name === DOOR_SHELL.name
-        ? groupMatrix("door")
-        : new THREE.Matrix4(),
 });

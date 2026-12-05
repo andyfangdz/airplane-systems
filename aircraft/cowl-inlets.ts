@@ -30,7 +30,7 @@ export const COWL_INLETS: Record<AircraftId, AuthoredCowlInlet[]> = {
     { id: "lower", y: (39 - 50.375) * 0.0254, z: 0, width: 0.24, height: 0.1, exponent: 4, minX: 3.35 },
   ],
   da40: [
-    ...pair(0, 0.26, 0.152, 0.152, 2, 2.2),
-    { id: "lower", y: -0.27, z: 0, width: 0.16, height: 0.05, exponent: 4, minX: 2.2 },
+    ...pair(0.014, 0.274, 0.17, 0.134, 2.25, 2.2),
+    { id: "lower", y: -0.3, z: 0, width: 0.105, height: 0.038, exponent: 4, minX: 2.15 },
   ],
 };

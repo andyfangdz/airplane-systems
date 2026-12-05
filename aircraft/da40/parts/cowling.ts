@@ -1,62 +1,68 @@
-import * as THREE from "three";
 import { cowlOpeningGeo, mergeGeos } from "@/lib/geometry";
 import { COWL_INLETS } from "../../cowl-inlets";
-import { FUSE, fRing, fs } from "../geometry";
+import { FUSE, paintSkin } from "../geometry";
 import { part, shell } from "./catalogue";
+import {
+  cowlFace,
+  cowlFasteners,
+  cowlJoint,
+  inletPickup,
+  inletDistributor,
+  RIGHT_PICKUPS,
+  upperInletDuct,
+  upperInletLip,
+} from "../cowling-geometry";
 
 /* ---------- cowling inlets, exhaust ---------- */
 shell(
-  () => {
-    const x0 = fs(0.465),
-      ring = fRing(x0, 1, 64, 0, 2 * Math.PI, false);
-    const shape = new THREE.Shape(ring.map((p) => new THREE.Vector2(-p.z, p.y)));
-    const hole = (cz: number, cy: number, r: number) => {
-      const h = new THREE.Path();
-      h.absarc(-cz, cy, r, 0, Math.PI * 2, true);
-      return h;
-    };
-    shape.holes.push(hole(0, 0, 0.168), hole(0.26, 0, 0.076), hole(-0.26, 0, 0.076));
-    const g = new THREE.ShapeGeometry(shape, 24);
-    g.rotateY(Math.PI / 2);
-    g.translate(x0, 0, 0);
-    return g;
-  },
+  cowlFace,
   "Cowling nose",
-  "Front face of the cowling around the spinner, with the two round cooling-air inlets (AFM 4A-9).",
-  false,
+  "The two upper intakes flank the spinner. The moulded lips and rubber seals connect to the engine cooling passages (AMM 71-10-00, Fig. 1).",
+  paintSkin,
   "parts.cowling.cowling-nose.001",
 );
-COWL_INLETS.da40.slice(0, 2).forEach(({ id: inletId, y, z, width, height, exponent }) => {
+COWL_INLETS.da40.slice(0, 2).forEach((inlet) => {
+  const { id: inletId, z } = inlet;
   const s = Math.sign(z);
-  part(
-    () => {
-      const g = new THREE.TorusGeometry(0.078, 0.01, 12, 32);
-      g.rotateY(Math.PI / 2);
-      g.translate(fs(0.47), y, z);
-      return g;
-    },
-    ["engine", "airframe"],
-    {
-      id: "parts.cowling.part.002",
-      instance: [inletId],
+  part(() => upperInletLip(inlet), ["engine", "airframe"], {
+    id: "parts.cowling.part.002",
+    instance: [inletId],
 
-      color: "#1E2A33",
+    color: "#1E2A33",
+    solidColor: "#F0F1EF",
+    ext: true,
+    pin: true,
+    name: s > 0 ? "Right cowl inlet" : "Left cowl inlet",
+    note:
+      s > 0
+        ? "Supplies cooling air for the engine, oil cooler, cabin heat exchanger, battery and alternator (AMM 71-10-00 p. 1)."
+        : "Cooling-air inlet beside the spinner (AFM 4A-9: 3 air intakes … clear).",
+  });
+  if (s > 0) {
+    part(() => inletDistributor(inlet), ["engine", "environment"], {
+      id: "parts.cowling.right-inlet-adaptor",
+      name: "Right inlet adaptor",
+      color: "#505553",
       ext: true,
-      pin: true,
-      name: s > 0 ? "Right cowl inlet" : "Left cowl inlet",
-      note:
-        s > 0
-          ? "One of the 3 cowling air intakes (AFM 4A-9). An unofficial DA40 technical description says the right intake feeds the engine induction, the oil cooler, cabin heat and battery/alternator cooling."
-          : "Cooling-air inlet beside the spinner (AFM 4A-9: 3 air intakes … clear).",
-    },
-  );
-  part(
-    () => {
-      return cowlOpeningGeo(() => fs(0.478), y, z, width, height, exponent);
-    },
-    ["engine", "airframe"],
-    { id: "parts.cowling.part.003", instance: [inletId], color: "#0B1014", ext: true },
-  );
+    });
+    for (const pickup of RIGHT_PICKUPS) {
+      const { id, name, color } = pickup;
+      part(() => inletPickup(inlet, pickup), ["engine", "environment"], {
+        id: "parts.cowling.right-inlet-pickup",
+        instance: [id],
+        name,
+        color,
+        ext: true,
+        note: "Right-hand inlet air distribution (AMM 71-10-00 p. 1). Mouths fitted visually to the XLS Intro slide 23 photograph.",
+      });
+    }
+  }
+  part(() => upperInletDuct(inlet), ["engine", "airframe"], {
+    id: "parts.cowling.part.003",
+    instance: [inletId],
+    color: "#0B1014",
+    ext: true,
+  });
 });
 part(
   () => {
@@ -69,6 +75,26 @@ part(
     color: "#1E2A33",
     ext: true,
     name: "Lower cowl inlet",
-    note: "Third cowling intake (AFM 4A-9 lists 3). Its position is not given in the documents and is assumed here.",
+    note: "The bottom-centre intake supplies the fuel injector through the induction-air filter (AMM 71-10-00 p. 1 and 71-60-00).",
   },
 );
+for (const side of [-1, 1]) {
+  part(() => cowlJoint(side), ["airframe", "engine"], {
+    id: "parts.cowling.panel-joint",
+    instance: [side],
+    name: "Cowling panel joint",
+    ext: true,
+    fairing: true,
+    color: "#707477",
+    note: "Joint between the top and bottom GFRP cowlings (AMM 71-10-00, Fig. 1).",
+  });
+  part(() => cowlFasteners(side), ["airframe", "engine"], {
+    id: "parts.cowling.camloc-studs",
+    instance: [side],
+    name: "Cowling quick-release fasteners",
+    ext: true,
+    fairing: true,
+    color: "#989FA1",
+    note: "Camloc studs secure the top cowling at the side joints and aft flange (AMM 71-10-00, Fig. 1).",
+  });
+}

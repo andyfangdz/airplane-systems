@@ -134,7 +134,8 @@ export function Engine() {
       <Small>
         Filter obstruction can stop the modeled engine; manually open ALTERNATE AIR to admit warm compartment air. Each
         magneto operates independently. Hardware and routing use AMM 71-60/79-00, Lycoming IO-360-M1A parts catalog and
-        Power Flow PFS-15102 instructions; the oil-temperature crossover and RPM response are illustrative.
+        Power Flow PFS-15102 instructions. Higher airspeed increases cylinder-head cooling in flight. The temperature
+        response is illustrative (XLS Intro slides 36–37).
       </Small>
       <H3>Engine controls</H3>
       <Ctl>
@@ -335,6 +336,19 @@ export function Engine() {
           ["Fuel flow", "green 1–20 · red > 20 GPH"],
         ]}
       />
+      <H3>Oil inspection</H3>
+      <Ctl>
+        <Check
+          id="oil-access"
+          label="Open oil-access door"
+          checked={!!s.doors.oilOpen}
+          onChange={(v) =>
+            up((d) => {
+              d.doors.oilOpen = v;
+            })
+          }
+        />
+      </Ctl>
       <H3>Engine data</H3>
       <Facts
         rows={[

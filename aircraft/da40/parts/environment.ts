@@ -1,6 +1,7 @@
-import { DOOR, FW, PANEL_X, ROLLBAR_X, box, fs, onSkin, sph, tubeGeo, wingP } from "../geometry";
-import { part, sim, relTo } from "./catalogue";
-import { CANOPY_HINGE, DOOR_HINGE } from "./airframe";
+import { DOOR, FW, PANEL_X, ROLLBAR_X, box, fs, onSkin, sph, tubeGeo, ventGlassGeo, wingP } from "../geometry";
+import { part, sim, rel, relTo } from "./catalogue";
+import { CANOPY_HINGE, DOOR_HINGE, glazing } from "./airframe";
+import type { PartAnim } from "@/lib/catalogue";
 import { DEFROST_X, RB_NOZZLE } from "./cabin";
 
 /* ---------- environment: heating & ventilation ---------- */
@@ -48,6 +49,7 @@ part(() => box(0.04, 0.012, 0.44), ["environment"], {
   id: "parts.environment.defrost-outlet.005",
   pos: [DEFROST_X, 0.267, 0],
   color: "#149C94",
+  solidColor: "#33383E",
   name: "Defrost outlet",
   note: "Outlet at the base of the canopy, fed from the floor / defrost distributor: with the distribution lever up, air goes to the canopy to keep mist and frost off it (AFM 7-18). The outlet's position is approximate; AMM 21-00-00 pp. 1–3 describes its distributor and duct.",
 });
@@ -83,19 +85,39 @@ part(() => box(0.22, 0.012, 0.08), ["environment"], {
   ext: true,
   pin: true,
 });
-part(() => box(0.05, 0.12, 0.03), ["environment", "cabin"], {
+const ventHinge = onSkin(fs(2.075), 0.015, -1, 1);
+const ventAxis = onSkin(fs(1.99), 0.015, -1, 1)
+  .sub(onSkin(fs(2.16), 0.015, -1, 1))
+  .normalize();
+const moveVent: PartAnim = (mesh) => {
+  mesh.quaternion.setFromAxisAngle(ventAxis, sim().s.env.window ? 0.6 : 0);
+};
+part(() => rel(ventGlassGeo(), ventHinge.toArray()), ["environment", "cabin"], {
+  ...glazing,
   id: "parts.environment.canopy-emergency-window.009",
   parent: "canopy",
-  pos: relTo(onSkin(fs(2.35), 0.18, -1, 1.03), CANOPY_HINGE),
-  color: "#149C94",
-  anim: (m) => {
-    m.rotation.y = sim().s.env.window ? 0.6 : 0;
-  },
+  pos: relTo(ventHinge, CANOPY_HINGE),
+  anim: moveVent,
   name: "Canopy emergency window",
-  ext: true,
   note: "Opening window on the left of the canopy for ventilation or as an emergency window; close it if the alternate static valve is open (AFM 7-17, 2-29).",
   pin: true,
 });
+part(
+  () => {
+    const catchAt = onSkin(fs(2.075), 0.147, -1, 0.985).sub(ventHinge);
+    return box(0.045, 0.012, 0.014).translate(catchAt.x, catchAt.y, catchAt.z);
+  },
+  ["environment", "cabin"],
+  {
+    id: "parts.environment.vent-catch",
+    name: "Emergency window catch",
+    parent: "canopy",
+    ext: true,
+    color: "#535B60",
+    pos: relTo(ventHinge, CANOPY_HINGE),
+    anim: moveVent,
+  },
+);
 
 /* ---------- canopy / door hardware ---------- */
 part(() => box(0.04, 0.03, 0.12), ["cabin"], {

@@ -38,6 +38,24 @@ export function flapLamp(angle: number, pos: FlapSel, powered: boolean) {
   }
 }
 
+/** Relative lamp brightness for the photographed XLS panel. The response is illustrative.
+ * Flap indicator power comes from FLAPS. With the instrument lighting circuit unpowered
+ * the indicators retain their daylight presentation. */
+export const flapBrightness = (instrument: number, dimmerPowered: boolean) =>
+  dimmerPowered ? 0.18 + 0.82 * clamp(instrument, 0, 1) : 1;
+
+/** In the study, lowering the lever exposes the pin. A second action withdraws it. */
+export function advanceRearRelease(doors: Sim["doors"]) {
+  if (!doors.rearRelease) doors.rearRelease = "down";
+  else if (doors.rearRelease === "down") {
+    doors.rearRelease = "released";
+    doors.rear = false;
+  } else {
+    delete doors.rearRelease;
+    doors.rear = true;
+  }
+}
+
 export interface Sim {
   /** On the ground (ramp) or airborne — drives the flight-state integrator and ram-air effects. */
   air: boolean;
@@ -81,14 +99,14 @@ export interface Sim {
   /** Pilot stick and pedals −1..1 (pitch + = aft/nose up, roll + = right, yaw + = right pedal). */
   ctrl: { pitch: number; roll: number; yaw: number };
   /** Toe brakes −1 (left) … +1 (right) and the parking brake lever (down = set). */
-  gear: { diff: number; park: boolean; held: { L: number; R: number } };
+  gear: { pantsOff?: boolean; diff: number; park: boolean; held: { L: number; R: number } };
   /** Cabin heat lever 0 (OFF) … 1 (ON); air distribution 0 (floor ▼) … 1 (canopy ▲); left canopy window open. */
   env: { heat: number; dist: number; window: boolean; extraVents: boolean };
   pitot: { heat: boolean; oat: number; heaterFail: boolean; thermalOpen: boolean; altStatic: boolean };
   /** Stall-warning demo: indicated airspeed and a blocked orifice. */
   stall: { ias: number; blocked: boolean };
   lights: { landing: boolean; taxi: boolean; position: boolean; strobe: boolean; instr: number; flood: number };
-  doors: { canopy: CanopyPos; rear: boolean };
+  doors: { canopy: CanopyPos; rear: boolean; rearRelease?: "down" | "released"; oilOpen?: boolean };
   /** DISPLAY BACKUP button OUT (reversionary), display and sensor failures. */
   avx: { backup: boolean; pfdFail: boolean; mfdFail: boolean; ahrsFail: boolean; adcFail: boolean };
 }
@@ -263,8 +281,8 @@ export interface Elec extends Record<BusId, number> {
   audio: boolean;
   gea: boolean;
   gdl: boolean;
-  adf: boolean;
-  dme: boolean;
+  tasPwr: boolean;
+  usbPwr: boolean;
   stbyAtt: boolean;
   floodPwr: boolean;
   pitotPwr: boolean;
@@ -298,8 +316,6 @@ const LOAD = {
   stby: 0.55,
   servos: 1.5,
   gdl: 0.35,
-  adf: 1.1,
-  dme: 0.54,
   relays: 0.7,
   strobe: 3.4,
   position: 3.4,
@@ -374,8 +390,6 @@ export function solve(s: Sim, prev?: ElectricalMemory): Elec {
     audio = pw(essOn, "AUDIO"),
     gea = pw(essOn, "ENG INST");
   const gdl = pw(avOn, "GDL 69"),
-    adf = pw(avOn, "ADF"),
-    dme = pw(avOn, "DME"),
     afcsPwr = pw(avOn, "AFCS");
   const horizonNormal = pw(essOn, "HORIZON");
   const pitotPwr = pw(essOn, "PITOT"),
@@ -409,8 +423,6 @@ export function solve(s: Sim, prev?: ElectricalMemory): Elec {
   add("ess", horizonNormal && !e.emerg, LOAD.stby);
   add("av", afcsPwr, LOAD.servos);
   add("av", gdl, LOAD.gdl);
-  add("av", adf, LOAD.adf);
-  add("av", dme, LOAD.dme);
   add("main", strobePwr && L.strobe, LOAD.strobe);
   add("main", posPwr && L.position, LOAD.position);
   add("ess", landPwr && L.landing, LOAD.landing);
@@ -480,8 +492,8 @@ export function solve(s: Sim, prev?: ElectricalMemory): Elec {
     audio,
     gea,
     gdl,
-    adf,
-    dme,
+    tasPwr: pw(avOn, "TAS"),
+    usbPwr: pw(avOn, "USB"),
     stbyAtt: e.emerg ? !emergDead : horizonNormal,
     floodPwr: e.emerg ? !emergDead : pw(essOn, "FLOOD"),
     pitotPwr,
@@ -657,8 +669,7 @@ export function displays(s: Sim, E: Elec) {
 
 /**
  * Circuit-breaker panel (SMM Fig. 2-1, right of the MFD), grouped by bus as in the GFC 700 distribution
- * schematic: [bus, label, source, breakers in panel order]. AFCS sits in the KAP 140 "AP" position and AUDIO is
- * re-bussed to ESSENTIAL for the GFC 700 (ELA). AP WARN, YAW GYRO and WX500 are KAP 140 / Stormscope positions.
+ * schematic: [bus, label, source, fitted breakers in panel order]. Face layout and ratings from XLS Intro slide 17.
  */
 export const BUSES: [BusId, string, string, [string, number?][]][] = [
   [
@@ -672,7 +683,7 @@ export const BUSES: [BusId, string, string, [string, number?][]][] = [
       ["PFD", 5],
       ["PITOT", 10],
       ["FLAPS", 5],
-      ["AP WARN", 2],
+      ["AUDIO", 5],
       ["COM 1", 5],
       ["GPS/NAV 1", 5],
       ["XPDR", 5],
@@ -683,7 +694,6 @@ export const BUSES: [BusId, string, string, [string, number?][]][] = [
       ["MSTR CNTRL", 2],
       ["ENG INST", 5],
       ["START", 5],
-      ["AUDIO", 5],
     ],
   ],
   [
@@ -713,14 +723,12 @@ export const BUSES: [BusId, string, string, [string, number?][]][] = [
     [
       ["COM 2", 5],
       ["GPS/NAV 2", 5],
+      ["TAS", 3],
       ["AFCS", 5],
-      ["YAW GYRO", 3],
       ["GDL 69", 5],
-      ["WX500", 3],
-      ["ADF", 2],
-      ["DME", 3],
+      ["USB", 2],
     ],
   ],
 ];
-/** Breakers whose positions exist on the panel drawing but carry no load on a GFC 700 airplane (inference). */
-export const SPARE_CB = ["AP WARN", "YAW GYRO", "WX500"];
+/** The photo establishes the protective rating, but gives no operating current for either accessory. */
+export const ACCESSORY_CB = ["TAS", "USB"];

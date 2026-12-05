@@ -1,4 +1,7 @@
 import * as THREE from "three";
+import { mergeGeos } from "@/lib/geometry";
+import { skinMat } from "@/lib/materials";
+import { faceLegend } from "../placards";
 import type { Vec3 } from "@/lib/math";
 import type { SysId } from "@/lib/systems";
 import { magAnim, plugAnim, sparkPhase } from "@/lib/anims";
@@ -316,18 +319,56 @@ part(() => box(0.02, 0.012, 0.012), ["autopilot"], {
   note: "Go-around switch on the left side of the throttle knob: disconnects the AP and commands GA (wings level, 7° nose up) (AFMS p. 57; CRG 6-16).",
   pin: true,
 });
-part(() => box(0.05, 0.05, 0.03), ["engine"], {
-  id: "parts.engine.alternate-air-lever.025",
-  pos: [fs(1.86), -0.33, -0.14],
-  color: "#E0B040",
-  anim: (m) => {
-    m.position.x = fs(1.86) - (sim().s.eng.altAir ? 0.05 : 0);
+// Folded paddle and its two faces (XLS Intro slide 46). Pivot is transverse under the panel.
+const airPivot: Vec3 = [fs(1.86), -0.31, -0.14];
+const turnAlternateAir = (m: THREE.Mesh) => {
+  m.rotation.z = sim().s.eng.altAir ? -Math.PI / 2 : 0;
+};
+part(
+  () =>
+    mergeGeos([
+      box(0.003, 0.055, 0.045).translate(-0.012, -0.025, 0),
+      box(0.04, 0.003, 0.045).translate(0.006, -0.052, 0),
+      cyl(0.005, 0.055, "z"),
+    ]),
+  ["engine"],
+  {
+    id: "parts.engine.alternate-air-lever.025",
+    name: "ALTERNATE AIR lever",
+    pos: airPivot,
+    color: "#EBECE6",
+    anim: turnAlternateAir,
+    pin: true,
+    pinIn: [],
+    note: "White pivoting paddle under the panel. Pulling it aft exposes ALTERNATE AIR ON (AFM 7-23, XLS Intro slide 46).",
   },
-  name: "ALTERNATE AIR lever",
-  note: "Under the panel, left of the centre console. Pull aft = ALTERNATE AIR ON (placard changes) (AFM 7-23).",
-  pin: true,
-  pinIn: [],
-});
+);
+for (const [id, lines, face] of [
+  [
+    "normal",
+    ["ALTERNATE AIR"],
+    () => new THREE.PlaneGeometry(0.042, 0.012).rotateY(-Math.PI / 2).translate(-0.0138, -0.029, 0),
+  ],
+  [
+    "open",
+    ["ALTERNATE AIR", "ON"],
+    () =>
+      new THREE.PlaneGeometry(0.042, 0.024)
+        .rotateY(-Math.PI / 2)
+        .rotateZ(Math.PI / 2)
+        .translate(0.006, -0.0538, 0),
+  ],
+] as const) {
+  const legend = faceLegend([...lines], "#EBECE6", "#283030");
+  part(face, ["engine"], {
+    id: "parts.engine.alternate-air-legend",
+    instance: [id],
+    pos: airPivot,
+    anim: turnAlternateAir,
+    color: "#EBECE6",
+    solidMaterial: () => skinMat(legend),
+  });
+}
 part(() => box(0.03, 0.03, 0.03), ["engine", "electrical"], {
   id: "parts.engine.ignition-key-switch.026",
   pos: [PANEL_X - 0.035, -0.17, -0.01],

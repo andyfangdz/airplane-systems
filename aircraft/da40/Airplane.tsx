@@ -5,7 +5,7 @@ import type * as THREE from "three";
 import { ControlSurfaces } from "@/components/scene/ControlSurface";
 import { Flows } from "@/components/scene/Flows";
 import { LightFX, type BeamSpec, type GlowSpec } from "@/components/scene/LightFX";
-import { Parts, Shell, Shells } from "@/components/scene/Part";
+import { Parts, Shells } from "@/components/scene/Part";
 import { Screens, type ScreenSpec } from "@/components/scene/Screens";
 import { Tanks, type TankSpec } from "@/components/scene/Tanks";
 import { WindowOutlines } from "@/components/scene/WindowOutlines";
@@ -21,16 +21,15 @@ import { bladeAngle, extLit, live } from "./model";
 import {
   DOOR_POSE,
   CANOPY_HINGE,
-  CANOPY_SHELL,
   CAT,
   CBP_Z,
   CYLS,
   DISPLAY_X,
   DOOR_HINGE,
-  DOOR_SHELL,
   GMA_Z,
   LIGHTS,
   NOSE_CASTER,
+  CASTER_LIMIT_DEG,
   NOSE_GEAR,
   PROP,
   STBY_X,
@@ -45,9 +44,13 @@ const surfaceAngle = surfaceAngles(live, deflections);
 
 function NoseGear() {
   const caster = useRef<THREE.Group>(null!);
-  // free-castering nose wheel follows differential braking (illustrative angle)
+  // Differential braking illustrates swivelling between the physical stops.
   useFrame(() => {
-    caster.current.rotation.y = lerp(caster.current.rotation.y, -useDA40.getState().s.gear.diff * 35 * D2R, 0.1);
+    caster.current.rotation.y = lerp(
+      caster.current.rotation.y,
+      -useDA40.getState().s.gear.diff * CASTER_LIMIT_DEG * D2R,
+      0.1,
+    );
   });
   return (
     <group position={NOSE_GEAR}>
@@ -111,6 +114,7 @@ function Openings() {
     const { s } = useDA40.getState();
     const c = s.doors.canopy;
     const ct = c === "CLOSED" ? 0 : c === "GAP" ? 1.6 : s.air ? 7 : 52;
+    door.current.visible = s.doors.rearRelease !== "released";
     const dtg = s.doors.rear ? 0 : s.air ? 12 : 82;
     const k = Math.min(1, dt * 3);
     can.current.rotation.z = lerp(can.current.rotation.z, -ct * D2R, k);
@@ -120,12 +124,10 @@ function Openings() {
   return (
     <>
       <group ref={can} position={CANOPY_HINGE}>
-        <Shell spec={CANOPY_SHELL} />
         <P parent="canopy" />
         <WindowOutlines loops={canLoops} />
       </group>
       <group ref={door} position={DOOR_HINGE}>
-        <Shell spec={DOOR_SHELL} />
         <P parent="door" />
         <WindowOutlines loops={doorLoops} />
       </group>
@@ -219,7 +221,7 @@ const SCREENS: ScreenSpec[] = [
   // face-plate textures: the breaker panel shows pulled breakers live; the audio panel shows its key layout
   {
     key: "cbp",
-    px: [240, 304],
+    px: [480, 608],
     size: [0.148, 0.188],
     pos: [PANEL_X - 0.041, -0.03, CBP_Z],
     sys: ["electrical"],

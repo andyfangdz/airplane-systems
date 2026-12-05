@@ -238,7 +238,11 @@ export function stepModel(context: SimulationContext<Sim, Elec, typeof presentat
       ? (35 + 45 * clamp((live.rpm - 600) / 2100, 0, 1) + clamp((180 - live.oilT) * 0.2, 0, 15)) * (1 - live.oilLoss)
       : 0;
   live.oilP = lerp(live.oilP, oilPT, clamp(dt * 2, 0, 1));
-  live.cht = lerp(live.cht, run ? 210 + 190 * pwr + 40 * (1 - s.eng.mix) : oatF, clamp(dt / 25, 0, 1));
+  // Stronger ram cooling at higher IAS (XLS Intro slides 36–37). Preserve the existing
+  // reference at cruise. The bounded heat-transfer response is illustrative.
+  const ramCooling = s.air ? 0.32 * (clamp(fs.ias, 40, 165) - 120) : 0;
+  const chtTarget = run ? 210 + 190 * pwr + 40 * (1 - s.eng.mix) - ramCooling * pwr : oatF;
+  live.cht = lerp(live.cht, chtTarget, clamp(dt / 25, 0, 1));
   live.egt = lerp(
     live.egt,
     run ? 1150 + 260 * pwr + 220 * Math.exp(-(((s.eng.mix - 0.55) / 0.2) ** 2)) : oatF,

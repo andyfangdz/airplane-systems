@@ -1,5 +1,6 @@
 import { brakeAmount } from "@/lib/anims";
 import type { InstanceKey } from "@/lib/catalogue";
+import { selectorValve } from "../fuel-selector";
 import { CHAMBER_JOINTS, FUEL_CHAMBERS, chamberGeometry, chamberBaffle, probePort } from "../wing-installation";
 /** Component detail for the avgas XLS. AMM 6.02.01 Rev 7 applicable -00 chapters,
  * Garmin 190-00545-01 Rev E, Lycoming PC-(L)IO-360-M1A Rev 1 and MT E-124.
@@ -459,18 +460,18 @@ for (const s of [1, -1]) {
     });
   }
 }
-component(
-  ["under-floor-fuel-selector-body"],
-  "Under-floor fuel selector body",
-  ["fuel"],
-  A.FUEL_SELECTOR_BODY,
-  [0.07, 0.06, 0.08],
-  note(
+part(selectorValve, ["fuel"], {
+  id: "parts.depth.part.001",
+  instance: ["under-floor-fuel-selector-body"],
+  name: "Under-floor fuel selector body",
+  pos: A.FUEL_SELECTOR_BODY,
+  color: "#8E9498",
+  note: note(
     "Actual selector/shutoff valve below cockpit floor, driven by long shaft from console handle; LEFT/RIGHT/OFF",
     "AMM 28-20-00 p. 3",
   ),
-  true,
-);
+  pin: true,
+});
 part(() => tubeGeo([A.FUEL_SELECTOR_BODY, [A.FUEL_SELECTOR_BODY[0], -0.32, 0]], 0.006, 0.05), ["fuel"], {
   id: "parts.depth.fuel-selector-drive-shaft.008",
   name: "Fuel selector drive shaft",
