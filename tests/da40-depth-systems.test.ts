@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FLOWS, flowRates, flowsFor } from "@/aircraft/da40/flows";
 import { scenarioRamp, useDA40 } from "@/aircraft/da40/store";
 import { gfc700Init } from "@/lib/avionics/gfc700";
-import { SERVO } from "@/aircraft/da40/rig";
+import { eisGauges } from "@/aircraft/da40/displays";
+import { FLAP_ACT, SERVO } from "@/aircraft/da40/rig";
 import { START_HOLD, simTick } from "@/aircraft/da40/tick";
 import { CYLS } from "@/aircraft/da40/parts/engine";
 import { CAT } from "@/aircraft/da40/parts";
@@ -314,6 +315,27 @@ describe("DA40 XLS source-specific plumbing and interfaces", () => {
     live.afcs = { ...gfc700Init(), powered: true, pft: "pass", ap: true, fd: true };
     simTick(0.25);
     expect(live.afcs.ap).toBe(false);
+  });
+  it("loses only the flow signal and its EIS indication with an invalid transducer (Garmin SMM §5.5)", () => {
+    const s = sim({ fuel: { flowSignalLost: true } });
+    const r = rate(s);
+    expect(r.fuelFlow).toBe(0);
+    for (const key of ["fuelPressure", "fuelProbeLIB", "fuelEng", "fuelDist", "inj1"])
+      expect(r[key], key).toBeGreaterThan(0);
+    const gauges = eisGauges(s, solve(s));
+    expect(gauges.find((g) => g.key === "ff")?.value).toBeNull();
+    for (const key of ["fp", "fuel", "rpm"]) expect(gauges.find((g) => g.key === key)?.value).toBeGreaterThan(0);
+  });
+  it("carries motor current from the essential bus to the actuator only during powered travel (AFM 7-6)", () => {
+    const route = points("flapMotorFeed");
+    expect(route[0]).toEqual(A.BUS.ess);
+    expect(route.at(-1)).toEqual(FLAP_ACT);
+    const s = sim();
+    expect(rate(s).flapMotorFeed).toBe(0);
+    s.flaps.cmd = 1;
+    expect(rate(s).flapMotorFeed).toBeGreaterThan(0);
+    s.cb.FLAPS = true;
+    expect(rate(s).flapMotorFeed).toBe(0);
   });
   it("evaluates all rate helpers without undefined state access or nonfinite values", () => {
     for (const s of [

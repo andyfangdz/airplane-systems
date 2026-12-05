@@ -1,6 +1,6 @@
 "use client";
 import { createFleetWalkStore } from "@/lib/fleet-walk-store";
-import { groundFlight, initialLive } from "./model";
+import { FLAP_ANGLES, groundFlight, initialLive } from "./model";
 import { da40Runtime } from "./store";
 import { SYS } from "./systems";
 import { walk } from "./walk";
@@ -16,6 +16,6 @@ export const walkController = createFleetWalkStore({
     live.afcs.powered = false;
   },
   syncLive: (s, _step, live) => {
-    live.flapAng = [0, 20, 42][s.flaps.cmd];
+    live.flapAng = FLAP_ANGLES[s.flaps.cmd];
   },
 });

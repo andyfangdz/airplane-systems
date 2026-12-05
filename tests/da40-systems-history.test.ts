@@ -4,6 +4,7 @@ import {
   advanceElectricalTime,
   annunciations,
   BAT_AH,
+  flapLamp,
   hornLevel,
   initialSim,
   setBrakePedals,
@@ -287,4 +288,164 @@ it("changing only governor RPM changes available power and flight response", () 
   for (const r of [low, high]) advance(r, 60);
   expect(high.live.fs.power).toBeGreaterThan(low.live.fs.power);
   expect(high.live.fs.ias).toBeGreaterThan(low.live.fs.ias + 5);
+});
+
+describe("DA40 long-range fuel computer (Garmin CRG 190-00324-10 p. 6, Pilot’s Guide pp. 80–82)", () => {
+  it("counts sensed fuel independently of refuelling, selector position and manual entries", () => {
+    const r = runtime(),
+      state = r.store.getState;
+    const key = (key: "DEC FUEL" | "INC FUEL" | "RST FUEL") => r.dispatch({ type: "totalizer", key });
+    advance(r, 2);
+    const { remaining, used } = r.live.totalizer;
+    expect(used).toBeCloseTo(21 - state().s.fuel.qL, 8);
+    expect(remaining).toBeCloseTo(41 - used, 8);
+    state().update((s) => {
+      s.fuel.qL = s.fuel.qR = 18;
+      s.fuel.sel = "R";
+    });
+    expect(r.live.totalizer.remaining).toBe(remaining);
+    key("DEC FUEL");
+    expect(r.live.totalizer).toEqual({ remaining: remaining - 1, used });
+    key("INC FUEL");
+    expect(r.live.totalizer).toEqual({ remaining, used });
+    key("RST FUEL");
+    key("INC FUEL");
+    expect(r.live.totalizer).toEqual({ remaining: 50, used: 0 });
+    advance(r, 2);
+    expect(state().s.fuel.qL).toBe(18);
+    expect(r.live.totalizer.used).toBeCloseTo(18 - state().s.fuel.qR, 8);
+  });
+
+  it.each(["flow transducer", "ENG INST breaker"] as const)(
+    "holds the estimate with a lost %s and accepts softkeys on a normal MFD",
+    (loss) => {
+      const r = runtime(),
+        state = r.store.getState;
+      state().update((s) => {
+        if (loss === "flow transducer") s.fuel.flowSignalLost = true;
+        else s.cb["ENG INST"] = true;
+      });
+      advance(r, 2);
+      expect(state().s.fuel.qL).toBeLessThan(21);
+      expect(r.live.totalizer).toEqual({ remaining: 41, used: 0 });
+      state().update((s) => {
+        delete s.cb["ENG INST"];
+        s.fuel.flowSignalLost = false;
+        s.avx.mfdFail = true;
+      });
+      r.dispatch({ type: "totalizer", key: "RST FUEL" });
+      expect(r.live.totalizer.remaining).toBe(41);
+      advance(r, 2);
+      expect(r.live.totalizer.used).toBeGreaterThan(0);
+      expect(r.live.totalizer.used).toBeLessThan(21 - state().s.fuel.qL);
+      const saved = r.serialize(),
+        copy = runtime();
+      copy.restoreSerialized(saved);
+      expect(copy.live.totalizer).toEqual(r.live.totalizer);
+      for (const sim of [copy, r]) advance(sim, 2);
+      expect(copy.checkpoint()).toEqual(r.checkpoint());
+    },
+  );
+});
+
+it("cycles ground pitot heat and resets after cooling, while a blown thermal fuse stays open (AFM 7.11)", () => {
+  const r = runtime(),
+    state = r.store.getState;
+  r.dispatch({ type: "scenario", name: "pitotGround" });
+  const messages = () => annunciations(state().s, state().E, r.live).map(([, text]) => text);
+  const heatingLoad = state().E.batLoad;
+  expect(state().E.pitotAmps).toBe(5.8);
+  expect(messages()).not.toContain("PITOT FAIL");
+  advance(r, 31);
+  expect(state().s.pitot.thermalOpen).toBe(true);
+  expect(state().E.pitotAmps).toBe(0);
+  expect(heatingLoad - state().E.batLoad).toBeCloseTo(5.8);
+  expect(messages()).toContain("PITOT FAIL");
+  const fused = r.fork();
+  fused.store.getState().update((s) => {
+    s.pitot.heaterFail = true;
+  });
+  for (const sim of [r, fused]) advance(sim, 20);
+  expect(state().s.pitot.thermalOpen).toBe(false);
+  expect(state().E.pitotAmps).toBe(5.8);
+  expect(messages()).not.toContain("PITOT FAIL");
+  expect(fused.store.getState().E.pitotAmps).toBe(0);
+  state().update((s) => {
+    s.pitot.heat = false;
+  });
+  expect(messages()).toContain("PITOT OFF");
+  expect(messages()).not.toContain("PITOT FAIL");
+  r.dispatch({ type: "scenario", name: "cruise" });
+  advance(r, 60);
+  expect(state().E.pitotAmps).toBeCloseTo(1.16);
+  expect(messages()).not.toContain("PITOT FAIL");
+});
+
+it("loads the essential bus only during powered flap travel, including reversal after an interruption (AFM 7-6)", () => {
+  const r = runtime(),
+    state = r.store.getState;
+  state().update((s) => {
+    s.elec.fail.alt = s.elec.essBus = true;
+  });
+  const idle = state().E.batLoad;
+  state().update((s) => {
+    s.flaps.cmd = 2;
+  });
+  expect(state().E.flapMotor).toBe(true);
+  expect(state().E.batLoad - idle).toBeCloseTo(3);
+  advance(r, 1);
+  expect(r.live.flapAng).toBeCloseTo(7);
+  state().update((s) => {
+    s.cb.FLAPS = true;
+    s.flaps.cmd = 0;
+  });
+  advance(r, 2);
+  expect(r.live.flapAng).toBeCloseTo(7);
+  expect(state().E.batLoad).toBe(idle);
+  expect(state().E.flapMotor).toBe(false);
+  state().update((s) => {
+    delete s.cb.FLAPS;
+  });
+  expect(state().E.flapMotor).toBe(true);
+  advance(r, 2);
+  expect(r.live.flapAng).toBe(0);
+  expect(state().E.flapMotor).toBe(false);
+  expect(state().E.batLoad).toBe(idle);
+});
+
+it("indicates each detent or both adjacent flap positions without a dark gap (AFM 7-6)", () => {
+  for (const [angle, lamps] of [
+    [0, [true, false, false]],
+    [1, [true, true, false]],
+    [19, [true, true, false]],
+    [20, [false, true, false]],
+    [21, [false, true, true]],
+    [41, [false, true, true]],
+    [42, [false, false, true]],
+  ] as const) {
+    const positions = [0, 1, 2] as const;
+    expect(positions.map((pos) => flapLamp(angle, pos, true))).toEqual(lamps);
+    expect(positions.map((pos) => flapLamp(angle, pos, false))).toEqual([false, false, false]);
+  }
+});
+
+it("restores a pre-totalizer checkpoint with moving flaps and fractional fuel use", () => {
+  const r = runtime();
+  r.store.getState().update((s) => {
+    s.flaps.cmd = 1;
+  });
+  advance(r, 0.5);
+  const old = JSON.parse(r.serialize());
+  delete old.s.flaps.detent;
+  delete old.s.pitot.thermalOpen;
+  delete old.s.fuel.flowSignalLost;
+  delete old.live.pitotWarmth;
+  delete old.live.totalizer;
+  r.restoreSerialized(JSON.stringify(old));
+  expect(r.store.getState().E.flapMotor).toBe(true);
+  expect(r.store.getState().s.pitot.thermalOpen).toBe(false);
+  expect(r.live.totalizer.remaining).toBeCloseTo(old.s.fuel.qL + old.s.fuel.qR - old.live.pending.qL, 9);
+  advance(r, 4);
+  expect(r.live.flapAng).toBe(20);
+  expect(r.store.getState().E.flapMotor).toBe(false);
 });

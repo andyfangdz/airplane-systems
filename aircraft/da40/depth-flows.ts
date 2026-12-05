@@ -7,7 +7,7 @@ import { CYLS, PROP } from "./parts/engine";
 import { PITOT_Z, pitotBase } from "./parts/pitot";
 import { LIGHTS } from "./parts/lights";
 import { ALTERNATOR } from "./parts/engine";
-import { PEDALS, SERVO } from "./rig";
+import { FLAP_ACT, PEDALS, SERVO } from "./rig";
 import { engineTurning, fuelDeliveryAvailable, inductionAvailable, live, type Elec, type Sim } from "./model";
 import * as A from "./depth-anchors";
 import { CHAMBER_JOINTS, FUEL_CHAMBERS, insideWing, probePort } from "./wing-installation";
@@ -640,6 +640,15 @@ signal(
   ["pitot", "electrical"],
 );
 
+add(
+  "flapMotorFeed",
+  cabinHarness(FUSE, A.BUS.ess, FLAP_ACT, PANEL_X + 0.12),
+  ["flaps", "electrical"],
+  "Flap motor supply",
+  "The FLAPS breaker on the essential bus supplies the electric drive under the left rear seat. The motor runs until the selected position is reached (AFM 7-5–6, Garmin SMM Fig. 2-3). The line represents the protected circuit.",
+  { r: 0.003, count: 5, color: "#C8399F", pcolor: "#EDAAE1", tension: 0 },
+);
+
 export const DEPTH_FLOWS = routes;
 export const DEPTH_REPLACEMENTS = new Set(routes.map((f) => f.key));
 /** Study circulation rates: temperature crossover is illustrative; AFM gives no thermostat temperature. */
@@ -678,7 +687,7 @@ export function depthRates(s: Sim, E: Elec): Record<string, number> {
     r[`cht${c.n}`] = r[`egt${c.n}`] = E.gea ? 0.5 : 0;
   }
   r.bleed = 0;
-  r.oilP = r.oilT = r.mapSensor = r.rpmSensor = r.fuelFlow = r.fuelPressure = E.gea ? 0.5 : 0;
+  r.oilP = r.oilT = r.mapSensor = r.rpmSensor = r.fuelPressure = E.gea ? 0.5 : 0;
   const oil = run || live.oilP > 5 ? 0.7 : 0;
   r.oil = r.oilGallery = oil;
   r.oilCooler = oil * (live.oilT >= 150 ? 1 : 0);
@@ -737,7 +746,9 @@ export function depthRates(s: Sim, E: Elec): Record<string, number> {
   }
   r.pLeadL = r.pLeadR = 0;
   r.slickStartPower = E.starterOn ? 0.5 : 0;
-  r.pitotHeatWire = E.pitotPwr && s.pitot.heat && !s.pitot.heaterFail ? 0.5 : 0;
+  r.fuelFlow = E.gea && !s.fuel.flowSignalLost ? 0.5 : 0;
+  r.flapMotorFeed = E.flapMotor ? 0.5 : 0;
+  r.pitotHeatWire = E.pitotAmps > 0 ? 0.5 : 0;
   r.alternatorCooling = r.freshCross = s.air ? 1 : run ? 0.5 : 0;
   r.freshPanel = r.freshPanelR = s.env.extraVents ? (s.air ? 0.8 : run ? 0.25 : 0) : 0;
   return r;

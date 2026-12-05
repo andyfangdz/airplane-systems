@@ -18,7 +18,7 @@ import {
   Small,
 } from "@/components/ui/controls";
 import { gfc700Engaged } from "@/lib/avionics/gfc700";
-import { TO_TRIM, live, setBrakePedals, setBrakeValve, type FlapSel } from "../model";
+import { FLAP_ANGLES, flapLamp, TO_TRIM, live, setBrakePedals, setBrakeValve, type FlapSel } from "../model";
 import { CAT } from "../parts";
 import { deflections } from "../rig";
 import { useDA40 } from "../store";
@@ -264,14 +264,8 @@ export function Flaps() {
     E = useDA40((x) => x.E),
     up = useDA40((x) => x.update);
   const a = snapshot.flapAng;
-  const lit = (pos: 0 | 1 | 2) =>
-    E.flapsPwr &&
-    ([0, 20, 42].some((t, i) => i === pos && Math.abs(a - t) < 1) ||
-      (pos === 0 && a > 1 && a < 19) ||
-      (pos === 1 && ((a > 1 && a < 19) || (a > 21 && a < 41))) ||
-      (pos === 2 && a > 21 && a < 41));
-  const lamp = (on: boolean, white: boolean) =>
-    on ? (white ? { background: "#F4F6F8", boxShadow: "0 0 6px #fff" } : undefined) : undefined;
+  const lit = (pos: FlapSel) => flapLamp(a, pos, E.flapsPwr);
+  const whiteLamp = { background: "#F4F6F8", boxShadow: "0 0 6px #fff" };
   return (
     <>
       <p className="lead">
@@ -296,17 +290,27 @@ export function Flaps() {
             })
           }
         />
+        <Check
+          id="flap-breaker"
+          label="Pull FLAPS circuit breaker"
+          checked={!!s.cb.FLAPS}
+          onChange={(pulled) =>
+            up((d) => {
+              d.cb.FLAPS = pulled;
+            })
+          }
+        />
         <div className="lights3">
           <span>
             <i className={lit(0) ? "g" : ""} />
             UP
           </span>
           <span>
-            <i style={lamp(lit(1), true)} />
+            <i style={lit(1) ? whiteLamp : undefined} />
             T/O
           </span>
           <span>
-            <i style={lamp(lit(2), true)} />
+            <i style={lit(2) ? whiteLamp : undefined} />
             LDG
           </span>
         </div>
@@ -314,13 +318,15 @@ export function Flaps() {
           items={[
             ["Flap angle", a.toFixed(1) + "°"],
             ["FLAPS 5 A", E.flapsPwr ? "ESSENTIAL · OK" : ["NO POWER", "bad"]],
-            ["Moving", Math.abs(a - [0, 20, 42][s.flaps.cmd]) > 0.3 && E.flapsPwr ? "Yes" : "No"],
+            ["Actuator", E.flapMotor ? (FLAP_ANGLES[s.flaps.cmd] > a ? "Extending" : "Retracting") : "Stopped"],
+            ["Electrical load", E.load.toFixed(1) + " A"],
           ]}
         />
       </Ctl>
       <Small>
         Two lights at once means the flaps are travelling between those two positions (AFM 7-6). Flap angles are from
-        the TCDS; travel time is not documented (≈7°/s here).
+        the TCDS. The model uses an illustrative travel rate of 7°/s and motor load of 3 A. Pull the breaker in transit
+        to stop the actuator, then restore power to see it continue to the selected position.
       </Small>
       {!E.flapsPwr && (
         <Caution title="No flap power">

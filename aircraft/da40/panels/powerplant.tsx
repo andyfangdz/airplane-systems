@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { tasOf } from "@/lib/avionics/flight";
 import { useLiveSnapshot } from "@/lib/useLiveSnapshot";
 import {
   BtnRow,
@@ -16,9 +17,20 @@ import {
   Slider,
   Small,
 } from "@/components/ui/controls";
-import { bladeAngle, fuelAvail, govRpm, govRpmFor, live, type Key, type Sim } from "../model";
+import {
+  bladeAngle,
+  engineDataAvailable,
+  fuelFlowAvailable,
+  fuelPageAvailable,
+  fuelAvail,
+  govRpm,
+  govRpmFor,
+  live,
+  type Key,
+  type Sim,
+} from "../model";
 import { CAT } from "../parts";
-import { scenarioRamp, useDA40 } from "../store";
+import { da40Runtime, scenarioRamp, useDA40 } from "../store";
 import { START_HOLD } from "../tick";
 import { fuelPressureState } from "../limits";
 
@@ -253,7 +265,7 @@ export function Engine() {
             ],
             ["RPM", rpm10(snapshot.rpm)],
             ["MAN IN", snapshot.map.toFixed(1)],
-            ["Fuel flow GPH", snapshot.ff.toFixed(1)],
+            ["Fuel flow GPH", fuelFlowAvailable(s, E) ? snapshot.ff.toFixed(1) : ["No flow data", "warnc"]],
             [
               "Oil press PSI",
               [snapshot.oilP.toFixed(0), snapshot.oilP < 25 ? "bad" : snapshot.oilP < 56 ? "warnc" : ""],
@@ -468,6 +480,12 @@ export function Fuel() {
     up = useDA40((x) => x.update);
   const f = s.fuel,
     imb = Math.abs(f.qL - f.qR);
+  const normalMfd = fuelPageAvailable(s, E);
+  const flowData = fuelFlowAvailable(s, E);
+  const total = snapshot.totalizer;
+  const hours = flowData && snapshot.ff > 0.05 ? total.remaining / snapshot.ff : null;
+  const minutes = hours === null ? null : Math.round(hours * 60);
+  const groundSpeed = snapshot.fs.onGround ? 0 : tasOf(snapshot.fs);
   return (
     <>
       <p className="lead">
@@ -557,7 +575,12 @@ export function Fuel() {
         </BtnRow>
         <Readouts
           items={[
-            ["Gauge L / R", `${snapshot.gaugeL.toFixed(0)} / ${snapshot.gaugeR.toFixed(0)}`],
+            [
+              "Gauge L / R",
+              engineDataAvailable(E) && (E.pfd || E.mfd)
+                ? `${snapshot.gaugeL.toFixed(0)} / ${snapshot.gaugeR.toFixed(0)} gal`
+                : "No display data",
+            ],
             ["Total usable", (f.qL + f.qR).toFixed(1) + " gal"],
             [
               "Feeding",
@@ -580,9 +603,53 @@ export function Fuel() {
       </Ctl>
       <Small>
         Selecting OFF or an empty tank — or losing the engine-driven pump with the electric pump off — stops a running
-        engine after a few seconds. Priming and running draw fuel from the selected tank at the indicated flow. The
-        gauge pointer shows 24 when full and parks at 16 while the 3 gal of ungauged fuel (16–19) is used; it takes 30 s
-        to migrate down.
+        engine after a few seconds. Priming and running draw fuel from the selected tank. The gauge pointer shows 24
+        when full and parks at 16 while the 3 gal of ungauged fuel (16–19) is used; it takes 30 s to migrate down.
+      </Small>
+      <H3>G1000 fuel totalizer</H3>
+      <Ctl>
+        <BtnRow>
+          {(["DEC FUEL", "INC FUEL", "RST FUEL"] as const).map((key) => (
+            <button
+              type="button"
+              className="btn"
+              key={key}
+              disabled={!normalMfd}
+              onClick={() => da40Runtime.dispatch({ type: "totalizer", key })}
+            >
+              {key}
+            </button>
+          ))}
+        </BtnRow>
+        <Check
+          id="da40-flow-signal"
+          label="Fuel-flow transducer signal lost"
+          checked={s.fuel.flowSignalLost}
+          onChange={(lost) =>
+            up((d) => {
+              d.fuel.flowSignalLost = lost;
+            })
+          }
+        />
+        {normalMfd ? (
+          <Readouts
+            items={[
+              ["GAL REM", total.remaining.toFixed(1) + " gal"],
+              ["GAL USED", total.used.toFixed(1) + " gal"],
+              ["ENDUR", minutes === null ? "—" : `${Math.floor(minutes / 60)} h ${minutes % 60} min`],
+              ["RANGE NM", hours === null ? "—" : Math.round(hours * groundSpeed) + " NM"],
+            ]}
+          />
+        ) : (
+          <Small>The ENGINE page requires the MFD in normal display mode.</Small>
+        )}
+        {normalMfd && !flowData && <Small>Fuel flow data unavailable. The totalizer holds its last estimate.</Small>}
+      </Ctl>
+      <Small>
+        DEC and INC adjust the estimate by one gallon. RST sets 50 gal remaining and zero used. Try changing a tank
+        quantity above and compare the probe reading with GAL REM. Only sensed flow counts down the estimate. A lost
+        flow signal puts a red X on FUEL FLOW while the selected tank continues to supply the engine. Endurance uses
+        current flow and range uses the simulated groundspeed (Garmin CRG p. 6, SMM §5.5).
       </Small>
       {imb > 8 && (
         <Caution title="Fuel imbalance">

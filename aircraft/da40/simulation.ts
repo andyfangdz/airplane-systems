@@ -1,3 +1,4 @@
+import { clamp } from "@/lib/math";
 import { gfc700Init } from "@/lib/avionics/gfc700";
 import { createSimulation, type SimulationContext } from "@/lib/simulation";
 import { stepModel } from "./step";
@@ -8,6 +9,8 @@ import {
   groundFlight,
   initialLive,
   initialSim,
+  fuelPageAvailable,
+  flapDetent,
   solve,
   advanceElectricalTime,
   settleResources,
@@ -16,7 +19,9 @@ import {
   type ElectricalMemory,
 } from "./model";
 
-export type DA40Command = { type: "scenario"; name: "cruise" | "ramp" };
+export type DA40Command =
+  | { type: "scenario"; name: "cruise" | "ramp" | "pitotGround" }
+  | { type: "totalizer"; key: "DEC FUEL" | "INC FUEL" | "RST FUEL" };
 
 type Context = SimulationContext<Sim, Elec, ReturnType<typeof initialLive>>;
 
@@ -30,6 +35,16 @@ export function createDA40Simulation() {
     solve,
     settle: settleResources,
     migrate: ({ s, live, memory }) => {
+      if (s.flaps.detent === undefined) s.flaps.detent = flapDetent(live.flapAng);
+      s.pitot.thermalOpen ??= false;
+      s.fuel.flowSignalLost ??= false;
+      live.pitotWarmth ??= 0;
+      live.pending ??= initialLive().pending;
+      // An older checkpoint has no pilot entry or fuel-computer history. Seed its estimate just once.
+      live.totalizer ??= {
+        remaining: Math.max(0, s.fuel.qL + s.fuel.qR - live.pending.qL - live.pending.qR),
+        used: 0,
+      };
       // The former slider represented time under a single load and assumed simultaneous emergency use.
       if (!("usedAh" in s.elec)) {
         const e = s.elec as Sim["elec"] & { tBat?: number };
@@ -41,13 +56,20 @@ export function createDA40Simulation() {
         delete e.tBat;
       }
       s.gear.held ??= { L: s.gear.park ? 0.6 : 0, R: s.gear.park ? 0.6 : 0 };
-      live.pending ??= initialLive().pending;
     },
     memoryFrom: (E) => ({ altOn: E.altOn }),
     step: stepModel,
     command: (context, command) => {
-      const handlers = commands(context);
-      handlers.scenarios[command.name]();
+      if (command.type === "scenario") return commands(context).scenarios[command.name]();
+      const { s, E } = context.store.getState();
+      if (!fuelPageAvailable(s, E)) return;
+      const totalizer = context.live.totalizer;
+      if (command.key === "RST FUEL") {
+        totalizer.remaining = 50;
+        totalizer.used = 0;
+      } else {
+        totalizer.remaining = clamp(totalizer.remaining + (command.key === "INC FUEL" ? 1 : -1), 0, 50);
+      }
     },
   });
 }
@@ -63,7 +85,8 @@ function commands(context: Context) {
       const f = fresh();
       Object.assign(d, { ...f, fuel: { ...f.fuel, qL: d.fuel.qL, qR: d.fuel.qR } });
     });
-    Object.assign(live, initialLive());
+    // The cruise preset carries the current tanks and the pilot’s totalizer entry forward.
+    Object.assign(live, { ...initialLive(), totalizer: live.totalizer });
     live.fs = cruiseFlight();
     live.afcs = { ...gfc700Init(), trim: CRUISE_TRIM };
     live.afcsDerived = "";
@@ -128,5 +151,13 @@ function commands(context: Context) {
     });
   }
 
-  return { scenarios: { cruise: scenarioCruise, ramp: scenarioRamp } };
+  function pitotGround() {
+    scenarioRamp();
+    store.getState().update((s) => {
+      s.elec.bat = true;
+      s.pitot.heat = true;
+    });
+  }
+
+  return { scenarios: { cruise: scenarioCruise, ramp: scenarioRamp, pitotGround } };
 }
