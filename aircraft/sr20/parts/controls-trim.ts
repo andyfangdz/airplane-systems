@@ -209,16 +209,16 @@ for (const [side, z] of [
       },
     },
   );
-for (const [key, z] of [
-  ["left", -0.05],
-  ["right", 0.05],
-] as const)
+// AMM 27-10 Fig 27-10-8 shows both direction relays by the RH longeron,
+// beside the flap relays. The labels identify commands, not aircraft sides.
+export const ROLL_RELAYS: Record<"left" | "right", Vec3> = { left: [0.91, -0.535, 0.46], right: [0.95, -0.535, 0.46] };
+for (const key of ["left", "right"] as const)
   part(() => box(0.03, 0.025, 0.03), ["controls"], {
     id: "parts.controls-trim.roll-trim-relay.012",
     instance: key,
 
     chan: ["aileron"],
-    pos: [0.52, -0.63, z],
+    pos: ROLL_RELAYS[key],
     color: "#3C4A57",
     name: "Roll trim relay",
     note: "Paired roll relays in sockets on RH longeron (AMM 27-10 pp. 37–38, Fig 27-10-8). Relay dimensions/location approximate.",
@@ -437,10 +437,11 @@ for (const axis of ["pitch", "roll"] as const) {
     });
   }
 }
+export const GTA_82: Vec3 = [0.65, -0.585, 0.33];
 part(() => box(0.065, 0.026, 0.05), ["controls"], {
   id: "parts.controls-trim.gta-82-pitch-trim-adapter.025",
   chan: ["elevator"],
-  pos: [0.65, -0.585, 0.33],
+  pos: GTA_82,
   color: MOTOR,
   name: "GTA 82 pitch trim adapter",
   pin: true,
@@ -563,15 +564,13 @@ for (const end of [0, 1]) {
     note: "Inboard arm moves with its flap and receives torque-tube pushrod input (AMM Fig 27-50-2).",
   });
 }
-for (const [key, z] of [
-  ["left", -0.035],
-  ["right", 0.035],
-] as const)
+export const FLAP_RELAYS: Record<"left" | "right", Vec3> = { left: [0.99, -0.535, 0.46], right: [1.03, -0.535, 0.46] };
+for (const key of ["left", "right"] as const)
   part(() => box(0.03, 0.025, 0.03), ["flaps"], {
     id: "parts.controls-trim.flap-relay.033",
     instance: key,
 
-    pos: [FT.x + 0.2, FT.y - 0.07, z],
+    pos: FLAP_RELAYS[key],
     color: "#3C4A57",
     name: "Flap relay",
     note: "Paired flap relays and EMI suppressors form the actuator harness (AMM 27-50 pp. 1,17–18). Location approximate.",

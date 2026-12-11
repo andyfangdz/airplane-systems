@@ -1,7 +1,7 @@
 /** SR20 G6 IO-390-C3B6 core. POH 11934-005 7-33–7-40; AMM 12137-002 71-00, 61-10. Geometry approximate. */
 import { D2R, V } from "@/lib/math";
 import { afRing, box, cyl, loft, mergeGeos } from "@/lib/geometry";
-import { CRANK_Y, CYLS, PROP } from "../engine-anchors";
+import { ALTERNATOR, CRANK_Y, CYLS, PROP } from "../engine-anchors";
 import { altAnim, part } from "./catalogue";
 
 export { CYLS, PROP, MUFFLER, OIL_FILTER } from "../engine-anchors";
@@ -138,7 +138,7 @@ CYLS.forEach((c) => {
 });
 part(() => cyl(0.07, 0.12, "x"), ["electrical", "engine"], {
   id: "parts.engine.alt-1-100-a.011",
-  pos: [3.5, -0.3, 0.22],
+  pos: ALTERNATOR[1],
   color: "#D9960F",
   anim: altAnim("alt1"),
   name: "ALT 1 — 100 A",
@@ -148,7 +148,7 @@ part(() => cyl(0.07, 0.12, "x"), ["electrical", "engine"], {
 });
 part(() => cyl(0.06, 0.11, "x"), ["electrical", "engine"], {
   id: "parts.engine.alt-2-70-a.012",
-  pos: [3.5, -0.3, -0.22],
+  pos: ALTERNATOR[2],
   color: "#D9960F",
   anim: altAnim("alt2"),
   name: "ALT 2 — 70 A",

@@ -13,9 +13,9 @@ import { part } from "./catalogue";
 import { ELECTRICAL_FACTS, breakerPowered } from "../electrical-installation";
 
 const S = () => useSR20.getState();
-export const MCU: Vec3 = [2.66, -0.08, -0.33];
+export const MCU: Vec3 = [2.65, -0.3, -0.36];
 export const MCU_SIZE: Vec3 = [0.07, 0.18, 0.14];
-export const BAT_1: Vec3 = [2.7, -0.04, 0.34];
+export const BAT_1: Vec3 = [2.68, -0.17, 0.38];
 export const BAT2_BOX: Vec3 = [-0.74, -0.06, -0.24];
 export const BAT2_SIZE: Vec3 = [0.3, 0.12, 0.13];
 export const GROUND_POWER: Vec3 = [2.45, -0.3, -0.6];
@@ -125,6 +125,13 @@ export const MCU_RELAYS: [string, (s: Sim, E: Elec) => boolean, string, string][
   ],
 ];
 export const mcuRelayPos = (i: number): Vec3 => [MCU[0], MCU[1] + 0.068, MCU[2] - 0.048 + i * 0.024];
+export const MCU_RELAY = {
+  alt1: mcuRelayPos(0),
+  alt2: mcuRelayPos(1),
+  bat1: mcuRelayPos(2),
+  starter: mcuRelayPos(3),
+  external: mcuRelayPos(4),
+};
 MCU_RELAYS.forEach(([name, on, note, id], i) =>
   part(() => box(0.03, 0.018, 0.018), ["electrical"], {
     id,
@@ -189,9 +196,10 @@ part(() => box(0.024, 0.012, 0.024), ["electrical"], {
   note: "80 A fuse and one-way diode permit MDB 1 → MDB 2 while blocking ALT 2 → MDB 1 (POH 7-51; AMM 24-30 p. 1). ALT 2's higher regulated voltage keeps the buses separate in normal operation. Schematic placement.",
   color: "#C98A58",
 });
+export const CONV_FUSE: Vec3 = [MCU[0], MCU[1] + MCU_SIZE[1] / 2 + 0.006, MCU[2] + 0.025];
 part(() => box(0.022, 0.012, 0.02), ["electrical"], {
   id: "electrical.convenience.fuse",
-  pos: [MCU[0], MCU[1] + MCU_SIZE[1] / 2 + 0.006, MCU[2] + 0.025],
+  pos: CONV_FUSE,
   name: "CONV bus fuse (5 A)",
   note: "On top of MCU; direct BAT 1 feed to constant-power CONV bus, before BAT 1 master isolation (POH 7-52; Fig 7-10, 7-50). Convenience loads can remain powered with master switches OFF.",
   color: "#C9B458",

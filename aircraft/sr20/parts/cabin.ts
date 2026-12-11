@@ -73,6 +73,13 @@ part(
 const slot = (px: number) => -0.385 + (px - 205) * (0.285 / 420);
 /** Point on the bolster top at the strip's centre line (dt up the slope), `out` off its surface. */
 const onStrip = (z: number, out: number, dt = 0) => BOLSTER_TOP.at(0.05 + dt, out, z);
+export const MASTER_SWITCH = {
+  bat2: onStrip(slot(312), 0.007),
+  bat1: onStrip(slot(329), 0.007),
+  alt1: onStrip(slot(346), 0.007),
+  alt2: onStrip(slot(363), 0.007),
+  avionics: onStrip(slot(380), 0.007),
+};
 const SR = () => useSR20.getState().s;
 part(() => box(0.004, 0.048, 0.285), ["cabin", "lighting", "electrical"], {
   id: "parts.cabin.part.004",
@@ -88,40 +95,46 @@ part(() => box(0.003, 0.03, 0.06), ["cabin"], {
 });
 (
   [
-    ["bat2", 312, "BAT 2", "Battery 2 relay: BAT 2 feeds ESS BUS 1 and charges from it.", () => SR().elec.bat2],
+    [
+      "bat2",
+      MASTER_SWITCH.bat2,
+      "BAT 2",
+      "Battery 2 relay: BAT 2 feeds ESS BUS 1 and charges from it.",
+      () => SR().elec.bat2,
+    ],
     [
       "bat1",
-      329,
+      MASTER_SWITCH.bat1,
       "BAT 1",
       "Battery 1 relay: BAT 1 on the Main Dist Bus 1 side, for starting; ALT 1 needs it on.",
       () => SR().elec.bat1,
     ],
-    ["alt1", 346, "ALT 1", "Alternator 1 field; needs BAT 1 on.", () => SR().elec.alt1],
-    ["alt2", 363, "ALT 2", "Alternator 2 field.", () => SR().elec.alt2],
-    ["avionics", 380, "AVIONICS", "AVIONICS bus.", () => SR().elec.avionics],
-    ["nav", 397, "NAV", "Wingtip position and aft position lights.", () => SR().lights.nav],
-    ["strobe", 414, "STROBE", "Wingtip anti-collision strobes.", () => SR().lights.strobe],
-    ["land", 431, "LAND", "Both wingtip landing lights.", () => SR().lights.land],
+    ["alt1", MASTER_SWITCH.alt1, "ALT 1", "Alternator 1 field; needs BAT 1 on.", () => SR().elec.alt1],
+    ["alt2", MASTER_SWITCH.alt2, "ALT 2", "Alternator 2 field.", () => SR().elec.alt2],
+    ["avionics", MASTER_SWITCH.avionics, "AVIONICS", "AVIONICS bus.", () => SR().elec.avionics],
+    ["nav", onStrip(slot(397), 0.007), "NAV", "Wingtip position and aft position lights.", () => SR().lights.nav],
+    ["strobe", onStrip(slot(414), 0.007), "STROBE", "Wingtip anti-collision strobes.", () => SR().lights.strobe],
+    ["land", onStrip(slot(431), 0.007), "LAND", "Both wingtip landing lights.", () => SR().lights.land],
     [
       "ice",
-      448,
+      onStrip(slot(448), 0.007),
       "ICE",
       "Wing ice inspection lights. Fig. 7-12 shows only NAV, STROBE and LAND (exterior lighting is in the Spectra wing tip light supplement): shown after LAND, position approximate.",
       () => SR().lights.ice,
     ],
     [
       "pitot-heat",
-      470,
+      onStrip(slot(470), 0.007),
       "PITOT HEAT",
       "Heated pitot tube; a current sensor drives PITOT HEAT FAIL.",
       () => SR().pitot.heat,
     ],
-  ] as [string, number, string, string, () => boolean][]
-).forEach(([key, px, label, note, on]) =>
+  ] as [string, Vec3, string, string, () => boolean][]
+).forEach(([key, pos, label, note, on]) =>
   part(() => box(0.01, 0.02, 0.0095), ["electrical", "lighting"], {
     id: "parts.cabin.part.006",
     instance: [key],
-    pos: onStrip(slot(px), 0.007),
+    pos,
     rot: BOLSTER_TOP.rot,
     color: "#D8DDE0",
     anim: (m) => {
@@ -169,9 +182,10 @@ part(() => cyl(0.016, 0.01, "x"), ["engine", "electrical"], {
   pos: [2.276, 0.03, -0.47],
   color: "#3E4A52",
 });
+export const IGNITION_KEY: Vec3 = [2.266, 0.03, -0.47];
 part(() => box(0.012, 0.03, 0.008), ["engine", "electrical"], {
   id: "parts.cabin.ignition-key-switch.010",
-  pos: [2.266, 0.03, -0.47],
+  pos: IGNITION_KEY,
   color: "#C9D0D5",
   anim: (m) => {
     m.rotation.x = ({ OFF: -1, R: -0.5, L: 0, BOTH: 0.5, START: 1 } as const)[SR().eng.key];
@@ -213,9 +227,10 @@ part(
     note: "Sloping front section of the centre console, rising between the bolster halves to meet the displays: FMS keyboard, autopilot mode controller and audio panel, with the flap control at its foot (POH 7-13, Fig. 7-4 items 10 and 15).",
   },
 );
+export const BREAKER_PANEL: Vec3 = [1.78, -0.4, -0.14];
 part(() => box(0.4, 0.18, 0.02), ["electrical"], {
   id: "parts.cabin.circuit-breaker-panel.013",
-  pos: [1.78, -0.4, -0.14],
+  pos: BREAKER_PANEL,
   color: "#5A4A1C",
   name: "Circuit breaker panel",
   note: "Left side of the center console. Holds ESS 1/2, MAIN 1/2/3, NON ESS, A/C 1/2 and AVIONICS bus breakers.",

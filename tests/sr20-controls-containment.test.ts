@@ -5,7 +5,7 @@ import { CAT } from "@/aircraft/sr20/parts";
 import { GEAR_CONTROLS_DEPTH_FLOWS } from "@/aircraft/sr20/gear-controls-depth-flow";
 import { live } from "@/aircraft/sr20/model";
 import { useSR20 } from "@/aircraft/sr20/store";
-import { brakePressurePath } from "@/aircraft/sr20/parts/gear";
+import { brakeTemperatureSensor, mainStrutPath } from "@/aircraft/sr20/parts/gear";
 import { curveOf } from "@/lib/geometry";
 import { insideSR20Airframe } from "./sr20-airframe-helpers";
 
@@ -129,11 +129,10 @@ describe("SR20 G6 internal gear/control containment", () => {
   it("routes brake temperature leads through the gear leg and wing entry instead of an exposed caliper-to-cabin chord", () => {
     for (const side of [-1, 1]) {
       const f = GEAR_CONTROLS_DEPTH_FLOWS.find((f) => f.key === "brakeTemp" + (side < 0 ? "L" : "R"))!;
-      const leg = brakePressurePath(side).slice(4).reverse();
+      const [entry, exit, leg] = mainStrutPath(side);
       expect(f.ext).toBe(true);
-      expect(f.pts.slice(0, leg.length)).toEqual(leg);
-      const entry = new THREE.Vector3(...brakePressurePath(side)[3]);
-      expect(insideSR20Airframe(entry)).toBe(true);
+      expect(f.pts.slice(0, 4)).toEqual([brakeTemperatureSensor(side), leg, exit, entry]);
+      expect(insideSR20Airframe(new THREE.Vector3(...entry))).toBe(true);
     }
   });
 });

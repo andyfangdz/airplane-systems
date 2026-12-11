@@ -7,6 +7,7 @@
 import type { FlowSpec } from "@/lib/catalogue";
 import { V, toV, toVec3, type Vec3 } from "@/lib/math";
 import { cabinHarness } from "@/lib/cabinRouting";
+import { probeWire, underSpar, wingWire } from "./wiring";
 import { TANK_SPAN, senderPivot } from "./wing-installation";
 import { FW, FUSE, wingP } from "./geometry";
 import { ENGINE_FUEL_PUMP, INDUCTION_PLENUM } from "./engine-anchors";
@@ -92,11 +93,16 @@ for (const s of [-1, 1]) {
       `fuelQty${side}${i + 1}`,
       [
         senderPivot(s, i === 1),
-        wingP(s * (z + (i === 1 ? 0.06 : -0.06)), 0.64),
+        wingWire(s * (z + (i === 1 ? 0.07 : -0.09)), 0.48, 0.48),
+        wingWire(s * (z + (i === 1 ? 0.07 : -0.09)), 0.665, 0.42),
+        ...(i === 1 ? [wingWire(s * 2.0, 0.664, 0.45)] : []),
         wingP(s * 0.99, 0.72),
         wingP(s * 0.62, 0.72),
-        [1.65, -0.56, s * 0.31],
-        [2.42, -0.2, s * 0.31],
+        [0.76, -0.59, s * 0.47],
+        ...underSpar(s * (0.12 + i * 0.02)),
+        [1.75, -0.6, s * 0.26],
+        [2.36, -0.22, s * 0.31],
+        [2.38, -0.2, GEA_71[2]],
         GEA_71,
       ],
       {
@@ -256,19 +262,15 @@ for (const [i, probe, adc] of [
   [1, OAT_1, ADAHRS_1],
   [2, OAT_2, ADAHRS_2],
 ] as const)
-  add(
-    `oat${i}`,
-    [probe, wingP(probe[2], 0.66), wingP(3.9, 0.66), wingP(0.7, 0.72), [1.6, -0.56, 0.29], [2.35, -0.12, 0.19], adc],
-    {
-      sys: ["pitot", "avionics"],
-      r: 0.004,
-      count: 4,
-      color: "#C8399F",
-      pcolor: "#EDAEED",
-      name: `OAT ${i} → ADAHRS ${i}`,
-      note: "RH-wing temperature probe connects directly to its ADC; signal particles are explanatory, not pneumatic (POH 11934-005 7-76; AMM 12137-002 Rev A1 34-10 p. 2). Harness route approximate.",
-    },
-  );
+  add(`oat${i}`, probeWire(probe, adc, i === 1 ? 0.65 : 0.67), {
+    sys: ["pitot", "avionics"],
+    r: 0.004,
+    count: 4,
+    color: "#C8399F",
+    pcolor: "#EDAEED",
+    name: `OAT ${i} → ADAHRS ${i}`,
+    note: "RH-wing temperature probe connects directly to its ADC; signal particles are explanatory, not pneumatic (POH 11934-005 7-76; AMM 12137-002 Rev A1 34-10 p. 2). Harness route approximate.",
+  });
 add("stallSignal", [STALL_SWITCH, STALL_CONNECTOR], {
   sys: ["pitot", "avionics"],
   r: 0.004,

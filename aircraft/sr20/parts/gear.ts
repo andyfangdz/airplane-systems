@@ -51,6 +51,10 @@ export const valvePort = (side: number, master = false): Vec3 => [
   PARK_VALVE[2] + (master ? side * 0.035 : 0),
 ];
 export const brakeInlet = (side: number): Vec3 => [MG.x - 0.14, MG.y - 0.02, side * (MG.z - 0.15)];
+export const brakeTemperatureSensor = (side: number): Vec3 => {
+  const [x, y, z] = brakeInlet(side);
+  return [x - 0.052, y, z];
+};
 export const mainStrutPath = (side: number): Vec3[] => [
   wingP(side * 27.5 * 0.0254, 0.45, -1)
     .add(new THREE.Vector3(0, 0.05, 0))
@@ -276,7 +280,7 @@ for (const side of [1, -1]) {
   part(() => cyl(0.006, 0.018, "x"), ["gear"], {
     id: "parts.gear.brake-temperature-sensor.018",
     instance: [side],
-    pos: [brakeInlet(side)[0] - 0.052, MG.y - 0.02, brakeInlet(side)[2]],
+    pos: brakeTemperatureSensor(side),
     color: "#D6A34B",
     name: "Brake temperature sensor",
     ext: true,

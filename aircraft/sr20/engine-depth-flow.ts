@@ -7,7 +7,9 @@ import type { Vec3 } from "@/lib/math";
 import type { Elec, Sim } from "./model";
 import { fuelAvail, inductionAvailable } from "./model";
 import { engineOperation } from "./operation";
-import { GEA_71 } from "./parts/avionics";
+import { ENGINE_SIGNAL } from "./parts/electrical-harness";
+import { IGNITION_KEY } from "./parts/cabin";
+import { MCU_RELAY } from "./parts/electrical";
 import {
   AIR_FILTER,
   ALT_AIR,
@@ -286,25 +288,40 @@ flow("separatorReturn", [OIL_SEPARATOR, [2.73, -0.14, 0.23], [2.9, -0.36, 0.12],
   name: "Separator oil return",
   note: "Separate oil return line (AMM79-20pp8–10,Fig79-20-2). Routing approximate.",
 });
-flow("separatorVent", [OIL_SEPARATOR, [2.67, -0.2, 0.34], [2.69, -0.51, 0.33], [2.74, -0.64, 0.3]], {
-  ...oil,
-  r: 0.01,
-  name: "Separator overboard breather",
-  note: "Separate breather hose leaving the separator (AMM79-20pp8–10,Fig79-20-2). Routing approximate.",
-  ext: true,
-});
+flow(
+  "separatorVent",
+  [OIL_SEPARATOR, [2.758, -0.052, 0.36], [2.765, -0.31, 0.36], [2.75, -0.51, 0.33], [2.74, -0.64, 0.3]],
+  {
+    ...oil,
+    r: 0.01,
+    name: "Separator overboard breather",
+    note: "Separate breather hose leaving the separator (AMM79-20pp8–10,Fig79-20-2). Routing approximate.",
+    ext: true,
+  },
+);
 for (const mag of ["L", "R"] as const)
-  flow("pLead" + mag, [[2.54, 0.015, -0.18], [2.64, 0.02, -0.2], [2.68, 0.015, MAGNETO(mag)[2]], MAGNETO(mag)], {
-    ...ignition,
-    name: mag + " magneto P-lead",
-    note: "Ignition switch grounds the magneto primary to inhibit spark. This is a grounding/control wire, not battery ignition power (POH7-39; AMM74-00p1). Routing approximate.",
-  });
+  flow(
+    "pLead" + mag,
+    [
+      IGNITION_KEY,
+      [2.34, 0.03, -0.47],
+      [2.54, 0.015, -0.18],
+      [2.64, 0.02, -0.2],
+      [2.68, 0.015, MAGNETO(mag)[2]],
+      MAGNETO(mag),
+    ],
+    {
+      ...ignition,
+      name: mag + " magneto P-lead",
+      note: "Ignition switch grounds the magneto primary to inhibit spark. This is a grounding/control wire, not battery ignition power (POH7-39; AMM74-00p1). Routing approximate.",
+    },
+  );
 flow("boosterLead", [SLICKSTART, [2.69, 0.07, 0], MAGNETO("L")], {
   ...ignition,
   name: "SlickSTART → left magneto",
   note: "Maintenance manual's separate retard-contact starting circuit to the left magneto (AMM74-00p1,74-10p2). The POH's both-magnetos START description governs this study animation. Routing approximate.",
 });
-flow("starterCable", [[2.67, -0.04, -0.26], [2.85, -0.3, -0.24], [3.26, -0.35, -0.2], STARTER], {
+flow("starterCable", [MCU_RELAY.starter, [2.85, -0.3, -0.24], [3.26, -0.35, -0.2], STARTER], {
   ...ignition,
   sys: ["engine", "electrical"],
   r: 0.006,
@@ -324,8 +341,10 @@ for (const [key, point] of [
     name: key + " sensor signal",
     note: "Sensor → firewall harness → GEA71 (POH7-35,7-37–38; AMM73-30,77-10/20,79-30). Routing approximate.",
   });
-flow("engineData", [ENGINE_HARNESS, [2.6, 0.045, -0.23], [2.47, 0.02, -0.2], GEA_71], {
+flow("engineData", ENGINE_SIGNAL, {
   ...sensors,
+  tube: false,
+  tension: 0.1,
   name: "Engine harness → GEA 71",
   note: "Sensor data reaches the Engine Airframe Unit behind the instrument panel (POH7-35; AMM77-40p1). ENGINE INSTR powers the indicating system; magnetos generate ignition independently. Harness routing schematic.",
 });
