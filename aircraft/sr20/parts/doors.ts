@@ -126,22 +126,61 @@ for (const side of [-1, 1]) {
       pin: side < 0,
       note: "Rear-perimeter latch operated through the handle actuation assembly, pull cable and linkage. It engages its jamb pin and provides slam-catch or manually commanded draw-in engagement (AMM 52-10 p. 1, Fig 52-10-3). The POH calls these latching pins in frame receptacles (7-33). Size and latch stations approximate.",
     });
-  part(() => tubeGeo([handle, doorHardwarePoint(1.05, 0.08, side), latchU], 0.003, 0), ["doors"], {
-    id: "parts.doors.cabin-door-latch-pull-cable.010",
-    instance: [side],
-    name: "Cabin door latch pull cable",
-    pin: side < 0,
-    color: "#C9A755",
-    note: "Handle assembly to upper latch pull-cable branch; lower latch also uses a link/gearbox connection (AMM 52-10 p. 1, Fig 52-10-3). Cable path, bends and thickness schematic; no powered flow is implied.",
-  });
-  part(() => tubeGeo([handle, doorHardwarePoint(1.05, -0.2, side), latchL], 0.005, 0), ["doors"], {
-    id: "parts.doors.cabin-door-lower-latch-linkage.011",
-    instance: [side],
-    name: "Cabin door lower latch linkage",
-    pin: side < 0,
-    color: "#C9A755",
-    note: "Lower gearbox/link branch connects the handle actuation assembly to the lower latch. Rod-end/link adjustment sets the inside-handle angle and flushness with the armrest (AMM 52-10 pp. 20–21, Fig 52-10-3). Routing and dimensions schematic.",
-  });
+  // Follow the panel curvature below the window and up the aft stile.
+  // A straight chord to the upper latch crosses the glazing and bows into the cabin.
+  const latchRun = (bends: number[][], end: Vec3) => [
+    handle,
+    ...densify([[1.28, -0.04], ...bends], 0.04, false).map(([x, y]) => doorHardwarePoint(x, y, side, 0.022)),
+    end,
+  ];
+  part(
+    () =>
+      tubeGeo(
+        latchRun(
+          [
+            [1.08, -0.015],
+            [0.914, 0.022],
+            [0.874, 0.084],
+            [0.865, 0.485],
+          ],
+          latchU,
+        ),
+        0.003,
+        0,
+      ),
+    ["doors"],
+    {
+      id: "parts.doors.cabin-door-latch-pull-cable.010",
+      instance: [side],
+      name: "Cabin door latch pull cable",
+      pin: side < 0,
+      color: "#C9A755",
+      note: "Handle assembly to upper latch pull-cable branch; lower latch also uses a link/gearbox connection (AMM 52-10 p. 1, Fig 52-10-3). Cable path, bends and thickness schematic; no powered flow is implied.",
+    },
+  );
+  part(
+    () =>
+      tubeGeo(
+        latchRun(
+          [
+            [1.05, -0.2],
+            [0.89, -0.25],
+          ],
+          latchL,
+        ),
+        0.005,
+        0,
+      ),
+    ["doors"],
+    {
+      id: "parts.doors.cabin-door-lower-latch-linkage.011",
+      instance: [side],
+      name: "Cabin door lower latch linkage",
+      pin: side < 0,
+      color: "#C9A755",
+      note: "Lower gearbox/link branch connects the handle actuation assembly to the lower latch. Rod-end/link adjustment sets the inside-handle angle and flushness with the armrest (AMM 52-10 pp. 20–21, Fig 52-10-3). Routing and dimensions schematic.",
+    },
+  );
 }
 part(
   () =>

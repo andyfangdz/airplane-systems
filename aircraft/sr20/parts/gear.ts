@@ -37,7 +37,7 @@ export const NOSE_CASTER: Vec3 = [
 const noseAxle: Vec3 = [-TRAIL, 0, 0];
 const spindleBase: Vec3 = [NOSE_CASTER[0], NOSE_CASTER[1] + 0.225, 0];
 const noseLeg: Vec3[] = [[0, 0, 0], [0.17, -0.22, 0], spindleBase];
-export const PARK_HANDLE: Vec3 = [2.16, -0.17, -0.17];
+export const PARK_HANDLE: Vec3 = [2.223, -0.191, -0.17];
 export const PARK_VALVE: Vec3 = [2.59, -0.49, -0.12];
 export const BRAKE_RESERVOIR: Vec3 = [2.78, 0.035, 0.31];
 export const PEDALS = [-0.36, -0.14, 0.14, 0.36] as const;
@@ -505,7 +505,13 @@ part(() => box(0.04, 0.025, 0.07), ["gear"], {
 part(
   () =>
     tubeGeo(
-      [PARK_HANDLE, [2.4, -0.31, -0.17], [2.58, -0.41, -0.15], [PARK_VALVE[0] + 0.04, PARK_VALVE[1], PARK_VALVE[2]]],
+      [
+        PARK_HANDLE,
+        [2.265, -0.191, -0.17],
+        [2.54, -0.171, -0.15],
+        [2.58, -0.41, -0.15],
+        [PARK_VALVE[0] + 0.04, PARK_VALVE[1], PARK_VALVE[2]],
+      ],
       0.004,
       0,
     ),
@@ -547,7 +553,7 @@ for (const [pedal, z] of [
     instance: [pedal],
     chan: ["rudder"],
     parent,
-    pos: [2.42, -0.52, z],
+    pos: [2.42, -0.447, z],
     rot: [0, 0, 0.35],
     name: "Rudder pedal / toe brake",
     note: "Top half applies this side’s wheel brake independently; corresponding pilot and copilot pedals operate the same wheel (POH 7-25). Rudder pedal movement drives the primary cable linkage (POH Fig 7-3).",

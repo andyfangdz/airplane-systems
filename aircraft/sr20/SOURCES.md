@@ -47,6 +47,12 @@ Reviewed December 11, 2026 against [the G6 POH equipment map](https://www.paloma
 
 [Wiring tests](../../tests/sr20-wiring.test.ts) compare terminal positions with the drawn hardware, check selected equipment envelopes and test tube surfaces against the spar, ducts, tanks and other nearby equipment. The [cabin checks](../../tests/fleet-cabin-routing.test.ts) also cover occupied space and seat meshes. Intersections with structural skins, ribs, the rear web and bulkheads represent schematic transitions. The model omits holes, grommets, clamps, individual return conductors and connector pins. A shared bundle can carry several circuits. Crossing lines alone do not indicate an electrical junction.
 
+### Open-door cabin check
+
+The original door and seat checks left the leg space under the panel untested. In solid view, the floor ended aft of the rudder pedals. The pitot and static plumbing, sensor leads, power feeds and ventilation ducts crossed that gap. The revised model carries these routes under the floor, through the console or up the firewall side of the pedal wells. The elevator torque tube now sits above the kick plates. The lower panel and floor extend to the toe board. The parking brake handle and crew vents remain accessible (POH 7-25–26, 7-65–66 and 7-69–72). Each door's latch cable follows the aft frame behind the lining, clear of the glass (POH 7-33 and AMM 52-10 Fig 52-10-3).
+
+[Footwell checks](../../tests/sr20-footwells.test.ts) sample the rendered tubes, signal paths and fixed harnesses on both sides. They also check pedal clearance, elevator linkage length and sightlines from the cabin to the door latches. Open the doors with X-ray off to see the finished cabin. Turn X-ray on to inspect the systems behind the trim.
+
 No serial-specific wiring diagram or installation survey was available for this review. The checks address selected overlaps in the model and simulated breaker behavior. Actual installation clearances and maintenance decisions require the applicable current Cirrus publications.
 
 ## Wing structure and fuel storage audit

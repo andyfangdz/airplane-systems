@@ -26,7 +26,9 @@ export interface PulleyDef {
 }
 
 /* ---------- geometry constants (airplane coordinates, metres) ---------- */
-export const ETT = { c: [2.3, -0.36, 0] as Vec3, half: 0.48, lever: 0.1, sectorR: 0.12, sectorZ: 0.06 };
+// Keep the transverse tube above the pedal wells under the instrument panel.
+// The eye station and fixed drop-link length below follow the same pivot.
+export const ETT = { c: [2.36, -0.223, 0] as Vec3, half: 0.48, lever: 0.1, sectorR: 0.12, sectorZ: 0.06 };
 export const CARR = { x: 2.46, y: -0.06, z: 0.46, armX: 0.08, arm: 0.14 };
 export const AIL_SECTOR = { c: [2.54, -0.3, 0] as Vec3, r: 0.1 };
 export const RUD_HORN = { c: [2.4, -0.58, 0.13] as Vec3, half: 0.06 };

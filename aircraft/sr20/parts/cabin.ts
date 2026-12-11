@@ -497,10 +497,11 @@ part(() => box(0.16, 0.09, 0.11), ["cabin", "caps"], {
   note: "406 MHz + 121.5 MHz. Triggers at 4–5 ft/s longitudinal Δv or on CAPS deployment. Removable for portable use.",
   pin: true,
 });
+export const ELT_REMOTE: Vec3 = [1.92, -0.44, -0.16];
 // both stand proud of the circuit breaker panel face (z −0.15) on the left side of the console
 part(() => box(0.05, 0.04, 0.02), ["cabin"], {
   id: "parts.cabin.elt-remote-switch-rcpi.033",
-  pos: [1.92, -0.44, -0.161],
+  pos: ELT_REMOTE,
   color: "#EB7A12",
   name: "ELT remote switch (RCPI)",
   note: "ON – ARM/OFF – TEST, red LED flashes when transmitting. Below the ALT AIR knob by the pilot's right knee (POH Section 7, ELT Remote Switch and Indicator Panel).",
@@ -649,7 +650,6 @@ for (const [anchor, z] of [
     note: "Lower anchors in the two outboard rear bench positions accept two LATCH-compliant child seats; the center position instead uses the center seat belt (POH 7-31). Anchor shape and station schematic.",
   });
 export const ELT_POS: Vec3 = [-0.8, -0.28, 0.13];
-export const ELT_REMOTE: Vec3 = [1.92, -0.44, -0.161];
 part(() => box(0.24, 0.012, 0.2), ["cabin", "caps"], {
   id: "parts.cabin.elt-mounting-shelf.046",
   pos: [ELT_POS[0], ELT_POS[1] - 0.053, ELT_POS[2]],

@@ -23,7 +23,7 @@ import {
   type LoadId,
 } from "./electrical-installation";
 import { ALTERNATOR } from "./engine-anchors";
-import { underSpar } from "./wiring";
+import { panelRise, underSpar } from "./wiring";
 import { MASTER_SWITCH } from "./parts/cabin";
 import { AVIONICS_RELAYS, BREAKER_FEED as CB, CONVENIENCE_CONTROLLER, WING_HARNESS } from "./parts/electrical-harness";
 import { MCU, MCU_RELAY, CONV_FUSE, BAT_1, BAT2_BOX, BAT2_RELAY, GROUND_POWER } from "./parts/electrical";
@@ -115,7 +115,15 @@ power(
 );
 power(
   "cb",
-  [MCU, [2.45, -0.48, -0.32], [2.1, -0.55, -0.29], CB],
+  [
+    MCU,
+    [2.565, -0.38, -0.306],
+    [2.565, -0.57, -0.306],
+    [2.13, -0.58, -0.29],
+    [1.79, -0.55, -0.106],
+    [1.79, -0.424, -0.106],
+    CB,
+  ],
   "MCU ↔ breaker panel",
   "Eight 30 A feeders share this drawing. On BAT 2 alone, reverse motion shows only the essential connection from ESS BUS 1 through ESSENTIAL POWER to the MCU (POH Fig 7-10, 7-51–52)",
 );
@@ -156,7 +164,7 @@ power(
 );
 power(
   "groundPower",
-  [GROUND_POWER, [2.48, -0.29, -0.46], [2.58, -0.22, -0.39], MCU_RELAY.external],
+  [GROUND_POWER, [2.535, -0.28, -0.581], [2.58, -0.22, -0.39], MCU_RELAY.external],
   "Ground power → MCU",
   "Two power pins and short relay control contact; regulated 28 V, BAT 1 ON and correct polarity required (POH 7-56; AMM 24-40 p. 1). External power not simulated",
 );
@@ -167,12 +175,15 @@ for (const n of [1, 2] as const) {
     `altField${n}`,
     [
       CB,
-      [2.12, -0.33, -0.155],
-      [2.21, -0.025, -0.15],
-      [2.21, -0.022, sw[2]],
+      [1.84, -0.394, -0.059],
+      [2.14, -0.33, -0.059],
+      [2.23, -0.11, -0.059],
+      [2.295, -0.11, -0.15],
+      [2.295, -0.022, sw[2]],
       sw,
       [2.32, -0.026, sw[2]],
-      [2.42, -0.23, relay[2]],
+      [2.425, -0.14, relay[2]],
+      [2.555, -0.148, relay[2]],
       relay,
       [2.8, -0.33, -0.31],
       [2.87, -0.47, n === 1 ? 0.09 : -0.27],
@@ -186,7 +197,14 @@ for (const n of [1, 2] as const) {
 }
 power(
   "avionicsMaster",
-  [MASTER_SWITCH.avionics, [2.32, -0.026, -0.266], [2.35, -0.24, -0.2], [2, -0.356, -0.1], AVIONICS_RELAYS],
+  [
+    MASTER_SWITCH.avionics,
+    [2.32, -0.026, -0.266],
+    [2.32, -0.105, -0.028],
+    [2.2, -0.28, -0.028],
+    [2, -0.356, -0.062],
+    AVIONICS_RELAYS,
+  ],
   "AVIONICS master control",
   "Bolster switch to the AVIONICS bus relays (POH 7-56)",
 );
@@ -198,7 +216,16 @@ power(
 );
 power(
   "convBus",
-  [...batteryTrunk, CONV_FUSE, [2.48, -0.28, -0.32], [2.12, -0.45, -0.215], CB],
+  [
+    ...batteryTrunk,
+    CONV_FUSE,
+    [2.55, -0.145, -0.32],
+    [2.39, -0.13, -0.036],
+    [2.237, -0.14, -0.036],
+    [2.15, -0.4, -0.036],
+    [1.85, -0.41, -0.06],
+    CB,
+  ],
   "BAT 1 → CONV bus",
   "Direct supply through the 5 A fuse on top of the MCU, independent of the BAT 1 master (POH 7-52)",
 );
@@ -246,8 +273,10 @@ for (const [key, feed] of Object.entries(DISPLAY_FEEDS)) {
     key,
     [
       CB,
-      [2.13, -0.474, key.endsWith("A") ? -0.1 : -0.075],
-      [2.35, -0.34, end[2] + offset],
+      [1.9, -0.44, offset],
+      [2.13, -0.44, offset],
+      [2.24, -0.124, offset],
+      [2.35, -0.124, end[2] + offset],
       [2.35, end[1], end[2] + offset],
       end,
     ],
@@ -380,9 +409,9 @@ function aftData(unit: Vec3, panel: Vec3): Vec3[] {
   return [
     unit,
     cabinLane(unit[0], side),
-    ...floorRun(unit[0], 2.34, side),
-    [2.34, -0.45, side * 0.31],
-    [2.37, -0.21, panel[2]],
+    ...floorRun(unit[0], 2.26, side),
+    ...panelRise(side * 0.31),
+    [2.37, -0.138, panel[2]],
     [2.37, 0.012, panel[2]],
     panel,
   ];
@@ -431,8 +460,9 @@ add(
   "trafficData",
   [
     GTS_800,
-    [1.7, -0.52, -0.32],
-    [2.35, -0.24, -0.29],
+    [1.7, -0.57, -0.32],
+    ...panelRise(-0.29),
+    [2.35, -0.166, -0.29],
     [2.35, 0.1, -0.24],
     ADAHRS_1,
     [2.5, 0.026, -0.24],
@@ -444,7 +474,7 @@ add(
 );
 add(
   "dmeData",
-  [KN_63, [2.34, -0.5, -0.38], [2.55, -0.22, 0.28], GIA_2],
+  [KN_63, ...panelRise(-0.33), [2.4, -0.166, -0.21], [2.4, -0.166, 0.2], GIA_2],
   "KN63 DME ↔ GIA 2 (optional)",
   "Pulse-pair distance data through secondary GIA (POH 7-86)",
 );
@@ -475,11 +505,11 @@ export const RF_AUDIO_KEYS = [
 ] as const;
 /** From the source connector to a sidewall/floor lane. Audio exits into the console body (+x). */
 const rfEnd = (p: Vec3, side: number): Vec3[] => {
-  if (p === GMA_350) return [p, [p[0] + 0.07, p[1], p[2]], [2.39, p[1], p[2]], [2.39, -0.5, side * 0.4]];
-  if (p[0] > 2.3) return [p, [2.59, p[1], p[2]], [2.59, -0.35, side * 0.4], [2.39, -0.5, side * 0.4]];
+  if (p === GMA_350) return [p, [2.39, p[1], p[2]], [2.39, -0.165, side * 0.413], ...panelRise(side * 0.428).reverse()];
+  if (p[0] > 2.3) return [p, [2.57, p[1], p[2]], [2.57, -0.018, side * 0.428], ...panelRise(side * 0.428).reverse()];
   const lane = cabinLane(p[0], side),
     middle = fus(p[0]).cy;
-  if (p === MICROPHONE) return [p, [1.55, -0.35, -0.1], [1.61, -0.61, -0.1]];
+  if (p === MICROPHONE) return [p, [1.39, -0.3, -0.1], [1.55, -0.35, -0.1], [1.61, -0.61, -0.1]];
   if (p === GSR_56) return [p, [p[0], -0.22, p[2]], lane];
   if (p === ANTENNA_PORT.com2) return [p, [p[0], p[1] + 0.02, 0], lane];
   if (p === GTS_800) return [p, [1.63, -0.616, -0.155]];

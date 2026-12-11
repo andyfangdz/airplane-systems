@@ -10,6 +10,19 @@ export const underSpar = (z: number): Vec3[] => [
   [1.58, -0.646, z],
 ];
 
+// From the subfloor around the front of the pedal wells, then across the
+// forward side of the instrument panel. Keep the bends off the master cylinders.
+export function panelRise(z: number): Vec3[] {
+  return [
+    [2.26, -0.565, z],
+    [2.4, -0.56, z],
+    [2.534, -0.552, z],
+    [2.534, -0.49, z],
+    [2.537, -0.205, z],
+    [2.495, -0.173, z],
+  ];
+}
+
 // Fraction from the camber line toward the upper (+) or lower (−) skin.
 export const wingWire = (z: number, chord: number, height: number) =>
   toVec3(wingP(z, chord).lerp(wingP(z, chord, Math.sign(height)), Math.abs(height)));
@@ -27,9 +40,9 @@ export function probeWire(probe: Vec3, adc: Vec3, chord: number): Vec3[] {
     [0.72, -0.596, 0.45],
     ...underSpar(lane - 0.12),
     [1.74, -0.59, lane],
-    [2.2, -0.52, lane],
-    [2.38, -0.25, lane],
-    [2.37, -0.21, adc[2]],
+    ...panelRise(lane - 0.02),
+    [2.37, -0.166, lane],
+    [2.37, -0.14, adc[2]],
     [2.36, adc[1], adc[2]],
     adc,
   ];

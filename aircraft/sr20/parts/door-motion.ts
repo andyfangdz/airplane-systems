@@ -1,10 +1,12 @@
 import { registerCabinTrim } from "@/lib/cabin-trim";
 /** POH 11934-005 7-26/7-33; AMM 12137-002 52-10/52-30. Illustrative attachment geometry. */
-import { Vector3 } from "three";
+import { DoubleSide, Vector2, Vector3 } from "three";
 import { attachDoorParts, doorHardwareMotion, doorPoint, doorSeal, registerDoorPanels } from "@/lib/doors";
+import { mergeGeos } from "@/lib/geometry";
+import { mats } from "@/lib/materials";
 import { sidePaintUV } from "@/lib/livery";
 import { telescopingStrut } from "@/lib/strut";
-import { DOORS, DOOR_SKIN, FUSE, WIN, SK, paintSkin } from "../geometry";
+import { DOORS, DOOR_SKIN, FUSE, WIN, SK, paintSkin, box, sectionSlab } from "../geometry";
 import { useSR20 } from "../store";
 import { CAT } from "./catalogue";
 import { doorHardwarePoint } from "./doors";
@@ -65,11 +67,74 @@ export const DOOR_STRUTS = [-1, 1].map((side, index) => {
   });
 });
 
+// Carry the floor past the pedals. Only extend the lower lining forward,
+// leaving the roof edge and windshield at their original stations.
+const toeBoard = 2.515,
+  floor = -0.51,
+  underside = -0.257;
 registerCabinTrim(CAT, FUSE, DOOR_SKIN, {
   aft: -0.62,
-  front: 2.05,
-  floor: -0.51,
+  front: toeBoard + 0.01,
+  floor,
+  liningOutline: [
+    new Vector2(-0.62, -1),
+    new Vector2(toeBoard + 0.01, -1),
+    new Vector2(toeBoard + 0.01, 0.16),
+    new Vector2(2.05, 0.16),
+    new Vector2(2.05, 1),
+    new Vector2(-0.62, 1),
+  ],
   doors: DOORS,
   windows: [-1, 1].map((side) => ({ side, outline: DOOR_SKIN.outline(WIN.rear) })),
   note: "Fixed cabin trim and floor cover the systems installation beneath the seats and behind the sidewalls (POH 7-27–31; AMM 25-10). Openings follow the same source skin as the doors.",
 });
+
+// POH 7-26 and 7-65 place the park handle and crew outlets on the kick
+// plates. Return the lower panel to the firewall above the moving pedals.
+// Give the centre console a continuous chase up to the toe board.
+CAT.part(
+  () =>
+    mergeGeos([
+      sectionSlab(2.25, underside, -0.145, 0.928, 0.016),
+      box(toeBoard - 2.25, 0.01, 1.142).translate((toeBoard + 2.25) / 2, underside + 0.005, 0),
+      sectionSlab(toeBoard + 0.005, floor, underside + 0.015, 0.94, 0.01),
+      box(toeBoard - 2.065, underside - floor, 0.18).translate((toeBoard + 2.065) / 2, (floor + underside) / 2, 0),
+    ]),
+  ["cabin", "airframe"],
+  {
+    id: "parts.door-motion.footwell-trim",
+    name: "Crew footwell trim",
+    color: "#484C50",
+    fairing: true,
+    note: "Kick plates carry the parking brake handle and crew floor outlets (POH 7-26, 7-65–66). The lower panel, console and firewall trim enclose the forward systems runs. Profiles and clearance are illustrative.",
+  },
+);
+
+// Pull the perimeter inward in skin coordinates so the lining clears the
+// fixed jamb during opening. Retain the exterior panel's window cutout.
+// The panel travels with the door, revealing the two latch runs in X-ray.
+const innerFinish = mats("#9A958A").on.clone();
+innerFinish.side = DoubleSide;
+for (const door of DOORS) {
+  const window = door.window;
+  if (!window) continue;
+  CAT.part(
+    () =>
+      DOOR_SKIN.patch(
+        door.outline.map((p) => p.clone().lerp(new Vector2(1.32, 0.12), 0.032)),
+        [window],
+        door.side,
+      ).translate(0, 0, -door.side * 0.047),
+    ["doors", "cabin"],
+    {
+      id: "parts.door-motion.cabin-door-lining",
+      instance: [door.key],
+      parent: `door:${door.key}`,
+      name: "Cabin door lining",
+      fairing: true,
+      color: "#9A958A",
+      solidMaterial: () => innerFinish,
+      note: "Interior finish around the window and handle assembly. The upper latch pull cable and lower linkage run inside the door (POH 7-33, AMM 52-10 Fig 52-10-3). Trim profile and offsets approximate.",
+    },
+  );
+}

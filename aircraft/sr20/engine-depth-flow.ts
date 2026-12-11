@@ -379,7 +379,8 @@ for (const [key, source, destination, name] of [
     key,
     [
       source as Vec3,
-      [2.12, -0.43, -0.08],
+      [2.12, -0.43, source[2]],
+      [2.49, -0.4, source[2]],
       [2.58, -0.34, -0.12],
       [2.8, -0.32, key === "governorCable" ? -0.24 : -0.09],
       destination,

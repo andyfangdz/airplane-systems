@@ -17,7 +17,7 @@ import {
 } from "./parts/gear";
 import { wingP } from "./geometry";
 import { GEA_71 } from "./parts/avionics";
-import { underSpar, wingWire } from "./wiring";
+import { panelRise, underSpar, wingWire } from "./wiring";
 import { BREAKER_FEED } from "./parts/electrical-harness";
 import {
   FLAP_ACTUATOR_BASE,
@@ -57,7 +57,7 @@ export const GEAR_CONTROLS_DEPTH_FLOWS: FlowSpec[] = [
     return [
       hydraulic(
         "brakeSupply" + i,
-        [SUPPLY_SPLIT, [2.48, -0.4, z], upper],
+        [SUPPLY_SPLIT, [2.555, -0.4, z], [2.555, -0.536, z], upper],
         "Master-cylinder supply",
         `Reservoir → upper inlet of ${i < 2 ? "pilot" : "copilot"} ${side < 0 ? "left" : "right"} master cylinder. Upper inlet / lower outlet identified in AMM 32-42 p. 23. Geometry schematic.`,
       ),
@@ -95,7 +95,8 @@ export const GEAR_CONTROLS_DEPTH_FLOWS: FlowSpec[] = [
         [1.15, -0.635, side * 0.42],
         ...underSpar(side * 0.09),
         [1.75, -0.58, side * 0.2],
-        [2.35, -0.23, 0.23],
+        ...panelRise(side * 0.19),
+        [2.41, -0.165, 0.23],
         GEA_71,
       ],
       sys: ["gear", "electrical"],
@@ -111,7 +112,12 @@ export const GEAR_CONTROLS_DEPTH_FLOWS: FlowSpec[] = [
   ]),
   {
     key: "parkPosition",
-    pts: [[PARK_VALVE[0] + 0.04, PARK_VALVE[1] + 0.02, PARK_VALVE[2]], [2.5, -0.31, -0.08], GEA_71],
+    pts: [
+      [PARK_VALVE[0] + 0.04, PARK_VALVE[1] + 0.02, PARK_VALVE[2]],
+      [2.575, -0.184, -0.08],
+      [2.54, -0.171, 0.23],
+      GEA_71,
+    ],
     sys: ["gear", "electrical"],
     r: 0.002,
     color: "#D6A04A",
