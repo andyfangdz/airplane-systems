@@ -1,21 +1,42 @@
 /**
  * SR20 G6 landing gear and independent hydraulic brakes.
  * POH 11934-005 7-25–26; AMM 12137-002 Reissue A / A1, ATA 32-10, 32-20, 32-41, 32-42.
- * Undimensioned hardware sizes and hydraulic routing are illustrative. Preserve noseGear/caster group datums.
+ * Undimensioned hardware sizes and hydraulic routing are illustrative.
  */
 import * as THREE from "three";
 import { brakeAmount, brakeAnim } from "@/lib/anims";
-import { gearLegGeo } from "@/lib/geometry";
+import { gearLegGeo, tireGeo, mergeGeos } from "@/lib/geometry";
 import { type Vec3 } from "@/lib/math";
-import { box, cyl, loft, pantGeo, tubeGeo, wingP } from "../geometry";
+import { mainPantStripes, wheelHub, wheelPant } from "../gear-geometry";
+import { FW, GROUND_Y, box, cyl, loft, tubeGeo, wingP } from "../geometry";
 import { useSR20 } from "../store";
 import { part } from "./catalogue";
 
 const STEEL = "#929CA5",
   FLUID = "#B85258";
-export const MG = { x: 1.12, y: -1.2, z: 1.42 };
+// AMM 12137-002 6-00 p. 3 and 8-20 p. 3. Use the nominal track and
+// wheelbase from the table and the typical main weighing point (FS 157.5).
+// POH 7-25 supplies the tire designations. Nose outside radius and caster
+// trail are visual estimates. Both tires touch the same plane without sag.
+const MAIN_RADIUS = (15 * 0.0254) / 2,
+  MAIN_WIDTH = 6 * 0.0254;
+const NOSE_RADIUS = 0.17,
+  NOSE_WIDTH = 5 * 0.0254,
+  TRAIL = 0.09;
+export const MG = {
+  x: FW - (157.5 - 100) * 0.0254,
+  y: GROUND_Y + MAIN_RADIUS,
+  z: (9.1 * 0.3048) / 2,
+};
 export const NOSE_GEAR: Vec3 = [3.06, -0.52, 0];
-export const NOSE_CASTER: Vec3 = [0.22, -0.68, 0];
+export const NOSE_CASTER: Vec3 = [
+  MG.x + 7.26 * 0.3048 + TRAIL - NOSE_GEAR[0],
+  GROUND_Y + NOSE_RADIUS - NOSE_GEAR[1],
+  0,
+];
+const noseAxle: Vec3 = [-TRAIL, 0, 0];
+const spindleBase: Vec3 = [NOSE_CASTER[0], NOSE_CASTER[1] + 0.225, 0];
+const noseLeg: Vec3[] = [[0, 0, 0], [0.17, -0.22, 0], spindleBase];
 export const PARK_HANDLE: Vec3 = [2.16, -0.17, -0.17];
 export const PARK_VALVE: Vec3 = [2.59, -0.49, -0.12];
 export const BRAKE_RESERVOIR: Vec3 = [2.78, 0.035, 0.31];
@@ -35,7 +56,7 @@ export const mainStrutPath = (side: number): Vec3[] => [
     .add(new THREE.Vector3(0, 0.05, 0))
     .toArray() as Vec3,
   wingP(side * 37 * 0.0254, 0.45, -1).toArray() as Vec3,
-  [1.14, -0.9, side * 1.22],
+  [MG.x, -0.9, side * (MG.z - 0.18)],
   [MG.x, MG.y, side * (MG.z - 0.15)],
 ];
 export const brakePressurePath = (side: number): Vec3[] => [
@@ -46,15 +67,15 @@ export const brakePressurePath = (side: number): Vec3[] => [
     .lerp(wingP(side * 0.6, 0.53, 1), 0.3)
     .toArray() as Vec3,
   wingP(side * 37 * 0.0254, 0.45, -1).toArray() as Vec3,
-  [MG.x - 0.06, -0.9, side * 1.22],
+  [MG.x - 0.06, -0.9, side * (MG.z - 0.18)],
   [MG.x - 0.06, -1.15, side * (MG.z - 0.15)],
   brakeInlet(side),
 ];
 
 for (const side of [1, -1]) {
-  const upper = mainStrutPath(side)[0],
-    lower = mainStrutPath(side)[1];
-  part(() => gearLegGeo(mainStrutPath(side), 0.2, 0.05), ["gear"], {
+  const path = mainStrutPath(side);
+  const [upper, lower] = path;
+  part(() => gearLegGeo(path, 0.2, 0.05), ["gear"], {
     id: "parts.gear.main-gear-strut.001",
     instance: [side],
     color: "#B5A990",
@@ -111,7 +132,7 @@ for (const side of [1, -1]) {
         note: "Two aluminum lateral ribs support the main gear attach fittings between WS 27 and WS 37 (AMM 32-10 p. 1, Fig 32-10-2). Thickness and chord location approximate.",
       },
     );
-  part(() => gearLegGeo(mainStrutPath(side).slice(1, 3), 0.24, 0.07), ["gear"], {
+  part(() => gearLegGeo([path[1], path[2], [MG.x, MG.y + 0.08, side * (MG.z - 0.15)]], 0.26, 0.082), ["gear"], {
     id: "parts.gear.main-strut-fairing.004",
     instance: [side],
     color: "#F3F5F6",
@@ -120,7 +141,7 @@ for (const side of [1, -1]) {
     ext: true,
     note: "Removable upper fairing surrounds the composite spring and brake line; lower wheel fairing encloses the wheel (AMM 32-10 pp. 3–4, Fig 32-10-1). Geometry approximate.",
   });
-  part(() => cyl((15 * 0.0254) / 2, 6 * 0.0254, "z", 32), ["gear"], {
+  part(() => tireGeo(MAIN_RADIUS, MAIN_WIDTH, MAIN_WIDTH / 2), ["gear"], {
     id: "parts.gear.main-wheel.005",
     instance: [side],
     pos: [MG.x, MG.y, side * MG.z],
@@ -129,7 +150,7 @@ for (const side of [1, -1]) {
     ext: true,
     note: "15 × 6.00 × 6 tubeless tire (POH 7-25); two wheel halves, sealed bearings and bearing retainers (AMM 32-41 Fig 32-41-1).",
   });
-  part(() => cyl((6 * 0.0254) / 2, 0.158, "z", 24), ["gear"], {
+  part(() => wheelHub(MAIN_WIDTH / 2, MAIN_WIDTH), ["gear"], {
     id: "parts.gear.main-wheel-hub.006",
     instance: [side],
     pos: [MG.x, MG.y, side * MG.z],
@@ -138,10 +159,10 @@ for (const side of [1, -1]) {
     ext: true,
     note: "Wheel halves and sealed bearings rotate on the axle (AMM 32-41 Fig 32-41-1); hub diameter follows the six-inch wheel size, other dimensions illustrative.",
   });
-  part(() => cyl(0.025, 0.29, "z"), ["gear"], {
+  part(() => cyl(0.024, 0.26, "z"), ["gear"], {
     id: "parts.gear.main-wheel-axle.007",
     instance: [side],
-    pos: [MG.x, MG.y, side * (MG.z - 0.05)],
+    pos: [MG.x, MG.y, side * (MG.z - 0.035)],
     color: STEEL,
     name: "Main wheel axle",
     ext: true,
@@ -163,21 +184,32 @@ for (const side of [1, -1]) {
     name: "Main axle cotter pin",
     ext: true,
   });
-  part(() => pantGeo(0.92, 0.21), ["gear"], {
+  const center: Vec3 = [MG.x, MG.y, side * MG.z];
+  part(() => wheelPant(side), ["gear"], {
     id: "parts.gear.wheel-pant.010",
     instance: [side],
-    pos: [MG.x, -1.17, side * MG.z],
-    scale: [1, 1, 0.75],
+    pos: center,
     fairing: true,
     color: "#F3F5F6",
     name: "Wheel pant",
     ext: true,
     note: "Removable wheel fairing; access door allows tire inflation without fairing removal (POH 7-25; AMM 32-10 Fig 32-10-1). Size approximate.",
   });
-  part(() => box(0.055, 0.065, 0.006), ["gear"], {
+  part(() => mainPantStripes(side), ["gear"], {
+    id: "parts.gear.wheel-pant.stripes",
+    instance: [side],
+    pos: center,
+    name: "Wheel pant markings",
+    note: "Approximate stripes from the N800KP side photograph.",
+    color: "#202937",
+    fairing: true,
+    ext: true,
+  });
+  part(() => cyl(0.034, 0.007, "z", 24), ["gear"], {
     id: "parts.gear.wheel-pant-access-door.011",
     instance: [side],
-    pos: [MG.x - 0.06, MG.y + 0.02, side * (MG.z - 0.157)],
+    pos: [MG.x - 0.065, MG.y + 0.012, side * (MG.z - 0.217)],
+    fairing: true,
     color: "#D6DEE3",
     name: "Wheel pant access door",
     ext: true,
@@ -261,33 +293,18 @@ for (const side of [1, -1]) {
   });
 }
 
-part(
-  () =>
-    tubeGeo(
-      [
-        [0, 0, 0],
-        [0.09, -0.34, 0],
-        [0.22, -0.66, 0],
-      ],
-      0.032,
-    ),
-  ["gear"],
-  {
-    id: "parts.gear.nose-gear-strut.020",
-    parent: "noseGear",
-    color: STEEL,
-    name: "Nose gear strut",
-    ext: true,
-    pin: true,
-    note: "Tubular steel strut reacts into the engine mount; a separate nitrogen/fluid oleo absorbs shock (POH 7-25; AMM 32-20 p. 1). Geometry approximate.",
-  },
-);
+part(() => tubeGeo(noseLeg, 0.032, 0.45), ["gear"], {
+  id: "parts.gear.nose-gear-strut.020",
+  parent: "noseGear",
+  color: STEEL,
+  name: "Nose gear strut",
+  ext: true,
+  pin: true,
+  note: "Tubular steel strut reacts into the engine mount; a separate nitrogen/fluid oleo absorbs shock (POH 7-25; AMM 32-20 p. 1). Geometry approximate.",
+});
 // The shock absorber stays on the strut/mount, while the spindle, fork, axle, wheel and pant caster below it.
-export const NOSE_OLEO: [Vec3, Vec3] = [
-  [0.025, 0.13, 0],
-  [0.082, -0.31, 0],
-];
-part(() => tubeGeo([NOSE_OLEO[0], [0.061, -0.16, 0]], 0.027, 0), ["gear"], {
+export const NOSE_OLEO: [Vec3, Vec3] = [[0.025, 0.13, 0], noseLeg[1]];
+part(() => tubeGeo([NOSE_OLEO[0], [0.12, -0.1, 0]], 0.027, 0), ["gear"], {
   id: "parts.gear.nose-oleo-cylinder.021",
   parent: "noseGear",
   color: "#65717B",
@@ -295,7 +312,7 @@ part(() => tubeGeo([NOSE_OLEO[0], [0.061, -0.16, 0]], 0.027, 0), ["gear"], {
   ext: true,
   note: "Oleo-pneumatic cylinder contains nitrogen and hydraulic fluid; compression of its piston reacts against the engine mount (AMM 32-20 p. 1, Fig 32-20-2). Position and diameter approximate.",
 });
-part(() => tubeGeo([[0.061, -0.16, 0], NOSE_OLEO[1]], 0.012, 0), ["gear"], {
+part(() => tubeGeo([[0.12, -0.1, 0], NOSE_OLEO[1]], 0.012, 0), ["gear"], {
   id: "parts.gear.nose-oleo-piston-rod.022",
   parent: "noseGear",
   color: "#CCD3D8",
@@ -313,15 +330,7 @@ part(() => cyl(0.005, 0.018, "x"), ["gear"], {
   note: "Capped valve for oleo nitrogen/fluid servicing (AMM 32-20 Fig 32-20-2).",
 });
 part(
-  () =>
-    tubeGeo(
-      [
-        [0.035, -0.06, 0],
-        [0.09, -0.34, 0],
-        [0.205, -0.59, 0],
-      ],
-      0.05,
-    ),
+  () => mergeGeos([gearLegGeo(noseLeg, 0.158, 0.09), cyl(0.047, 0.067, "y", 24).translate(...spindleBase)]),
   ["gear"],
   {
     id: "parts.gear.nose-strut-fairing.024",
@@ -338,12 +347,13 @@ for (const side of [-1, 1]) {
     () =>
       tubeGeo(
         [
-          [0, 0.09, 0],
-          [0, 0.075, side * 0.069],
-          [0.02, 0, side * 0.069],
+          [0, 0.18, 0],
+          [0, 0.174, side * 0.079],
+          [-0.014, 0.115, side * 0.085],
+          [-TRAIL, 0, side * 0.085],
         ],
-        0.012,
-        0,
+        0.016,
+        0.35,
       ),
     ["gear"],
     {
@@ -356,55 +366,55 @@ for (const side of [-1, 1]) {
       note: "Fork casters on its spindle; its axle carries the wheel. Bearings, thrust washer and Belleville washer preload control swivel friction (AMM 32-20 pp. 19–22, Fig 32-20-4).",
     },
   );
-  part(() => cyl(0.028, 0.008, "z"), ["gear"], {
+  part(() => cyl(0.028, 0.018, "z"), ["gear"], {
     id: "parts.gear.nose-wheel-bearing.026",
     instance: [side],
     parent: "caster",
-    pos: [0.02, 0, side * 0.055],
+    pos: [-TRAIL, 0, side * 0.064],
     color: STEEL,
     name: "Nose wheel bearing",
     ext: true,
     note: "Wheel bearing and seal at each side of nose wheel (AMM 32-41 Fig 32-41-2).",
   });
 }
-part(() => cyl(0.012, 0.158, "z"), ["gear"], {
+part(() => cyl(0.012, 0.208, "z"), ["gear"], {
   id: "parts.gear.nose-wheel-axle.027",
   parent: "caster",
-  pos: [0.02, 0, 0],
+  pos: noseAxle,
   color: STEEL,
   name: "Nose wheel axle",
   ext: true,
 });
-part(() => cyl(0.17, 0.11, "z", 32), ["gear"], {
+part(() => tireGeo(NOSE_RADIUS, NOSE_WIDTH, NOSE_WIDTH / 2), ["gear"], {
   id: "parts.gear.nose-wheel.028",
   parent: "caster",
-  pos: [0.02, 0, 0],
+  pos: noseAxle,
   color: "#2A2F33",
   name: "Nose wheel",
   ext: true,
   note: "5.00 × 5 tubeless tire. Free-castering through approximately 170°; differential main-wheel braking steers the airplane (POH 7-25).",
 });
-part(() => cyl((5 * 0.0254) / 2, 0.114, "z", 24), ["gear"], {
+part(() => wheelHub(NOSE_WIDTH / 2, NOSE_WIDTH), ["gear"], {
   id: "parts.gear.nose-wheel-hub.029",
   parent: "caster",
-  pos: [0.02, 0, 0],
+  pos: noseAxle,
   color: STEEL,
   name: "Nose wheel hub",
   ext: true,
 });
-part(() => cyl(0.022, 0.06, "y"), ["gear"], {
+part(() => cyl(0.022, 0.07, "y"), ["gear"], {
   id: "parts.gear.caster-spindle.030",
   parent: "caster",
-  pos: [0, 0.1, 0],
+  pos: [0, 0.202, 0],
   color: STEEL,
   name: "Caster spindle",
   ext: true,
   note: "Vertical caster spindle and spindle cup provide the swivel axis (AMM 32-20 Fig 32-20-4). Lower-end position approximate.",
 });
 for (const [key, name, y, r] of [
-  ["thrust-washer", "Caster thrust washer", 0.132, 0.027],
-  ["belleville-stack", "Belleville washer stack", 0.139, 0.029],
-  ["spindle-nut", "Caster spindle nut", 0.151, 0.021],
+  ["thrust-washer", "Caster thrust washer", 0.24, 0.027],
+  ["belleville-stack", "Belleville washer stack", 0.249, 0.029],
+  ["spindle-nut", "Caster spindle nut", 0.258, 0.021],
 ] as const)
   part(() => cyl(r, 0.009, "y", name.includes("nut") ? 6 : 24), ["gear"], {
     id: "parts.gear.part.031",
@@ -416,21 +426,34 @@ for (const [key, name, y, r] of [
     ext: true,
     note: "Correct thrust-washer orientation and Belleville preload prevent shimmy. AMM 32-20 pp. 19–20 checks 20–25 lb at the axle to swivel the fork; no separate hydraulic shimmy damper is specified. Stack dimensions illustrative.",
   });
-part(() => pantGeo(0.7, 0.18), ["gear"], {
+// POH 8-9 and AMM Fig 32-20-4: two towing lugs just forward of the axle.
+for (const side of [-1, 1]) {
+  part(() => mergeGeos([cyl(0.016, 0.056, "z"), cyl(0.022, 0.008, "z").translate(0, 0, side * 0.026)]), ["gear"], {
+    id: "parts.gear.towbar-lug",
+    instance: side,
+    parent: "caster",
+    pos: [-TRAIL + 0.036, 0.045, side * 0.107],
+    name: "Towbar lug",
+    color: STEEL,
+    ext: true,
+    note: "The two towbar lugs sit just forward of the nose axle and turn with the fork (AMM Fig 32-20-4). Dimensions approximate.",
+  });
+}
+part(() => wheelPant(0), ["gear"], {
   id: "parts.gear.nose-wheel-pant.032",
   parent: "caster",
-  pos: [0.02, 0.02, 0],
-  scale: [1, 1, 0.7],
+  pos: noseAxle,
   fairing: true,
   color: "#F3F5F6",
   name: "Nose wheel pant",
   ext: true,
   note: "Removable nose fairing with tire inflation access door (AMM 32-20 Fig 32-20-1).",
 });
-part(() => box(0.055, 0.055, 0.004), ["gear"], {
+part(() => cyl(0.03, 0.008, "z", 24), ["gear"], {
   id: "parts.gear.nose-pant-access-door.033",
   parent: "caster",
-  pos: [-0.08, 0.025, -0.11],
+  pos: [-TRAIL - 0.05, 0.012, -0.126],
+  fairing: true,
   color: "#D6DEE3",
   name: "Nose pant access door",
   ext: true,

@@ -113,6 +113,7 @@ export const solidMat = new THREE.MeshStandardMaterial({
 });
 
 export const finishMat = {
+  graphite: new THREE.MeshStandardMaterial({ color: "#232B32", metalness: 0.36, roughness: 0.26 }),
   polished: new THREE.MeshStandardMaterial({ color: "#C9D2DC", metalness: 0.72, roughness: 0.16 }),
   red: new THREE.MeshStandardMaterial({ color: "#8B1234", metalness: 0.15, roughness: 0.3 }),
 };

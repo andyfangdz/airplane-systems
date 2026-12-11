@@ -14,7 +14,11 @@ registerHooks({
   resolve(specifier, context, next) {
     let file;
     if (specifier.startsWith("@/")) file = path.join(root, specifier.slice(2));
-    else if (specifier.startsWith(".") && context.parentURL?.startsWith(pathToFileURL(root).href))
+    else if (
+      specifier.startsWith(".") &&
+      context.parentURL?.startsWith(pathToFileURL(root).href) &&
+      !context.parentURL.includes("/node_modules/")
+    )
       file = fileURLToPath(new URL(specifier, context.parentURL));
     if (file) {
       if (existsSync(file + ".ts")) file += ".ts";

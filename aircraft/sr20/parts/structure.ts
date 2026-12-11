@@ -1,7 +1,7 @@
 /** Structure: firewall, aft bulkhead, spar, roll cage, wing attach points. */
-import { mergeGeos } from "@/lib/geometry";
+import { gearLegGeo, mergeGeos } from "@/lib/geometry";
 import { V, toVec3 } from "@/lib/math";
-import { AB, FW, FUSE, box, cyl, loft, planeRing, tubeGeo, fRing } from "../geometry";
+import { AB, FW, FUSE, entryStep, box, cyl, loft, planeRing, tubeGeo, fRing } from "../geometry";
 import { TANK_CHORD, TANK_SPAN, attachPoint, mainSpar, rearWeb, rearWebChord, wingRib, ws } from "../wing-installation";
 import { part } from "./catalogue";
 
@@ -145,6 +145,27 @@ for (const [key, side, aft] of [
         ? "A bolt joins the rear web fitting to the aft fuselage bracket. One attachment on each side carries load into the structure aft of the rear seats (POH 7-5–6, AMM Fig 57-10-4). Fitting shape is schematic."
         : "The forward attachment joins the continuous main spar to the fuselage beneath the front seat. The assembly includes a bolt, plate, spacer and washers (POH 7-5–6, AMM Fig 57-10-4). Fitting shape is schematic.",
       pin: side > 0,
+    },
+  );
+}
+
+// Both treads are aft of the wing roots in POH Fig 1-1 and the N800KP photograph.
+for (const side of [-1, 1]) {
+  const { base, tread } = entryStep(side);
+  part(
+    () =>
+      mergeGeos([
+        gearLegGeo([base.toArray(), [tread.x, tread.y, side * 0.57]], 0.075, 0.031),
+        box(0.106, 0.021, 0.24).translate(...tread.toArray()),
+      ]),
+    ["airframe", "doors"],
+    {
+      id: "parts.structure.entry-step",
+      instance: side,
+      name: "Entry step",
+      ext: true,
+      color: "#303942",
+      note: "The entry step attaches beneath the baggage floor. A fuselage light illuminates each step on this early G6 (POH 7-61, AMM Fig 53-20-2). Shape and position approximate.",
     },
   );
 }

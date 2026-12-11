@@ -13,7 +13,7 @@
 import * as THREE from "three";
 import type { Axis } from "@/lib/geometry";
 import { D2R, V, bisect, circleMeet, type Vec3 } from "@/lib/math";
-import { hingeX, sC, sLE, EF, SY, wingP } from "./geometry";
+import { AIL_IN, AIL_OUT, hingeX, sC, sLE, EF, SY, wingP } from "./geometry";
 import type { Sim } from "./model";
 
 export { pulleyGeo, sectorGeo } from "@/lib/geometry";
@@ -310,8 +310,8 @@ export interface RigPose {
 
 /** Aileron drive-arm pin: rotates with the aileron about its hinge line (same pivot/axis as the surface). */
 function ailPin(side: number, ang: number) {
-  const pv = wingP(side * 3.68, 0.75, 0),
-    ax = wingP(side * 5.0, 0.75, 0)
+  const pv = wingP(side * AIL_IN, 0.75, 0),
+    ax = wingP(side * AIL_OUT, 0.75, 0)
       .sub(pv)
       .normalize();
   const h = wingP(side * AIL_DRIVE.z, 0.75, 0).add(V(0, AIL_DRIVE.arm, 0));
@@ -327,10 +327,38 @@ function crankPin(side: number, a: number) {
   );
 }
 const CONE_LEN = [-1, 1].map((sd) => ailPin(sd, 0).distanceTo(crankPin(sd, 0)));
-const ailSurfAng = (roll: number) => -roll * 18 * D2R; // matches ControlSurface for both ailerons
+/** SR20 AMM 12137-002 6-00 p. 4. Nominal travel in degrees, linearly interpolated.
+ * Positive means trailing edge up (elevator and right aileron) or right (rudder). */
+export function deflections({ pitch, roll, yaw }: Sim["ctrl"]) {
+  return { elevator: pitch * (pitch >= 0 ? 25 : 15), aileron: roll * 12.5, rudder: yaw * 20 };
+}
+
+/** Left and right hinges point outboard, so equal aileron rotations give opposite motion. */
+export function surfaceAngle(key: string, ctrl: Sim["ctrl"], flap: number) {
+  const { elevator, aileron, rudder } = deflections(ctrl);
+  switch (key) {
+    case "flapR":
+      return flap * D2R;
+    case "flapL":
+      return -flap * D2R;
+    case "ailR":
+    case "ailL":
+      return -aileron * D2R;
+    case "elevR":
+      return -elevator * D2R;
+    case "elevL":
+      return elevator * D2R;
+    case "rudder":
+      return rudder * D2R;
+    default:
+      return 0;
+  }
+}
 
 export function rigPose(s: Sim): RigPose {
   const { pitch, roll, yaw } = s.ctrl;
+  const { elevator, aileron, rudder } = deflections(s.ctrl);
+  const ailAng = aileron * D2R;
   // elevator: the yoke eye slides aft; the lever turns so the drop link keeps its length
   const [tx, ty] = circleMeet(
     ETT.c[0],
@@ -347,7 +375,7 @@ export function rigPose(s: Sim): RigPose {
   const ailSector = Math.asin(Math.max(-1, Math.min(1, (-CARR.arm * Math.sin(carr)) / AIL_SECTOR.r)));
   // wing sectors turn until the drive link to each aileron arm is back at its rigged length
   const aw = [-1, 1].map((sd, i) => {
-    const pin = ailPin(sd, ailSurfAng(roll));
+    const pin = ailPin(sd, -ailAng);
     return bisect((a) => pin.distanceTo(crankPin(sd, a)) - CONE_LEN[i], -1.2, 1.2);
   });
   const rudHorn = yaw * 0.5;
@@ -361,9 +389,9 @@ export function rigPose(s: Sim): RigPose {
     ailSector,
     rudHorn,
     pedal: RUD_HORN.half * Math.sin(rudHorn),
-    elevAng: pitch * 22 * D2R,
-    rudAng: yaw * 22 * D2R,
-    ailAng: roll * 18 * D2R,
+    elevAng: elevator * D2R,
+    rudAng: rudder * D2R,
+    ailAng,
     pulley: {
       ef: tE / P.ef.r,
       em: tE / P.em.r,
@@ -385,6 +413,9 @@ const rotX = (y: number, z: number, a: number): [number, number] => [
   y * Math.cos(a) - z * Math.sin(a),
   y * Math.sin(a) + z * Math.cos(a),
 ];
+
+// Keep the connection on the swept rudder hinge, including its vertical motion.
+const rudderAxis = V(hingeX(1) - hingeX(0), 1, 0).normalize();
 
 export function linkPoints(s: Sim, p: RigPose) {
   const out: Record<string, [THREE.Vector3, THREE.Vector3]> = {};
@@ -409,12 +440,14 @@ export function linkPoints(s: Sim, p: RigPose) {
     ea2 = -p.elevAng;
   const horn = V(eh.c[0] + Math.sin(ea2) * eh.arm, eh.c[1] - Math.cos(ea2) * eh.arm, 0);
   out.elevPush = [pin, horn];
-  // rudder push-pull tube: aft sector crank pin → rudder horn (rotates with the rudder about ~vertical)
+  // rudder push-pull tube: aft sector crank pin → rudder horn (rotates with the rudder about the inclined hinge)
   const ra = PULLEYS.ra,
     pr = p.pulley.ra;
   const rpin = V(ra.c[0] + Math.sin(pr) * 0.05, ra.c[1], ra.c[2] + Math.cos(pr) * 0.05);
   const rh = RUD_HORN_AFT;
-  const rhorn = V(rh.c[0] + Math.sin(p.rudAng) * rh.arm, rh.c[1], rh.c[2] + Math.cos(p.rudAng) * rh.arm);
+  const rhorn = V(0, 0, rh.arm)
+    .applyAxisAngle(rudderAxis, p.rudAng)
+    .add(V(...rh.c));
   out.rudPush = [rpin, rhorn];
   // pedal links: fore-aft link from each pedal pair's arm to the matching end of the cable horn
   [-1, 1].forEach((side) => {
@@ -428,10 +461,7 @@ export function linkPoints(s: Sim, p: RigPose) {
   });
   // aileron right-angle drives: wing-sector crank pin → arm on the aileron
   [-1, 1].forEach((side) => {
-    out["cone" + side] = [
-      crankPin(side, side > 0 ? p.pulley.awR : p.pulley.awL),
-      ailPin(side, ailSurfAng(s.ctrl.roll)),
-    ];
+    out["cone" + side] = [crankPin(side, side > 0 ? p.pulley.awR : p.pulley.awL), ailPin(side, -p.ailAng)];
   });
   return out;
 }

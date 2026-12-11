@@ -1,22 +1,39 @@
 /** SR20 G6 IO-390-C3B6 core. POH 11934-005 7-33–7-40; AMM 12137-002 71-00, 61-10. Geometry approximate. */
-import * as THREE from "three";
-import { box, cyl, mergeGeos } from "@/lib/geometry";
+import { D2R, V } from "@/lib/math";
+import { afRing, box, cyl, loft, mergeGeos } from "@/lib/geometry";
 import { CRANK_Y, CYLS, PROP } from "../engine-anchors";
 import { altAnim, part } from "./catalogue";
 
 export { CYLS, PROP, MUFFLER, OIL_FILTER } from "../engine-anchors";
 
+// Standard metal three-blade, POH Fig 1-1 and 2-8. Only the 74 in diameter
+// is dimensional. Chord, relative thickness, twist and sweep are visual fits
+// to the three-view and N800KP. The governor rotates each complete blade.
+const bladeRadius = 37 * 0.0254;
 const bladeGeo = () => {
-  const sh = new THREE.Shape();
-  sh.moveTo(-0.06, 0.12);
-  sh.quadraticCurveTo(-0.09, 0.5, -0.045, 0.94);
-  sh.lineTo(0.03, 0.94);
-  sh.quadraticCurveTo(0.075, 0.5, 0.06, 0.12);
-  sh.lineTo(-0.06, 0.12);
-  const g = new THREE.ExtrudeGeometry(sh, { depth: 0.018, bevelEnabled: false });
-  g.translate(0, 0, -0.009);
-  g.rotateY(Math.PI / 2);
-  return g;
+  const axis = V(0, 1, 0);
+  const stations = [
+    [0.074, 0.072, 0.9, 28, 0],
+    [0.15, 0.09, 0.63, 26, 0],
+    [0.23, 0.131, 0.31, 20, -0.008],
+    [0.35, 0.156, 0.19, 14, -0.012],
+    [0.54, 0.158, 0.15, 8, -0.009],
+    [0.72, 0.137, 0.12, 3, 0],
+    [0.86, 0.103, 0.1, 0, 0.01],
+    [0.92, 0.075, 0.09, -1, 0.014],
+    [bladeRadius, 0.06, 0.09, -2, 0.015],
+  ];
+  return loft(
+    stations.map(([radius, chord, thickness, twist, sweep]) =>
+      afRing(0, 1, thickness, 0.025, 12)
+        .slice(0, -1)
+        .map(([u, h]) => {
+          const z = (u - 0.5) * chord + sweep;
+          const y = Math.min(radius, Math.sqrt(bladeRadius ** 2 - z ** 2));
+          return V(h * chord, y, z).applyAxisAngle(axis, twist * D2R);
+        }),
+    ),
+  );
 };
 for (let i = 0; i < 3; i++)
   part(bladeGeo, ["propeller", "engine"], {

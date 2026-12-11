@@ -3,7 +3,7 @@ import { toVec3 } from "@/lib/math";
 import { cutCowlInlets } from "@/lib/cowl";
 import { useView } from "@/lib/view";
 import { COWL_INLETS } from "../../cowl-inlets";
-import { FUSE, FW, WR, loft, tubeGeo, wingP, wingSec } from "../geometry";
+import { CUFF, TIP_STATIONS, FUSE, FW, WR, loft, tubeGeo, wingP, wingSec } from "../geometry";
 import { part, sided } from "./catalogue";
 
 /** The skin already draws these regions; expose their overlay only while that region is spotlighted. */
@@ -17,7 +17,7 @@ for (const side of [1, -1]) {
     () =>
       loft(
         sided(
-          [5.55, 5.65, 5.78, 5.81, 5.83, 5.84].map((z) => wingSec(side * z, 0, 1, 1.01)),
+          TIP_STATIONS.map((z) => wingSec(side * z, 0, 1, 1.01)),
           side,
         ),
       ),
@@ -36,7 +36,7 @@ for (const side of [1, -1]) {
     () =>
       loft(
         sided(
-          [0.65, 0.9, 1.6, 2.4, 3.2, 4, 4.6, 5.2, 5.55].map((z) => wingSec(side * z, 0, 0.035, 1.01)),
+          [0.65, 0.9, 1.6, 2.4, ...CUFF, 4, 4.6, 5.2, 5.55].map((z) => wingSec(side * z, 0, 0.035, 1.01)),
           side,
         ),
       ),

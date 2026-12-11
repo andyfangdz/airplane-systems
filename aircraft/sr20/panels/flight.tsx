@@ -2,15 +2,20 @@
 import { useLiveSnapshot } from "@/lib/useLiveSnapshot";
 import { CableRunSteps, ControlInputs, FlapSwitch, dir } from "../../cirrus/flight-panel";
 import { live } from "../model";
+import { deflections } from "../rig";
 import { CAT } from "../parts";
 import { useSR20 } from "../store";
 import { SYS } from "../systems";
 import { Caution, Check, Ctl, Facts, H3, Notes, PartsList, Readouts, Slider } from "@/components/ui/controls";
 
+const travel = (angle: number, positive: string, negative: string) =>
+  angle === 0 ? "0°" : `${Math.abs(angle).toFixed(1)}° ${angle > 0 ? positive : negative}`;
+
 export function Controls() {
   const s = useSR20((x) => x.s),
     E = useSR20((x) => x.E),
     up = useSR20((x) => x.update);
+  const { elevator, aileron, rudder } = deflections(s.ctrl);
   return (
     <>
       <p className="lead">
@@ -23,10 +28,14 @@ export function Controls() {
         <ControlInputs ctrl={s.ctrl} up={up} controlsCam={SYS.find((d) => d.id === "controls")!.cam} />
         <Readouts
           items={[
+            ["Elevator", travel(elevator, "up", "down")],
+            ["Rudder", travel(rudder, "right", "left")],
+            ["Left aileron", travel(-aileron, "up", "down")],
+            ["Right aileron", travel(aileron, "up", "down")],
             ["Pitch trim", E.pitchTrim ? "ESS 2 · ON" : ["NO PWR", "bad"]],
             ["Roll trim", E.rollTrim ? "ESS 2 · ON" : ["NO PWR", "bad"]],
             ["Yaw trim", "Ground adj."],
-            ["Control geometry", "Illustrative travel"],
+            ["Surface travel", "AMM 6-00 p. 4"],
           ]}
         />
       </Ctl>
@@ -60,6 +69,7 @@ export function Controls() {
       <H3>Pilot notes</H3>
       <Notes
         items={[
+          "Surface angles interpolate linearly to the nominal travel in SR20 AMM 12137-002, 6-00 p. 4. Linkage dimensions and intermediate positions are approximate.",
           "Normal control force easily overrides full trim or autopilot inputs.",
           "Pitch and roll trim double as backup control if a primary cable fails — as long as the surface isn't jammed.",
           "There are no gust locks: the trim spring cartridges damp gusts without locking the surfaces (POH 7-11).",
@@ -182,6 +192,8 @@ export function Gear() {
       <H3>Details</H3>
       <Facts
         rows={[
+          ["Main wheel track", "9.1 ft (POH Fig 1-1)"],
+          ["Wheelbase", "7.26 ft (AMM 6-00 p. 3)"],
           ["Main tires", "15 × 6.00 × 6 tubeless"],
           ["Nose tire", "5.00 × 5 tubeless"],
           ["Nose caster", "~170° arc (±85°)"],
