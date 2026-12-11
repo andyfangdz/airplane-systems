@@ -4,13 +4,15 @@
  * MCU internals are schematic: the manuals define connectivity, not installation coordinates.
  * G6 Spectra wingtip LED lighting has no legacy HID landing-light ballast represented here.
  */
+import { mergeGeos } from "@/lib/geometry";
+import { BREAKER_PANEL } from "./cabin";
 import { glowAnim } from "@/lib/anims";
 import type { Vec3 } from "@/lib/math";
 import { box, cyl, tubeGeo } from "../geometry";
 import { type Elec, type Sim } from "../model";
 import { useSR20 } from "../store";
 import { part } from "./catalogue";
-import { ELECTRICAL_FACTS, breakerPowered } from "../electrical-installation";
+import { ELECTRICAL_FACTS, breakerPowered, type BreakerId, BREAKERS } from "../electrical-installation";
 
 const S = () => useSR20.getState();
 export const MCU: Vec3 = [2.65, -0.3, -0.36];
@@ -252,5 +254,111 @@ for (const n of [1, 2] as const) {
     name: `ALT ${n} drive belt`,
     color: "#282B2E",
     note: `ALT ${n} is belt driven at the ${n === 1 ? "right" : "left"} front of the IO-390 (POH 7-49; AMM 24-30 pp. 4–5 and Figs 24-30-2/3). Route and sheave dimensions approximate. Both SR20 alternators are belt driven; the SR22T accessory drive does not apply.`,
+  });
+}
+
+// POH Fig 7-11, turned to follow the pilot-side console. Each row below is
+// one printed column. Empty positions include the unmodelled yaw servo.
+// The table supplies the labels used by the electrical panel and simulator.
+const banks: (BreakerId | null)[][] = [
+  [
+    null,
+    null,
+    null,
+    "convenience",
+    "acCondenser",
+    "alt1",
+    "acCompressor",
+    "cabinFan",
+    "starter",
+    "fan1",
+    null,
+    "nav",
+    "strobe",
+    "pitot",
+    "flaps",
+  ],
+  [
+    null,
+    null,
+    "landing",
+    null,
+    "evs",
+    "outlet",
+    "mfdA",
+    null,
+    "fan2",
+    "gia2",
+    "com2",
+    "adahrs2",
+    null,
+    "boost",
+    "pfdB",
+  ],
+  [
+    null,
+    null,
+    "alt2",
+    "eis",
+    "stall",
+    "rollTrim",
+    "pitchTrim",
+    "essentialPower",
+    "bat2",
+    "gia1",
+    "com1",
+    "adahrs1",
+    null,
+    "standbyA",
+    "pfdA",
+  ],
+  [
+    "avionics",
+    "ice",
+    "standbyB",
+    "mfdB",
+    "cabinLights",
+    "fuelQty",
+    "apServos",
+    "keypads",
+    "cabinAir",
+    "dme",
+    "audio",
+    "weather",
+    "transponder",
+    "traffic",
+  ],
+];
+const breakers = banks.flatMap((row, i) =>
+  row.flatMap((id, j) =>
+    id
+      ? [
+          {
+            id,
+            x: BREAKER_PANEL[0] + 0.097 - j * 0.019,
+            y: BREAKER_PANEL[1] + 0.06 - i * 0.04,
+          },
+        ]
+      : [],
+  ),
+);
+const panelFace = BREAKER_PANEL[2] - 0.01;
+part(
+  () => mergeGeos(breakers.map(({ x, y }) => cyl(0.008, 0.004, "z", 12).translate(x, y, panelFace - 0.001))),
+  ["electrical"],
+  { id: "parts.electrical.breaker-collars", color: "#92999D" },
+);
+for (const { id, x, y } of breakers) {
+  const { label } = BREAKERS[id];
+  part(() => cyl(0.0064, 0.016, "z", 12), ["electrical"], {
+    id: "parts.electrical.breaker-button",
+    instance: id,
+    pos: [x, y, panelFace - 0.004],
+    name: label + " circuit breaker",
+    color: "#151719",
+    note: "Pilot-side console, POH 7-54 Fig 7-11. The button follows the breaker selection in Electrical. Layout and pull distance are illustrative.",
+    anim: (m) => {
+      m.position.z = panelFace - (S().s.cb[label] ? 0.011 : 0.004);
+    },
   });
 }

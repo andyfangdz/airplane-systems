@@ -1,6 +1,7 @@
 /** SR20 G6 door mechanisms: POH 11934-005 7-26, 7-33; AMM 12137-002 RA/A1 ch. 52.
  * Door hardware rides with the shared hinged-panel assembly; installation coordinates remain illustrative. */
-import { densify } from "@/lib/geometry";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { densify, mergeGeos } from "@/lib/geometry";
 import { toVec3, type Vec3 } from "@/lib/math";
 import { DOOR, BAGGAGE_DOOR, box, cyl, onSkin, tubeGeo } from "../geometry";
 import { part } from "./catalogue";
@@ -75,26 +76,43 @@ for (const side of [-1, 1]) {
     pin: side < 0,
     note: "Catcher/diverter mounted on top of the forward gas-strut attach bracket, positioned to capture the strut rod end (AMM 52-10 p. 17). Schematic form and position.",
   });
-  part(() => box(0.3, 0.035, 0.08), ["doors", "cabin"], {
-    id: "parts.doors.cabin-door-armrest.005",
-    instance: [side],
-    pos: doorHardwarePoint(1.3, -0.075, side, 0.055),
-    color: "#837C70",
-    name: "Cabin door armrest",
-    pin: side < 0,
-    pinIn: ["doors"],
-    note: "Front-seat armrest integral to each cabin door. The inside handle nests flush into it when latched; when unlatched the lever projects upward into the occupant's forearm as a tactile indication (POH 7-33; AMM 52-10 p. 1). Dimensions approximate.",
-  });
-  part(() => box(0.13, 0.014, 0.018), ["doors", "cabin"], {
-    id: "parts.doors.interior-cabin-door-handle.006",
-    instance: [side],
-    pos: handle,
-    color: "#D9DEE1",
-    name: "Interior cabin door handle",
-    pin: side < 0,
-    pinIn: ["doors"],
-    note: "Centered beneath the window, in the door armrest. Lifting either handle operates the pull cable and linkage to release both upper and lower aft latches; either handle can also draw a partly closed door into positive engagement (AMM 52-10 p. 1, Fig 52-10-3). Handle travel and dimensions approximate.",
-  });
+  part(
+    () =>
+      mergeGeos([
+        new RoundedBoxGeometry(0.462, 0.076, 0.052, 2, 0.024).translate(0, -0.016, -side * 0.009),
+        new RoundedBoxGeometry(0.334, 0.038, 0.066, 2, 0.016).translate(0, -0.002, -side * 0.019),
+      ]),
+    ["doors", "cabin"],
+    {
+      id: "parts.doors.cabin-door-armrest.005",
+      instance: [side],
+      pos: doorHardwarePoint(1.3, -0.075, side, 0.055),
+      color: "#3C393A",
+      name: "Cabin door armrest",
+      pin: side < 0,
+      pinIn: ["doors"],
+      note: "Front-seat armrest integral to each cabin door. The inside handle nests flush into it when latched; when unlatched the lever projects upward into the occupant's forearm as a tactile indication (POH 7-33; AMM 52-10 p. 1). Dimensions approximate.",
+    },
+  );
+  // The inboard end of the handle pivots at the cable pickup in the armrest.
+  part(
+    () =>
+      mergeGeos([
+        cyl(0.011, 0.036, "z", 16).translate(0, 0, -side * 0.014),
+        new RoundedBoxGeometry(0.125, 0.016, 0.029, 2, 0.007).translate(0.053, 0, -side * 0.033),
+      ]),
+    ["doors", "cabin"],
+    {
+      id: "parts.doors.interior-cabin-door-handle.006",
+      instance: [side],
+      pos: handle,
+      color: "#8B8B8A",
+      name: "Interior cabin door handle",
+      pin: side < 0,
+      pinIn: ["doors"],
+      note: "Centered beneath the window, in the door armrest. Lifting either handle operates the pull cable and linkage to release both upper and lower aft latches; either handle can also draw a partly closed door into positive engagement (AMM 52-10 p. 1, Fig 52-10-3). Handle travel and dimensions approximate.",
+    },
+  );
   part(() => box(0.15, 0.026, 0.008), ["doors"], {
     id: "parts.doors.exterior-cabin-door-handle.007",
     instance: [side],

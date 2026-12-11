@@ -55,7 +55,7 @@ export const ALT_STATIC: Vec3 = [1.84, -0.3, -0.14];
 part(() => box(0.05, 0.05, 0.03), ["pitot"], {
   id: "parts.pitot.alternate-static-valve.004",
   pos: ALT_STATIC,
-  color: "#3A9448",
+  color: "#3A3D40",
   name: "Alternate static valve",
   note: "Console, right of pilot's leg (lower LH side of console): admits cabin pressure when normal static is blocked. Cabin heater/vent settings affect pressure; apply Section 5 airspeed and altitude corrections (POH 11934-005 7-70; AMM 12137-002 Rev A1 34-10 pp. 1–2, 12). Position approximate.",
   pin: true,

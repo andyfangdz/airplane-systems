@@ -20,6 +20,15 @@ part(() => planeRing(AB), ["airframe", "cabin"], {
   name: "Aft bulkhead — FS 222",
   note: "Rear of the baggage compartment. Avionics bay, BAT 2, ELT and CAPS sit aft of it.",
 });
+// The structure layer exposes the FS 222 plate for inspection. Its trim
+// closes off equipment behind the baggage compartment in solid mode.
+part(() => planeRing(AB + 0.008, 0.936), ["cabin", "airframe"], {
+  id: "parts.structure.aft-bulkhead-lining",
+  name: "Baggage bulkhead lining",
+  color: "#5E5A56",
+  fairing: true,
+  note: "Interior facing on the baggage side of the aft bulkhead (POH 7-27, Fig 7-20). Finish and thickness are approximate.",
+});
 part(mainSpar, ["airframe"], {
   id: "parts.structure.main-spar.003",
   name: "Main spar",
@@ -73,11 +82,12 @@ part(
   { key: "aft", x: 0.75 },
   { key: "forward", x: 2.2 },
 ].forEach(({ key, x }) =>
-  part(() => tubeGeo(fRing(x, 0.93, 30, -0.25, Math.PI + 0.25, false), 0.025), ["airframe"], {
+  part(() => tubeGeo(fRing(x, 0.951, 40, -0.25, Math.PI + 0.25, false), 0.018), ["airframe"], {
     id: "parts.structure.composite-roll-cage.004",
     instance: key,
 
     name: "Composite roll cage",
+    color: "#3C4146",
     note: "Built into the fuselage to protect occupants in a rollover.",
     pin: x === 0.75,
   }),

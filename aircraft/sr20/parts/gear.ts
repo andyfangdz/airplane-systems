@@ -4,6 +4,7 @@
  * Undimensioned hardware sizes and hydraulic routing are illustrative.
  */
 import * as THREE from "three";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { brakeAmount, brakeAnim } from "@/lib/anims";
 import { gearLegGeo, tireGeo, mergeGeos } from "@/lib/geometry";
 import { type Vec3 } from "@/lib/math";
@@ -492,16 +493,25 @@ part(() => box(0.065, 0.075, 0.085), ["gear"], {
   pin: true,
   note: "Mounted beside the firewall on LH outboard console rib (AMM 32-42 p. 1). Pushed-in handle mechanically holds both valve poppets open; pulling the handle traps applied wheel-brake pressure (POH 7-26). Forward circuit is LH and aft circuit RH (AMM 32-42 p. 24).",
 });
-part(() => box(0.04, 0.025, 0.07), ["gear"], {
-  id: "parts.gear.park-brake-handle.038",
-  pos: PARK_HANDLE,
-  name: "PARK BRAKE handle",
-  pin: true,
-  anim: (m) => {
-    m.position.x = PARK_HANDLE[0] - (useSR20.getState().s.gear.park ? 0.025 : 0);
+part(
+  () =>
+    mergeGeos([
+      cyl(0.006, 0.052, "x").translate(0.022, 0, 0),
+      new RoundedBoxGeometry(0.018, 0.018, 0.069, 1, 0.007).translate(-0.01, 0, 0),
+    ]),
+  ["gear"],
+  {
+    color: "#25292b",
+    id: "parts.gear.park-brake-handle.038",
+    pos: PARK_HANDLE,
+    name: "PARK BRAKE handle",
+    pin: true,
+    anim: (m) => {
+      m.position.x = PARK_HANDLE[0] - (useSR20.getState().s.gear.park ? 0.025 : 0);
+    },
+    note: "Right side kick plate by pilot’s right knee (POH 7-26; AMM calls the panel LH kick plate). Apply toe brakes then pull aft; handle alone traps existing pressure. Never set in flight.",
   },
-  note: "Right side kick plate by pilot’s right knee (POH 7-26; AMM calls the panel LH kick plate). Apply toe brakes then pull aft; handle alone traps existing pressure. Never set in flight.",
-});
+);
 part(
   () =>
     tubeGeo(
@@ -540,6 +550,24 @@ part(() => box(0.012, 0.012, 0.016), ["gear"], {
   name: "Parking brake position sensor",
   note: "Valve-arm position sensor → GEA 71 → PARK BRAKE CAS caution (AMM 32-42 p. 1; POH Section 3A).",
 });
+// POH 7-15, 7-25, Figs 7-3 and 7-4. The toe face sits over an open frame.
+// Build around the existing slide origin so all four still follow the rudder.
+function rudderPedal() {
+  return mergeGeos([
+    cyl(0.009, 0.09, "z", 12).translate(0, -0.037, 0),
+    new RoundedBoxGeometry(0.029, 0.022, 0.091, 1, 0.005).translate(-0.004, -0.014, 0),
+    ...[-1, 1].map((s) =>
+      box(0.017, 0.086, 0.009)
+        .rotateX(-s * 0.16)
+        .translate(0, 0.02, s * 0.035),
+    ),
+    new RoundedBoxGeometry(0.02, 0.044, 0.065, 1, 0.009).translate(0, 0.065, 0),
+    new THREE.TorusGeometry(0.0155, 0.0024, 6, 18).rotateY(Math.PI / 2).translate(-0.011, 0.065, 0),
+    cyl(0.009, 0.008, "x", 16).translate(-0.011, 0.065, 0),
+    ...[-1, 0, 1].map((i) => box(0.004, 0.002, 0.078).translate(-0.019, -0.014 + i * 0.005, 0)),
+    box(0.017, 0.039, 0.02).translate(0, -0.058, 0),
+  ]);
+}
 for (const [pedal, z] of [
   ["pilot-left", PEDALS[0]],
   ["pilot-right", PEDALS[1]],
@@ -548,7 +576,8 @@ for (const [pedal, z] of [
 ] as const) {
   const side = toeSide(z),
     parent = side < 0 ? "rig:pedL" : "rig:pedR";
-  part(() => box(0.04, 0.18, 0.09), ["gear", "controls"], {
+  part(rudderPedal, ["gear", "controls"], {
+    color: "#737b81",
     id: "parts.gear.rudder-pedal-toe-brake.042",
     instance: [pedal],
     chan: ["rudder"],

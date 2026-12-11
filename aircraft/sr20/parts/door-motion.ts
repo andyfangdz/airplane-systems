@@ -2,7 +2,7 @@ import { registerCabinTrim } from "@/lib/cabin-trim";
 /** POH 11934-005 7-26/7-33; AMM 12137-002 52-10/52-30. Illustrative attachment geometry. */
 import { DoubleSide, Vector2, Vector3 } from "three";
 import { attachDoorParts, doorHardwareMotion, doorPoint, doorSeal, registerDoorPanels } from "@/lib/doors";
-import { mergeGeos } from "@/lib/geometry";
+import { loft, mergeGeos, sweepGeo } from "@/lib/geometry";
 import { mats } from "@/lib/materials";
 import { sidePaintUV } from "@/lib/livery";
 import { telescopingStrut } from "@/lib/strut";
@@ -113,11 +113,56 @@ CAT.part(
 // Pull the perimeter inward in skin coordinates so the lining clears the
 // fixed jamb during opening. Retain the exterior panel's window cutout.
 // The panel travels with the door, revealing the two latch runs in X-ray.
-const innerFinish = mats("#9A958A").on.clone();
+const innerFinish = mats("#4F5052").on.clone();
 innerFinish.side = DoubleSide;
+const windowTrim = mats("#292B2F").on.clone();
+windowTrim.side = DoubleSide;
 for (const door of DOORS) {
   const window = door.window;
   if (!window) continue;
+  const parent = `door:${door.key}`;
+  // Close the window reveal between the two skins. Use the same outline as
+  // the glass so the seal follows the door through the full opening arc.
+  CAT.part(
+    () => {
+      const rim = (depth: number) =>
+        window.map((p) => {
+          const v = DOOR_SKIN.point(p, door.side);
+          v.z -= door.side * depth;
+          return v;
+        });
+      return loft([rim(0.001), rim(0.047)], { caps: false });
+    },
+    ["doors", "cabin"],
+    {
+      id: "parts.door-motion.glazing-reveal",
+      instance: door.key,
+      parent,
+      color: "#292B2F",
+      solidMaterial: () => windowTrim,
+    },
+  );
+  CAT.part(
+    () =>
+      sweepGeo(
+        [
+          [0.978, -0.105],
+          [1.056, -0.067],
+          [1.23, -0.035],
+          [1.428, -0.008],
+          [1.61, -0.005],
+          [1.693, -0.04],
+        ].map(([x, y]) => doorHardwarePoint(x, y, door.side, 0.052)),
+        (t) => [0.038 * Math.sin(Math.PI * t) ** 0.44 + 0.002, 0.012],
+        [0, 1, 0],
+        0.35,
+        32,
+        10,
+      ),
+    ["doors", "cabin"],
+    { id: "parts.door-motion.padded-insert", instance: door.key, parent, color: "#89847E" },
+  );
+
   CAT.part(
     () =>
       DOOR_SKIN.patch(
@@ -129,10 +174,10 @@ for (const door of DOORS) {
     {
       id: "parts.door-motion.cabin-door-lining",
       instance: [door.key],
-      parent: `door:${door.key}`,
+      parent,
       name: "Cabin door lining",
       fairing: true,
-      color: "#9A958A",
+      color: "#4F5052",
       solidMaterial: () => innerFinish,
       note: "Interior finish around the window and handle assembly. The upper latch pull cable and lower linkage run inside the door (POH 7-33, AMM 52-10 Fig 52-10-3). Trim profile and offsets approximate.",
     },

@@ -1,4 +1,5 @@
 /** Avionics: display bezels, ADAHRS, GIAs, GEA, the centre console stack, transponder, antennas and magnetometer. */
+import { mergeGeos } from "@/lib/geometry";
 import { glowAnim } from "@/lib/anims";
 import { type PartAnim } from "@/lib/catalogue";
 import { toVec3, type Vec3 } from "@/lib/math";
@@ -190,6 +191,59 @@ part(() => box(0.012, 0.045, 0.15), ["avionics"], {
   name: "GMA 350 audio panel",
   note: "GMA 350 (350c Bluetooth option), intercom, NAV/COM audio, telephone and marker-beacon receiver in the center-console stack (POH 7-80; Fig 7-18). RS-232 to both GIAs (Garmin 190-02183-01 p. 1). Powered by 5 A AUDIO PANEL on AVIONICS. With power lost, its fail-safe audio connects the pilot headset to COM 1 (POH 7-80). Position approximate.",
 });
+// POH 7-15, Fig 7-4, and the MD302-equipped N594M panel photograph.
+// Key faces are relief on the three sloping radios, not additional displays.
+// Batch the small pieces by finish rather than registering every cap as a part.
+function keys(count: number, pitch: number, y: number, width: number, height: number) {
+  return Array.from({ length: count }, (_, i) =>
+    box(0.004, height, width).translate(-0.008, y, (i - (count - 1) / 2) * pitch),
+  );
+}
+function dial(y: number, z: number, r: number) {
+  return mergeGeos([
+    cyl(r, 0.006, "x", 16).translate(-0.009, y, z),
+    cyl(r * 0.79, 0.008, "x", 16).translate(-0.015, y, z),
+  ]);
+}
+part(
+  () =>
+    mergeGeos([
+      ...[-0.033, -0.023, -0.013, -0.003].flatMap((y) => keys(12, 0.0114, y, 0.009, 0.0075)),
+      ...[0.012, 0.022, 0.032].flatMap((y) => keys(5, 0.016, y, 0.013, 0.007)),
+      ...[-1, 1].flatMap((s) => [dial(0.026, s * 0.056, 0.01), dial(0.01, s * 0.055, 0.005)]),
+    ]),
+  ["avionics"],
+  { id: "avionics.keyboard.keys", pos: GCU_479, rot: STACK.rot, color: "#555B62" },
+);
+part(
+  () =>
+    mergeGeos(
+      Array.from({ length: 10 }, (_, i) => cyl(0.0039, 0.004, "x", 10).translate(-0.008, 0.004, (i - 4.5) * 0.0137)),
+    ),
+  ["avionics"],
+  { id: "avionics.keyboard.numbers", pos: GCU_479, rot: STACK.rot, color: "#355890" },
+);
+part(
+  () =>
+    mergeGeos([
+      ...[-0.011, 0, 0.011].flatMap((y) => keys(5, 0.016, y, 0.0125, 0.008)),
+      dial(0.005, 0.057, 0.01),
+      dial(0.005, -0.057, 0.01),
+      ...[-1, 1].map((s) => box(0.004, 0.007, 0.019).translate(-0.008, -0.011, s * 0.057)),
+    ]),
+  ["avionics", "controls"],
+  { id: "avionics.autopilotController.keys", pos: GMC_707, rot: STACK.rot, color: "#555B62" },
+);
+part(
+  () =>
+    mergeGeos([
+      ...keys(9, 0.015, 0.014, 0.012, 0.006),
+      ...[0.003, -0.009].flatMap((y) => keys(7, 0.013, y, 0.01, 0.008)),
+      ...[-1, 1].map((s) => dial(-0.004, s * 0.061, 0.009)),
+    ]),
+  ["avionics"],
+  { id: "avionics.audio.keys", pos: GMA_350, rot: STACK.rot, color: "#4B5058" },
+);
 part(() => box(0.16, 0.09, 0.12), ["avionics"], {
   id: "avionics.transponder",
   equipment: "load.transponder",
