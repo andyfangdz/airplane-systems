@@ -8,6 +8,7 @@ import { useSR20 } from "@/aircraft/sr20/store";
 import { brakeTemperatureSensor, mainStrutPath } from "@/aircraft/sr20/parts/gear";
 import { curveOf } from "@/lib/geometry";
 import { insideSR20Airframe } from "./sr20-airframe-helpers";
+import { namedPart, partBounds } from "./placement-helpers";
 
 const internal = new Set([
   "Brake fluid reservoir",
@@ -52,6 +53,33 @@ const internal = new Set([
 ]);
 
 describe("SR20 G6 internal gear/control containment", () => {
+  it("keeps the flap drive and proximity sensors beneath the floor throughout travel (AMM 27-50)", () => {
+    const floor = partBounds(namedPart(CAT, "Cabin floor covering")).min.y;
+    const drive = CAT.parts.filter((p) => p.sys.includes("flaps") && internal.has(p.name!));
+    const saved = live.flapAng;
+    try {
+      for (const part of drive) {
+        const mesh = new THREE.Mesh(part.geo());
+        const initial = mesh.geometry;
+        mesh.position.set(...(part.pos ?? [0, 0, 0]));
+        try {
+          for (let angle = 0; angle <= 32; angle++) {
+            live.flapAng = angle;
+            part.anim?.(mesh, 0);
+            const top = new THREE.Box3().setFromObject(mesh, true).max.y;
+            expect(top, `${part.name} at ${angle}°`).toBeLessThan(floor);
+          }
+        } finally {
+          if (mesh.geometry !== initial) mesh.geometry.dispose();
+          initial.dispose();
+          (mesh.material as THREE.Material).dispose();
+        }
+      }
+    } finally {
+      live.flapAng = saved;
+    }
+  });
+
   it("contains complete internal hardware envelopes, including cap and wing-sector keepers", () => {
     for (const part of CAT.parts.filter((p) => internal.has(p.name!))) {
       expect(part.parent, part.name).toBeUndefined();

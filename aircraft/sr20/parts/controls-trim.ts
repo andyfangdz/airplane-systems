@@ -449,21 +449,23 @@ part(() => box(0.065, 0.026, 0.05), ["controls"], {
 });
 
 /* ---------- one actuator, one torque tube, two flap pushrods (AMM 27-50 Fig 27-50-2) ---------- */
-export const FLAP_ACTUATOR_BASE: Vec3 = [FT.x + 0.38, FT.y + 0.1, 0];
+// The motor and its coupler hang below the floor (AMM 27-50 p. 1).
+export const FLAP_ACTUATOR_BASE: Vec3 = [FT.x + 0.38, FT.y - 0.02, 0];
+function torqueArm(angle: number, dx: number, dy: number, z: number): Vec3 {
+  const a = -angle * D2R;
+  return [FT.x + dx * Math.cos(a) - dy * Math.sin(a), FT.y + dx * Math.sin(a) + dy * Math.cos(a), z];
+}
+function flapDrive(angle: number) {
+  const coupler = torqueArm(angle, 0.1, -0.06, 0);
+  const axis = Math.atan2(coupler[1] - FLAP_ACTUATOR_BASE[1], coupler[0] - FLAP_ACTUATOR_BASE[0]);
+  return { coupler, axis };
+}
+function onActuator(axis: number, distance: number, z = 0): Vec3 {
+  return [FLAP_ACTUATOR_BASE[0] + distance * Math.cos(axis), FLAP_ACTUATOR_BASE[1] + distance * Math.sin(axis), z];
+}
 export function flapMechanism(angle: number) {
-  const a = -angle * D2R,
-    rotate = (dx: number, dy: number, z: number): Vec3 => [
-      FT.x + dx * Math.cos(a) - dy * Math.sin(a),
-      FT.y + dx * Math.sin(a) + dy * Math.cos(a),
-      z,
-    ];
-  const coupler = rotate(0.1, 0.06, 0),
-    bodyEnd = new THREE.Vector3(...coupler)
-      .sub(new THREE.Vector3(...FLAP_ACTUATOR_BASE))
-      .normalize()
-      .multiplyScalar(0.13)
-      .add(new THREE.Vector3(...FLAP_ACTUATOR_BASE))
-      .toArray() as Vec3;
+  const { coupler, axis } = flapDrive(angle);
+  const bodyEnd = onActuator(axis, 0.13);
   const pushrods = ([-1, 1] as const).map((side) => {
     const key = "flap" + (side > 0 ? "R" : "L"),
       surface = CAT.surfaces.find((s) => s.key === key)!;
@@ -474,7 +476,7 @@ export function flapMechanism(angle: number) {
       .applyAxisAngle(new THREE.Vector3(...surface.axis), side * angle * D2R)
       .add(pivot)
       .toArray() as Vec3;
-    return [rotate(0.07, -0.045, side * 0.9), endpoint] as [Vec3, Vec3];
+    return [torqueArm(angle, 0.07, -0.045, side * 0.9), endpoint] as [Vec3, Vec3];
   });
   return { coupler, bodyEnd, pushrods };
 }
@@ -523,16 +525,23 @@ part(() => tubeGeo([[FT.x, FT.y, 0], flapMechanism(0).coupler], 0.012, 0), ["fla
   ),
   note: "Coupler arm transmits linear actuator force into torque-tube rotation (AMM Fig 27-50-2). The illustrated arm remains attached to the torque-tube centre and actuator rod-end pin through travel; thickness approximate.",
 });
-for (const pos of [0, 50, 100])
+for (const pos of [0, 50, 100]) {
+  const station = 0.03 + pos * 0.0008;
   part(() => box(0.014, 0.014, 0.018), ["flaps"], {
     id: "parts.controls-trim.flap-proximity-sensor.030",
     instance: pos,
-
-    pos: [FT.x + 0.17 + pos * 0.0008, FT.y + 0.1, 0.024],
+    pos: onActuator(flapDrive(0).axis, station, 0.024),
+    rot: [0, 0, flapDrive(0).axis],
+    anim: (m) => {
+      const { axis } = flapDrive(live.flapAng);
+      m.position.set(...onActuator(axis, station, 0.024));
+      m.rotation.z = axis;
+    },
     color: "#D6A04A",
     name: "Flap proximity sensor",
     note: `${pos === 0 ? "UP" : pos + "%"} proximity switch identifies actuator travel and provides position indication (POH 7-22; AMM 27-50 pp. 8–13, Fig 27-50-2). Sensor placements schematic.`,
   });
+}
 for (const end of [0, 1]) {
   part(() => tubeGeo(flapMechanism(0).pushrods[end], 0.009, 0), ["flaps"], {
     id: "parts.controls-trim.flap-push-pull-rod.031",

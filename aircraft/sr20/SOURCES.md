@@ -53,6 +53,8 @@ The original door and seat checks left the leg space under the panel untested. I
 
 [Footwell checks](../../tests/sr20-footwells.test.ts) sample the rendered tubes, signal paths and fixed harnesses on both sides. They also check pedal clearance, elevator linkage length and sightlines from the cabin to the door latches. Open the doors with X-ray off to see the finished cabin. Turn X-ray on to inspect the systems behind the trim.
 
+In the overhead cabin view, the flap motor and its three proximity sensors projected through the carpet behind the armrest. AMM 27-50 p. 1 and Fig 27-50-2 place the actuator under the floor. The revised model puts the coupler below the torque tube and carries the sensors on the actuator body. The [clearance test](../../tests/sr20-controls-containment.test.ts) checks the assembly at one-degree intervals from 0° to 32°. The mounting station, arm geometry and switch offsets are illustrative.
+
 No serial-specific wiring diagram or installation survey was available for this review. The checks address selected overlaps in the model and simulated breaker behavior. Actual installation clearances and maintenance decisions require the applicable current Cirrus publications.
 
 ## Cockpit and cabin realism audit
