@@ -4,6 +4,7 @@
  * ELT and ALT AIR knob.
  */
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { mergeGeos, roundEnds, sweepGeo } from "@/lib/geometry";
 import { clamp, ease, type Vec3 } from "@/lib/math";
@@ -19,12 +20,26 @@ part(() => sectionSlab(2.3, -0.18, 0.3, 0.97, 0.04, 2.32), ["avionics", "cabin"]
   name: "Instrument panel",
   note: "All-metal sectional panel under a composite glareshield.",
 });
-part(() => sectionSlab(2.24, 0.3, 0.35, 0.95, 0.2, 2.36), ["cabin"], {
-  id: "parts.cabin.glareshield.002",
-  color: "#2B3238",
-  name: "Glareshield",
-  note: "Projects over the panel; windshield diffuser outlet runs along its base.",
-});
+// The brow wraps over the display bezels and into the outboard cheeks
+// (POH Fig 7-4). Carry each rounded edge all the way back to the panel.
+part(
+  () =>
+    mergeGeos([
+      sectionSlab(2.24, 0.277, 0.35, 0.95, 0.2, 2.36),
+      sectionSlab(2.232, 0.212, 0.289, 0.948, 0.112, 2.29),
+      new RoundedBoxGeometry(0.148, 0.089, 0.625, 3, 0.033).translate(2.205, 0.257, 0),
+      ...[-1, 1].map((s) =>
+        new RoundedBoxGeometry(0.116, 0.077, 0.143, 3, 0.032).rotateX(s * 0.48).translate(2.222, 0.227, s * 0.319),
+      ),
+    ]),
+  ["cabin"],
+  {
+    id: "parts.cabin.glareshield.002",
+    color: "#202428",
+    name: "Glareshield",
+    note: "Projects over the panel; windshield diffuser outlet runs along its base.",
+  },
+);
 /** Prism: a profile in the x–y plane (side view) extruded across z0…z1. */
 function prism(pts: [number, number][], z0: number, z1: number) {
   const g = new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y))), {
@@ -55,7 +70,7 @@ function slope(a: [number, number], b: [number, number]) {
 const BOLSTER_TOP = slope([2.18, -0.005], [2.28, -0.005]);
 // Separate bolster halves leave the centre-console avionics stack unobstructed (POH Fig. 7-4).
 part(
-  () => mergeGeos([-1, 1].map((s) => box(0.1, 0.145, 0.305).translate(0, 0, s * 0.2475))),
+  () => mergeGeos([-1, 1].map((s) => new RoundedBoxGeometry(0.1, 0.145, 0.314, 2, 0.014).translate(0, 0, s * 0.245))),
   ["cabin", "lighting", "electrical"],
   {
     id: "parts.cabin.bolster-switch-panel.003",
@@ -73,6 +88,13 @@ part(
 const slot = (px: number) => -0.385 + (px - 205) * (0.285 / 420);
 /** Point on the bolster top at the strip's centre line (dt up the slope), `out` off its surface. */
 const onStrip = (z: number, out: number, dt = 0) => BOLSTER_TOP.at(0.05 + dt, out, z);
+export const MASTER_SWITCH = {
+  bat2: onStrip(slot(312), 0.007),
+  bat1: onStrip(slot(329), 0.007),
+  alt1: onStrip(slot(346), 0.007),
+  alt2: onStrip(slot(363), 0.007),
+  avionics: onStrip(slot(380), 0.007),
+};
 const SR = () => useSR20.getState().s;
 part(() => box(0.004, 0.048, 0.285), ["cabin", "lighting", "electrical"], {
   id: "parts.cabin.part.004",
@@ -88,40 +110,46 @@ part(() => box(0.003, 0.03, 0.06), ["cabin"], {
 });
 (
   [
-    ["bat2", 312, "BAT 2", "Battery 2 relay: BAT 2 feeds ESS BUS 1 and charges from it.", () => SR().elec.bat2],
+    [
+      "bat2",
+      MASTER_SWITCH.bat2,
+      "BAT 2",
+      "Battery 2 relay: BAT 2 feeds ESS BUS 1 and charges from it.",
+      () => SR().elec.bat2,
+    ],
     [
       "bat1",
-      329,
+      MASTER_SWITCH.bat1,
       "BAT 1",
       "Battery 1 relay: BAT 1 on the Main Dist Bus 1 side, for starting; ALT 1 needs it on.",
       () => SR().elec.bat1,
     ],
-    ["alt1", 346, "ALT 1", "Alternator 1 field; needs BAT 1 on.", () => SR().elec.alt1],
-    ["alt2", 363, "ALT 2", "Alternator 2 field.", () => SR().elec.alt2],
-    ["avionics", 380, "AVIONICS", "AVIONICS bus.", () => SR().elec.avionics],
-    ["nav", 397, "NAV", "Wingtip position and aft position lights.", () => SR().lights.nav],
-    ["strobe", 414, "STROBE", "Wingtip anti-collision strobes.", () => SR().lights.strobe],
-    ["land", 431, "LAND", "Both wingtip landing lights.", () => SR().lights.land],
+    ["alt1", MASTER_SWITCH.alt1, "ALT 1", "Alternator 1 field; needs BAT 1 on.", () => SR().elec.alt1],
+    ["alt2", MASTER_SWITCH.alt2, "ALT 2", "Alternator 2 field.", () => SR().elec.alt2],
+    ["avionics", MASTER_SWITCH.avionics, "AVIONICS", "AVIONICS bus.", () => SR().elec.avionics],
+    ["nav", onStrip(slot(397), 0.007), "NAV", "Wingtip position and aft position lights.", () => SR().lights.nav],
+    ["strobe", onStrip(slot(414), 0.007), "STROBE", "Wingtip anti-collision strobes.", () => SR().lights.strobe],
+    ["land", onStrip(slot(431), 0.007), "LAND", "Both wingtip landing lights.", () => SR().lights.land],
     [
       "ice",
-      448,
+      onStrip(slot(448), 0.007),
       "ICE",
       "Wing ice inspection lights. Fig. 7-12 shows only NAV, STROBE and LAND (exterior lighting is in the Spectra wing tip light supplement): shown after LAND, position approximate.",
       () => SR().lights.ice,
     ],
     [
       "pitot-heat",
-      470,
+      onStrip(slot(470), 0.007),
       "PITOT HEAT",
       "Heated pitot tube; a current sensor drives PITOT HEAT FAIL.",
       () => SR().pitot.heat,
     ],
-  ] as [string, number, string, string, () => boolean][]
-).forEach(([key, px, label, note, on]) =>
+  ] as [string, Vec3, string, string, () => boolean][]
+).forEach(([key, pos, label, note, on]) =>
   part(() => box(0.01, 0.02, 0.0095), ["electrical", "lighting"], {
     id: "parts.cabin.part.006",
     instance: [key],
-    pos: onStrip(slot(px), 0.007),
+    pos,
     rot: BOLSTER_TOP.rot,
     color: "#D8DDE0",
     anim: (m) => {
@@ -169,9 +197,10 @@ part(() => cyl(0.016, 0.01, "x"), ["engine", "electrical"], {
   pos: [2.276, 0.03, -0.47],
   color: "#3E4A52",
 });
+export const IGNITION_KEY: Vec3 = [2.266, 0.03, -0.47];
 part(() => box(0.012, 0.03, 0.008), ["engine", "electrical"], {
   id: "parts.cabin.ignition-key-switch.010",
-  pos: [2.266, 0.03, -0.47],
+  pos: IGNITION_KEY,
   color: "#C9D0D5",
   anim: (m) => {
     m.rotation.x = ({ OFF: -1, R: -0.5, L: 0, BOTH: 0.5, START: 1 } as const)[SR().eng.key];
@@ -181,7 +210,7 @@ part(() => box(0.012, 0.03, 0.008), ["engine", "electrical"], {
   pinIn: ["engine"],
   note: "Keyed rotary switch on the left side of the instrument panel, outboard of the PFD: OFF – R – L – BOTH – START, spring-loaded from START to BOTH (POH 7-13, Fig. 7-4 item 19).",
 });
-part(() => box(0.9, 0.26, 0.26), ["cabin"], {
+part(() => new RoundedBoxGeometry(0.9, 0.26, 0.26, 2, 0.018), ["cabin"], {
   id: "parts.cabin.center-console.011",
   pos: [1.63, -0.4, 0],
   color: "#39424A",
@@ -202,7 +231,7 @@ part(
         [2.28, -0.53],
         [2.0, -0.53],
       ],
-      -0.08,
+      -0.09,
       0.09,
     ),
   ["cabin", "avionics"],
@@ -213,43 +242,90 @@ part(
     note: "Sloping front section of the centre console, rising between the bolster halves to meet the displays: FMS keyboard, autopilot mode controller and audio panel, with the flap control at its foot (POH 7-13, Fig. 7-4 items 10 and 15).",
   },
 );
+// Bezel returns close the narrow gap behind the inboard vents.
+part(() => mergeGeos([-1, 1].map((s) => box(0.062, 0.14, 0.015).translate(2.22, -0.077, s * 0.09))), ["cabin"], {
+  id: "parts.cabin.bolster-returns",
+  color: "#39424A",
+});
+export const BREAKER_PANEL: Vec3 = [1.78, -0.4, -0.14];
 part(() => box(0.4, 0.18, 0.02), ["electrical"], {
   id: "parts.cabin.circuit-breaker-panel.013",
-  pos: [1.78, -0.4, -0.14],
-  color: "#5A4A1C",
+  pos: BREAKER_PANEL,
+  color: "#31363B",
   name: "Circuit breaker panel",
   note: "Left side of the center console. Holds ESS 1/2, MAIN 1/2/3, NON ESS, A/C 1/2 and AVIONICS bus breakers.",
   pin: true,
 });
+// POH 7-28–30 and N594M cabin photographs. The centre pads leave a
+// reveal between bolsters. Head cushions follow the recline of the seat back.
+const leather = "#545052",
+  insert = "#98938e";
+const pad = (depth: number, height: number, width: number, r: number) =>
+  new RoundedBoxGeometry(depth, height, width, 2, r);
 for (const [seat, z, name] of [
   ["pilot", -0.33, "Pilot seat"],
   ["copilot", 0.33, "Front passenger seat"],
 ] as const) {
-  part(() => box(0.48, 0.1, 0.4), ["cabin"], {
-    id: "parts.cabin.part.014",
-    instance: [seat],
-    pos: [1.25, -0.4, z],
-    color: "#6B5A48",
-    name,
-    fairing: true,
-    pin: true,
-    note: "Individually adjustable front seat on upward-angled fore/aft tracks, with an integral aluminum-honeycomb energy-absorption core. Do not kneel or stand on the seat (POH11934-0057-27–28;AMM12137-00225-10p1). Upholstery is translucent in X-ray to expose hardware; dimensions approximate.",
-  });
-  part(() => box(0.09, 0.58, 0.368), ["cabin"], {
-    id: "parts.cabin.part.015",
-    instance: [seat],
-    pos: [0.98, -0.08, z],
-    rot: [0, 0, 0.2],
-    color: "#6B5A48",
-    name,
-    fairing: true,
-    note: "Reclining front seat back with integral headrest, four-point inflatable restraint and seat-back dual inertia reels. Folds forward for rear-seat access (POH7-28–30;AMM25-10p1). Back angle and dimensions approximate.",
-  });
+  part(
+    () =>
+      mergeGeometries([
+        pad(0.48, 0.1, 0.393, 0.039),
+        ...[-1, 1].map((d) => pad(0.416, 0.078, 0.075, 0.035).translate(0.021, 0.035, d * 0.159)),
+      ]),
+    ["cabin"],
+    {
+      id: "parts.cabin.part.014",
+      instance: [seat],
+      pos: [1.25, -0.4, z],
+      color: leather,
+      name,
+      fairing: true,
+      pin: true,
+      note: "Individually adjustable front seat on upward-angled fore/aft tracks, with an integral aluminum-honeycomb energy-absorption core. Do not kneel or stand on the seat (POH 7-27–28 and AMM 25-10 p. 1). Upholstery is translucent in X-ray to expose hardware. Dimensions approximate.",
+    },
+  );
+  part(
+    () =>
+      mergeGeometries([
+        pad(0.095, 0.58, 0.363, 0.047),
+        ...[-1, 1].map((d) =>
+          pad(0.103, 0.48, 0.073, 0.035)
+            .rotateZ(-0.087)
+            .translate(0.026, 0, d * 0.145),
+        ),
+      ]),
+    ["cabin"],
+    {
+      id: "parts.cabin.part.015",
+      instance: [seat],
+      pos: [0.98, -0.08, z],
+      rot: [0, 0, 0.2],
+      color: leather,
+      name,
+      fairing: true,
+      note: "Reclining front seat back with integral headrest, four-point inflatable restraint and seat-back dual inertia reels. Folds forward for rear-seat access (POH 7-28–30 and AMM 25-10 p. 1). Back angle and dimensions approximate.",
+    },
+  );
+  part(
+    () =>
+      mergeGeometries([
+        pad(0.219, 0.045, 0.248, 0.021).translate(1.196, -0.352, z),
+        pad(0.151, 0.045, 0.248, 0.021).translate(1.385, -0.352, z),
+        mergeGeometries([
+          pad(0.12, 0.146, 0.243, 0.055).translate(0, 0.339, 0),
+          ...[-1, 0, 1].map((i) => pad(0.035, 0.149, 0.225, 0.017).translate(0.047, 0.005 + i * 0.154, 0)),
+        ])
+          .rotateZ(0.2)
+          .translate(0.98, -0.08, z),
+      ]),
+    ["cabin"],
+    { id: "parts.cabin.crew-upholstery", instance: seat, fairing: true, color: insert },
+  );
 }
-part(() => box(0.48, 0.1, 0.98), ["cabin"], {
+part(() => pad(0.48, 0.1, 0.98, 0.04), ["cabin"], {
   id: "parts.cabin.rear-seat-2-1-bench.016",
   pos: [0.35, -0.4, 0],
-  color: "#6B5A48",
+  color: leather,
   name: "Rear seat (2+1 bench)",
   fairing: true,
   pin: true,
@@ -259,16 +335,33 @@ for (const [back, z, w, name] of [
   ["left", -0.196, 0.588, "Rear seat (2+1 bench)"],
   ["right", 0.294, 0.392, "Rear seat"],
 ] as const)
-  part(() => box(0.09, 0.58, w * 0.96), ["cabin"], {
+  part(() => pad(0.09, 0.58, w * 0.96, 0.041), ["cabin"], {
     id: "parts.cabin.part.017",
     instance: [back],
     pos: [0.08, -0.08, z],
     rot: [0, 0, 0.2],
-    color: "#6B5A48",
+    color: leather,
     name,
     fairing: true,
     note: "60/40 split rear seat back, independently reclinable and foldable forward for long cargo. Cargo net is not functional with backs folded; use tie-down straps (POH7-27,7-29). Geometry and recline angle approximate.",
   });
+
+for (const [seat, z] of [
+  ["left", -0.316],
+  ["right", 0.291],
+] as const)
+  part(
+    () =>
+      mergeGeometries([
+        pad(0.108, 0.146, 0.206, 0.05).translate(0, 0.317, 0),
+        ...[-1, 0, 1].map((i) => pad(0.028, 0.146, 0.22, 0.013).translate(0.046, i * 0.15, 0)),
+      ])
+        .rotateZ(0.2)
+        .translate(0.08, -0.08, z),
+    ["cabin"],
+    { id: "parts.cabin.rear-upholstery", instance: seat, color: insert, fairing: true },
+  );
+
 export const YOKES = [
   { side: "L", z: -0.46 },
   { side: "R", z: 0.46 },
@@ -366,31 +459,60 @@ YOKES.forEach(({ side }) => {
 export const FT = { x: 0.66, y: -0.54 };
 // POH 7-23: at the bottom of the console's vertical section. Fig. 7-4 (7-14/7-15) item 10 is the panel between the avionics panel
 // (15) and the engine controls (13), knob on its right: here at the foot of the upright avionics panel, right of centre.
-part(() => box(0.04, 0.04, 0.07), ["flaps"], {
-  id: "parts.cabin.flaps-switch.022",
-  pos: STACK.at(0.08, 0.02, 0.04),
-  rot: STACK.rot,
-  color: "#7C57CF",
-  name: "FLAPS switch",
-  pin: true,
-  note: "Airfoil-shaped knob at the bottom of the console's vertical section, with detents at UP (0%), 50% and 100%; VFE is marked at 50% and 100%. A light at each position comes on when the flaps reach it: UP green, 50% and 100% yellow (POH 7-23, Fig. 7-4 item 10). Position in the model is approximate.",
-});
-part(() => cyl(0.045, 0.03, "y"), ["fuel"], {
+part(
+  () =>
+    mergeGeos([
+      cyl(0.005, 0.024, "x", 12).translate(0.006, 0, 0),
+      new RoundedBoxGeometry(0.022, 0.012, 0.047, 2, 0.005).translate(-0.008, 0, 0),
+    ]),
+  ["flaps"],
+  {
+    id: "parts.cabin.flaps-switch.022",
+    pos: STACK.at(0.08, 0.02, 0.04),
+    rot: STACK.rot,
+    color: "#cad0cf",
+    anim: (m) => {
+      const cmd = SR().flaps.cmd;
+      m.position.fromArray(STACK.at(cmd === 0 ? 0.104 : cmd === 50 ? 0.08 : 0.056, 0.02, 0.04));
+    },
+    name: "FLAPS switch",
+    pin: true,
+    note: "Airfoil-shaped knob at the bottom of the console's vertical section, with detents at UP (0%), 50% and 100%; VFE is marked at 50% and 100%. A light at each position comes on when the flaps reach it: UP green, 50% and 100% yellow (POH 7-23, Fig. 7-4 item 10). Position in the model is approximate.",
+  },
+);
+// Figure 7-9 places the red selector between the padded armrest and the
+// engine controls. Keep its pointer, spindle and below-console plumbing coaxial.
+export const SELECTOR_X = 1.52;
+part(() => mergeGeos([cyl(0.044, 0.009, "y", 32), cyl(0.014, 0.036, "y", 20).translate(0, -0.009, 0)]), ["fuel"], {
   id: "parts.cabin.fuel-selector-valve.023",
-  pos: [1.24, -0.25, 0],
+  pos: [SELECTOR_X, -0.267, 0],
+  color: "#202326",
   name: "Fuel selector valve",
   note: "LEFT / RIGHT / OFF at the rear of the console. Lift the release to select OFF.",
   pin: true,
 });
-part(() => box(0.09, 0.02, 0.02), ["fuel"], {
-  id: "parts.cabin.part.024",
-  pos: [1.24, -0.23, 0],
-  color: "#F2F5F7",
-  anim: selPtrAnim,
-});
-part(() => box(0.04, 0.03, 0.04), ["fuel"], {
+part(
+  () =>
+    mergeGeos([
+      cyl(0.022, 0.019, "y", 20),
+      new RoundedBoxGeometry(0.05, 0.014, 0.02, 1, 0.005).translate(0.02, 0, 0),
+      cyl(0.009, 0.007, "y").translate(0, 0.011, 0),
+    ]),
+  ["fuel"],
+  {
+    id: "parts.cabin.part.024",
+    pos: [SELECTOR_X, -0.253, 0],
+    color: "#B7192D",
+    anim: selPtrAnim,
+  },
+);
+part(() => new RoundedBoxGeometry(0.036, 0.018, 0.024, 1, 0.003), ["fuel"], {
   id: "parts.cabin.boost-pump-switch.025",
-  pos: [1.34, -0.26, 0.08],
+  pos: [1.615, -0.267, -0.084],
+  color: "#4A4C50",
+  anim: (m) => {
+    m.rotation.z = SR().fuel.boost ? -0.25 : 0.25;
+  },
   name: "BOOST PUMP switch",
   note: "Next to the selector. On for takeoff, climb, maneuvering, landing and tank switching.",
 });
@@ -458,18 +580,48 @@ part(() => box(0.03, 0.004, 0.025), ["caps", "cabin"], {
   },
   note: "Black tab on the forward edge of the activation-handle cover (POH 7-98). Pulling it removes the cover. Size approximate.",
 });
-part(() => cyl(0.04, 0.24), ["cabin"], {
-  id: "parts.cabin.fire-extinguisher.030",
-  pos: [2.18, -0.45, -0.44],
-  color: "#D32640",
-  name: "Fire extinguisher",
-  note: "Halon 1211, class B & C. Forward outboard in the pilot footwell. About 2.5 lb; check gauge/pin preflight. Case dimensions and mounting coordinates are approximate.",
-  pin: true,
-});
-part(() => box(0.22, 0.05, 0.12), ["cabin"], {
+// POH 7-94 and AMM 26-20, Fig 26-20-1. The cradle bridges to the
+// left duct trim. Model the bottle horizontally with the head facing aft.
+const extinguisher: Vec3 = [2.115, -0.411, -0.457];
+part(
+  () =>
+    mergeGeos([
+      cyl(0.036, 0.181, "x", 24),
+      new THREE.SphereGeometry(0.036, 24, 10).scale(0.62, 1, 1).translate(-0.089, 0, 0),
+      cyl(0.014, 0.03, "x").translate(-0.109, 0, 0),
+    ]),
+  ["cabin"],
+  {
+    id: "parts.cabin.fire-extinguisher.030",
+    pos: extinguisher,
+    color: "#D32640",
+    name: "Fire extinguisher",
+    note: "Halon 1211, class B & C. Quick-release bracket on the forward, outboard wall of the pilot footwell (POH 7-94, AMM 26-20 Fig 26-20-1). Horizontal bottle shown with the head aft. Size, offset and head direction are illustrative.",
+    pin: true,
+  },
+);
+part(
+  () =>
+    mergeGeos([
+      ...[-0.051, 0.055].flatMap((x) => [
+        cyl(0.038, 0.012, "x", 24).translate(x, 0, 0),
+        box(0.022, 0.025, 0.037).translate(x, 0, -0.059),
+      ]),
+      box(0.165, 0.038, 0.011).translate(0, 0, -0.04),
+      cyl(0.013, 0.026, "x", 16).translate(-0.13, 0, 0),
+      ...[-1, 1].map((s) =>
+        new RoundedBoxGeometry(0.008, 0.079, 0.016, 1, 0.003).rotateZ(s * 0.12).translate(-0.136 - s * 0.009, 0.024, 0),
+      ),
+      cyl(0.012, 0.02, "z").translate(-0.132, 0, 0.016),
+    ]),
+  ["cabin"],
+  { id: "parts.cabin.extinguisher-mount", pos: extinguisher, color: "#36393C" },
+);
+part(() => new RoundedBoxGeometry(0.26, 0.107, 0.167, 2, 0.028), ["cabin"], {
   id: "parts.cabin.armrest-egress-hammer-hour-meters.031",
-  pos: [1.45, -0.24, 0],
-  color: "#8A6A3A",
+  pos: [1.315, -0.219, 0],
+  color: "#36373A",
+  fairing: true,
   name: "Armrest: egress hammer & hour meters",
   note: "8 oz ball-peen hammer for breaking the acrylic windows. HOBBS runs with BAT 1 + either ALT on; FLIGHT starts ~35 KIAS.",
   pin: true,
@@ -482,21 +634,36 @@ part(() => box(0.16, 0.09, 0.11), ["cabin", "caps"], {
   note: "406 MHz + 121.5 MHz. Triggers at 4–5 ft/s longitudinal Δv or on CAPS deployment. Removable for portable use.",
   pin: true,
 });
+part(
+  () =>
+    mergeGeos([
+      cyl(0.007, 0.006, "z", 14).translate(1.92, -0.36, -0.184),
+      box(0.013, 0.017, 0.005).translate(1.92, -0.44, -0.171),
+    ]),
+  ["cabin"],
+  { id: "parts.cabin.console-controls", color: "#982232" },
+);
+export const ELT_REMOTE: Vec3 = [1.92, -0.44, -0.16];
 // both stand proud of the circuit breaker panel face (z −0.15) on the left side of the console
-part(() => box(0.05, 0.04, 0.02), ["cabin"], {
+part(() => new RoundedBoxGeometry(0.05, 0.04, 0.02, 1, 0.005), ["cabin"], {
   id: "parts.cabin.elt-remote-switch-rcpi.033",
-  pos: [1.92, -0.44, -0.161],
-  color: "#EB7A12",
+  pos: ELT_REMOTE,
+  color: "#21262B",
   name: "ELT remote switch (RCPI)",
   note: "ON – ARM/OFF – TEST, red LED flashes when transmitting. Below the ALT AIR knob by the pilot's right knee (POH Section 7, ELT Remote Switch and Indicator Panel).",
 });
-part(() => box(0.05, 0.05, 0.03), ["engine"], {
-  id: "parts.cabin.alt-air-pull-knob.034",
-  pos: [1.92, -0.36, -0.166],
-  color: "#E0B040",
-  name: "ALT AIR – PULL knob",
-  note: "On the left side of the console near the pilot's right knee. Press the lock button, pull, release: opens the alternate air door. Use if induction filter blockage is suspected (POH Section 7, Alternate Air Control).",
-});
+part(
+  () =>
+    mergeGeos([cyl(0.021, 0.014, "z", 24).translate(0, 0, -0.009), cyl(0.009, 0.024, "z", 16).translate(0, 0, 0.009)]),
+  ["engine"],
+  {
+    id: "parts.cabin.alt-air-pull-knob.034",
+    pos: [1.92, -0.36, -0.166],
+    color: "#3C4046",
+    name: "ALT AIR – PULL knob",
+    note: "On the left side of the console near the pilot's right knee. Press the lock button, pull, release: opens the alternate air door. Use if induction filter blockage is suspected (POH Section 7, Alternate Air Control).",
+  },
+);
 
 /** Seat and restraint hardware: POH 7-27–31; AMM 12137-002 25-10 pp. 1, 18–27. */
 export const RESTRAINT_EMA: Vec3 = [1.05, -0.61, -0.22];
@@ -554,28 +721,41 @@ for (const side of [-1, 1]) {
     pin: side < 0,
     note: "Dual inertia-reel retractor mounted in each front seat back. Allows upper-torso movement and locks automatically during sudden deceleration; shoulder harness joins the lap restraint as a four-point system (POH 7-29; AMM 25-10 Fig 25-10-4 sheet 1). Size and position approximate.",
   });
+  // Flat webbing follows the seat face instead of bridging the leg space.
   for (const d of [-1, 1])
     part(
       () =>
-        tubeGeo(
+        sweepGeo(
           [
-            [0.94, 0.15, z + d * 0.055],
-            [1.01, 0.19, z + d * 0.1],
-            [1.14, -0.02, z + d * 0.07],
-            [1.4, -0.28, z],
+            [0.935, 0.145, z + d * 0.045],
+            [1.031, 0.179, z + d * 0.107],
+            [1.08, 0.014, z + d * 0.083],
+            [1.103, -0.164, z + d * 0.048],
+            [1.161, -0.293, z + d * 0.012],
           ],
-          0.009,
+          (t) => [0.018 + 0.01 * roundEnds(t, 0.35), 0.005],
+          [0, 0, 1],
+          0.24,
+          20,
+          8,
         ),
       ["cabin"],
       {
         id: "parts.cabin.front-inflatable-shoulder-harness.040",
         instance: [side, d],
-        color: "#454A4D",
+        color: "#29292b",
         name: "Front inflatable shoulder harness",
         pin: side < 0 && d < 0,
         note: "Inflatable shoulder straps of the four-point front restraint, fed by the inflator hose from the seat-mounted inflator. Airbag inflates in a qualifying crash pulse then deflates for egress (POH 7-29–30; AMM 25-10 pp. 1, 18–21). Webbing path and width illustrative, shown without an occupant.",
       },
     );
+  part(() => pad(0.025, 0.051, 0.058, 0.009), ["cabin"], {
+    id: "parts.cabin.front-restraint-buckle",
+    instance: side,
+    pos: [1.166, -0.288, z],
+    rot: [0, 0, 0.39],
+    color: "#A5A4A3",
+  });
   part(() => cyl(0.019, 0.13, "z"), ["cabin"], {
     id: "parts.cabin.front-seat-restraint-inflator.041",
     instance: [side],
@@ -634,7 +814,6 @@ for (const [anchor, z] of [
     note: "Lower anchors in the two outboard rear bench positions accept two LATCH-compliant child seats; the center position instead uses the center seat belt (POH 7-31). Anchor shape and station schematic.",
   });
 export const ELT_POS: Vec3 = [-0.8, -0.28, 0.13];
-export const ELT_REMOTE: Vec3 = [1.92, -0.44, -0.161];
 part(() => box(0.24, 0.012, 0.2), ["cabin", "caps"], {
   id: "parts.cabin.elt-mounting-shelf.046",
   pos: [ELT_POS[0], ELT_POS[1] - 0.053, ELT_POS[2]],
@@ -661,19 +840,24 @@ for (const [seat, z] of [
 ] as const) {
   part(
     () =>
-      tubeGeo(
+      sweepGeo(
         [
           [-0.44, 0.14, z],
-          [0.075, 0.16, z + 0.045],
-          [0.46, -0.28, z],
+          [0.028, 0.154, z + 0.043],
+          [0.119, 0.131, z + 0.045],
+          [0.207, -0.309, z],
         ],
-        0.008,
+        () => [0.019, 0.004],
+        [0, 0, 1],
+        0.18,
+        20,
+        8,
       ),
     ["cabin"],
     {
       id: "parts.cabin.rear-three-point-shoulder-restraint.048",
       instance: [seat],
-      color: "#454A4D",
+      color: "#29292b",
       name: "Rear three-point shoulder restraint",
       pin: z < -0.3,
       note: "Rear shoulder belt from the baggage-compartment bulkhead inertia reel joins the lap belt; lap belts attach to floor fittings. Three-harness 2+1 option shown (POH7-29;AMM25-10p1). Webbing paths illustrative without occupants.",
@@ -681,20 +865,23 @@ for (const [seat, z] of [
   );
   part(
     () =>
-      tubeGeo(
+      sweepGeo(
         [
-          [0.33, -0.4, z - 0.12],
-          [0.46, -0.28, z],
-          [0.33, -0.4, z + 0.12],
+          [0.19, -0.4, z - 0.12],
+          [0.207, -0.309, z],
+          [0.19, -0.4, z + 0.12],
         ],
-        0.008,
-        0,
+        () => [0.019, 0.004],
+        [1, 0, 0],
+        0.18,
+        16,
+        8,
       ),
     ["cabin"],
     {
       id: "parts.cabin.rear-lap-restraint.049",
       instance: [seat],
-      color: "#454A4D",
+      color: "#29292b",
       name: "Rear lap restraint",
       pin: z < -0.3,
       note: "Rear lap belt anchored to cabin-floor fittings, part of the three-point restraint (POH7-29). Three-restraint 2+1 option shown. Paths and width approximate.",

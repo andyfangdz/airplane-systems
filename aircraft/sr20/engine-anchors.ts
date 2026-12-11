@@ -63,4 +63,5 @@ export const OIL_PRESSURE: Vec3 = [2.75, -0.16, 0.19];
 export const OIL_TEMP: Vec3 = [2.9, -0.035, 0.21];
 export const MAP_SENSOR: Vec3 = [3.08, -0.445, 0.075];
 export const MAT_SENSOR: Vec3 = [3.19, -0.35, 0.13];
-export const ENGINE_HARNESS: Vec3 = [2.66, 0.045, -0.23];
+export const ALTERNATOR: Record<1 | 2, Vec3> = { 1: [3.5, -0.3, 0.22], 2: [3.5, -0.3, -0.22] };
+export const ENGINE_HARNESS: Vec3 = [2.624, 0.078, -0.175];

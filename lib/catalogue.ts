@@ -109,7 +109,7 @@ export interface ShellSpec {
   note: string;
   /** Painter for the solid-mode skin texture (needs UVs on the geometry). */
   skin?: () => THREE.Texture;
-  finish?: "polished" | "red";
+  finish?: "polished" | "red" | "graphite";
 }
 
 /** Control surface hinged at `pivot` about `axis`; its geometry is already hinge-relative. */

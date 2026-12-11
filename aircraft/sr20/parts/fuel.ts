@@ -1,5 +1,6 @@
 /** SR20 G6 storage and airframe fuel distribution; POH 11934-005 and AMM 12137-002 Rev A1. */
 import { LatheGeometry, Vector2 } from "three";
+import { SELECTOR_X } from "./cabin";
 import { mergeGeos } from "@/lib/geometry";
 import { V, toVec3, type Vec3 } from "@/lib/math";
 import { FW, botY, box, cyl, loft, tubeGeo, wingP, wingSec } from "../geometry";
@@ -188,8 +189,8 @@ export const collectorTop = (s: number): Vec3 => {
   });
 });
 
-// Import-free airframe fuel anchors. The engine pump/servo/divider are registered in engine.ts.
-export const FUEL_SELECTOR: Vec3 = [1.24, -0.28, 0];
+// Keep the three fuel line ends at the cabin selector. Engine fuel hardware is registered in engine.ts.
+export const FUEL_SELECTOR: Vec3 = [SELECTOR_X, -0.28, 0];
 export const FUEL_PUMP: Vec3 = [FW + 0.07, -0.43, 0.22];
 export const GASCOLATOR: Vec3 = [FW + 0.09, -0.52, 0.08];
 export const FIREWALL_FUEL: Vec3 = [FW - 0.035, -0.6, 0.15];
@@ -218,7 +219,7 @@ part(() => cyl(0.028, 0.045), ["fuel"], {
 });
 part(() => box(0.18, 0.16, 0.18), ["fuel"], {
   id: "parts.fuel.selector-valve-enclosure.015",
-  pos: [1.24, -0.36, 0],
+  pos: [SELECTOR_X, -0.36, 0],
   name: "Selector valve enclosure",
   note: "Vented and drained enclosure around cabin fittings isolates selector leakage from the cabin; selector permits only LEFT, RIGHT or OFF, with positive detents and a lift release for OFF (POH 11934-005 7-42; AMM 12137-002 Rev A1 28-00 p. 1, 28-20 pp. 1–2). Body and station approximate.",
   fairing: true,

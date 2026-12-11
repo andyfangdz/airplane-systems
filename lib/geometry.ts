@@ -348,9 +348,10 @@ export function cowlOpeningGeo(
 
 /** Rounded tire with an open wheel centre, axle along z. Radius/width are the
  * existing aircraft dimensions; the sidewall profile is a visual approximation. */
-export function tireGeo(radius: number, width: number) {
+export function tireGeo(radius: number, width: number, rimRadius = 0.46 * radius) {
+  const bead = rimRadius / radius;
   const profile = [
-    [0.46, -0.38],
+    [bead, -0.38],
     [0.58, -0.48],
     [0.78, -0.5],
     [0.93, -0.36],
@@ -359,8 +360,8 @@ export function tireGeo(radius: number, width: number) {
     [0.93, 0.36],
     [0.78, 0.5],
     [0.58, 0.48],
-    [0.46, 0.38],
-    [0.46, -0.38],
+    [bead, 0.38],
+    [bead, -0.38],
   ].map(([r, z]) => new THREE.Vector2(r * radius, z * width));
   const g = new THREE.LatheGeometry(profile, 48);
   g.rotateX(Math.PI / 2);

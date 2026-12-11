@@ -27,14 +27,14 @@
     "wingLE": {
       "samples": 7,
       "beforeMean": 0.076,
-      "afterMean": 0.03,
-      "afterMax": 0.061
+      "afterMean": 0.024,
+      "afterMax": 0.046
     },
     "wingTE": {
       "samples": 5,
       "beforeMean": 0.043,
-      "afterMean": 0.021,
-      "afterMax": 0.036
+      "afterMean": 0.02,
+      "afterMax": 0.046
     },
     "tailLE": {
       "samples": 4,
@@ -51,8 +51,8 @@
     "wingFront": {
       "samples": 4,
       "beforeMean": 0.023,
-      "afterMean": 0.023,
-      "afterMax": 0.04
+      "afterMean": 0.031,
+      "afterMax": 0.056
     }
   },
   "c172s": {

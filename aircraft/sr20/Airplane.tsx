@@ -29,19 +29,7 @@ import { electricalAvionicsFlowFitted } from "./electrical-avionics-depth-flow";
 const P = ({ parent }: { parent?: string }) => <Parts cat={CAT} parent={parent} />;
 const sim = () => useSR20.getState().s;
 
-/** Control-surface deflections (radians) from the yokes, pedals and flap motor. */
-function surfaceAngle(key: string) {
-  const c = useSR20.getState().s.ctrl,
-    fl = live.flapAng * D2R;
-  const ail = c.roll * 18 * D2R,
-    el = c.pitch * 22 * D2R,
-    rud = c.yaw * 22 * D2R;
-  return (
-    ({ flapR: fl, flapL: -fl, ailR: -ail, ailL: -ail, elevR: -el, elevL: el, rudder: rud } as Record<string, number>)[
-      key
-    ] ?? 0
-  );
-}
+const surfaceAngle = (key: string) => RIG.surfaceAngle(key, sim().ctrl, live.flapAng);
 
 function NoseGear() {
   const caster = useRef<THREE.Group>(null!);

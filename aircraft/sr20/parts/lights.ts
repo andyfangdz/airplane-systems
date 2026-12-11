@@ -1,10 +1,13 @@
 /** Lights: convenience lights inside, wingtip nav/strobe, aft position, landing and ice lights. */
 import { V, toVec3, type Vec3 } from "@/lib/math";
-import { box, cyl, onSkin, sph, wC, wLE, wY, wingP } from "../geometry";
+import { box, cyl, entryStep, onSkin, sph, WTIP, wingP } from "../geometry";
 import { part } from "./catalogue";
 
 /* ---------- lights ---------- */
-const tipAt = (s: number): Vec3 => [wLE(5.84) - 0.5 * wC(5.84), wY(5.84), s * 5.85];
+// POH Fig 1-1 measures the 38.3 ft span over both lenses. Fair them into the rounded cap.
+const lensStation = WTIP - 0.035;
+const lensRadius = (38.3 * 0.3048) / 2 - lensStation;
+const tipAt = (s: number): Vec3 => toVec3(wingP(s * lensStation, 0.13));
 const iceAt = (s: number) => onSkin(2.02, -0.34, s);
 export const LIGHTS = {
   // wingtip assemblies: forward nav + strobe, aft-facing white position light, leading-edge landing light
@@ -26,10 +29,7 @@ export const LIGHTS = {
     [0.8, -0.56, -0.35],
     [0.8, -0.56, 0.35],
   ] as Vec3[],
-  step: [
-    [1.55, -0.74, -0.52],
-    [1.55, -0.74, 0.52],
-  ] as Vec3[],
+  step: [-1, 1].map((side) => toVec3(entryStep(side).lamp)),
   bag: [-0.3, 0.48, 0] as Vec3,
 };
 (
@@ -37,6 +37,7 @@ export const LIGHTS = {
     ["dome", "Dome light", LIGHTS.dome, false],
     ["footwell", "Footwell light", LIGHTS.foot[0], false],
     ["entry", "Entry step light", LIGHTS.step[0], true],
+    ["entry-right", "Entry step light", LIGHTS.step[1], true],
     ["baggage", "Baggage light", LIGHTS.bag, false],
   ] as [string, string, Vec3, boolean][]
 ).forEach(([key, name, pos, ext]) =>
@@ -46,8 +47,10 @@ export const LIGHTS = {
     pos,
     color: "#E8C46A",
     name,
-    note: "Convenience lighting, 5 A CONV LIGHTS breaker on the CONV bus (BAT 1 direct).",
-    pin: true,
+    note: ext
+      ? "Each early G6 entry step has a light above it. Serials 8500 and subsequent have the light in the step (POH 7-61)."
+      : "Convenience lighting, 5 A CONV LIGHTS breaker on the CONV bus (BAT 1 direct).",
+    pin: key !== "entry-right",
     ext,
   }),
 );
@@ -58,7 +61,7 @@ const EXT = "#D9D9D9";
     ["right", LIGHTS.tipR, "Right wingtip: nav (green) + strobe"],
   ] as [string, Vec3, string][]
 ).forEach(([key, pos, name]) =>
-  part(() => sph(0.035), ["lighting"], {
+  part(() => sph(1).scale(0.1, 0.032, lensRadius), ["lighting"], {
     id: "parts.lights.part.002",
     instance: key,
 

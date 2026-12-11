@@ -3,16 +3,21 @@
  * AMM 12137-002 24-50 pp. 2–3 defines relay/TVS hardware. Harness routes are illustrative,
  * not maintenance routing, wire gauges or installation dimensions.
  */
+import type { EngineGroup } from "../engine-groups";
 import { glowAnim } from "@/lib/anims";
 import { toVec3, type Vec3 } from "@/lib/math";
 import { box, cyl, tubeGeo, wingP } from "../geometry";
 import { useSR20 } from "../store";
 import { part } from "./catalogue";
-import { MCU } from "./electrical";
+import { ENGINE_HARNESS } from "../engine-anchors";
+import { underSpar } from "../wiring";
+import { BREAKER_PANEL, MASTER_SWITCH } from "./cabin";
+import { BAT2_RELAY, MCU_RELAY } from "./electrical";
+import { LIGHTS } from "./lights";
 import { ADAHRS_1, ADAHRS_2, GEA_71, GIA_1, MD302_POS, PFD_CONN, dualAdahrsFitted } from "./avionics";
 
 const S = () => useSR20.getState();
-export const BREAKER_FEED: Vec3 = [1.8, -0.42, -0.115];
+export const BREAKER_FEED: Vec3 = [BREAKER_PANEL[0], BREAKER_PANEL[1], BREAKER_PANEL[2] + 0.01];
 export const AVIONICS_RELAYS: Vec3 = [1.64, -0.37, -0.11];
 part(() => box(0.04, 0.03, 0.035), ["electrical"], {
   id: "parts.electrical-harness.avionics-master-relays.001",
@@ -60,60 +65,98 @@ for (const [key, dx] of [
     name: "Console transient voltage suppressor",
     note: "One of two TVS on the RH side of the center console (AMM 24-50 p. 3). Protects power entry points from induced lightning transients; position approximate.",
   });
+export const CONVENIENCE_CONTROLLER: Vec3 = [0.34, -0.583, 0.24];
 part(() => box(0.14, 0.035, 0.1), ["electrical", "lighting"], {
   id: "parts.electrical-harness.convenience-system-controller.004",
-  pos: [0.47, -0.58, 0.2],
+  pos: CONVENIENCE_CONTROLLER,
   color: "#4B5860",
   name: "Convenience system controller",
   pin: true,
   note: "Under RH rear seat (POH Fig 7-20 item 15, 7-89). Controls cabin, entry-step and baggage convenience illumination from the constantly powered CONV bus/5 A CONV LIGHTS breaker (POH 7-61; AMM 24-50 Convenience System). Position approximate.",
 });
-const run = (key: string, name: string, pts: Vec3[], note: string) =>
-  part(() => tubeGeo(pts, 0.006, 0.1), ["electrical"], {
+// Each physical bundle and its particles share the same polyline and tension.
+export const ENGINE_SIGNAL: Vec3[] = [
+  ENGINE_HARNESS,
+  [2.6, ENGINE_HARNESS[1], ENGINE_HARNESS[2]],
+  [2.52, 0.019, -0.2],
+  [2.52, 0.019, 0.3],
+  GEA_71,
+];
+export const BAT2_CONTROL: Vec3[] = [
+  MASTER_SWITCH.bat2,
+  [2.26, -0.025, -0.312],
+  [2.37, -0.025, -0.31],
+  [2.37, -0.12, 0.048],
+  [2.25, -0.124, 0.048],
+  [2.14, -0.54, 0.048],
+  [1.78, -0.57, -0.11],
+  ...underSpar(-0.09).reverse(),
+  [0.76, -0.61, -0.2],
+  [0.23, -0.61, -0.24],
+  [0.13, -0.57, -0.318],
+  [-0.24, -0.473, -0.323],
+  [-0.48, -0.3, -0.32],
+  BAT2_RELAY,
+];
+const wingHarness = (side: number, tip: Vec3): Vec3[] => [
+  BREAKER_FEED,
+  [1.78, -0.445, -0.098],
+  [1.78, -0.55, side * 0.093],
+  [1.72, -0.603, side * 0.35],
+  ...[0.7, 1.2, 2, 3.3, 3.32, 4.5, 5.5, 5.68, 5.75, 5.78].map((z) => toVec3(wingP(side * z, 0.19))),
+  tip,
+];
+export const WING_HARNESS = { L: wingHarness(-1, LIGHTS.tipL), R: wingHarness(1, LIGHTS.tipR) };
+
+const run = (
+  key: string,
+  name: string,
+  pts: Vec3[],
+  note: string,
+  system?: "engine" | "lighting",
+  groups?: EngineGroup[],
+) =>
+  part(() => tubeGeo(pts, 0.006, 0.1), system ? ["electrical", system] : ["electrical"], {
     id: "parts.electrical-harness.part.005",
     instance: key,
-
+    groups,
     name,
     color: "#3E3A33",
-    note: note + " Routing schematic; positions and bundle radius approximate.",
+    note: note + " Routing schematic. Positions and bundle radius approximate.",
     pin: true,
   });
-for (const side of [-1, 1] as const)
+for (const side of ["L", "R"] as const)
   run(
-    `wing.${side}`,
-    `Wing harness (${side < 0 ? "LH" : "RH"})`,
-    [BREAKER_FEED, [1.56, -0.48, side * 0.35], ...[0.7, 1.2, 2, 3, 4, 4.6].map((z) => toVec3(wingP(side * z, 0.2, 0)))],
-    "Circuit-breaker panel to wing electrical loads: lights, pitot heat, stall warning, magnetic/OAT sensors, fuel quantity and flaps (POH 7-49–7-61, 7-69–7-76). A bundle depicts the wiring group, not each pin-to-pin circuit.",
+    side === "L" ? "wing.-1" : "wing.1",
+    `Wing harness (${side}H)`,
+    WING_HARNESS[side],
+    "Panel to the combined NAV and STROBE assembly on the fixed wingtip. Separate breakers on NON ESS BUS feed these two lighting circuits (POH 7-47–48, Fig 7-11).",
+    "lighting",
   );
 run(
   "tail",
   "Tail harness",
-  [
-    BREAKER_FEED,
-    [1.5, -0.49, -0.08],
-    [1, -0.5, -0.12],
-    [0.45, -0.49, -0.16],
-    [0, -0.44, -0.2],
-    [-0.48, -0.34, -0.25],
-    [-0.75, -0.22, -0.18],
-    [-1.2, -0.2, -0.08],
-  ],
-  "Breaker panel to empennage BAT2 and avionics bay behind FS222 (POH 7-49, 7-89). Individual data and power paths are shown separately.",
+  BAT2_CONTROL,
+  "The BAT 2 master controls the local relay beside the battery container aft of FS 222. The separate power cable connects that relay to ESS BUS 1 (POH 7-49, 7-55 and AMM 24-30 p. 5).",
 );
 run(
   "engine-sensors",
   "Engine sensor harness (firewall → GEA)",
-  [[2.6, -0.12, 0.38], [2.53, -0.06, 0.38], GEA_71],
-  "Engine sensors through firewall to GEA71/71B behind MFD (POH 7-36–7-43, 7-79). No unverified harness part number is assigned.",
+  ENGINE_SIGNAL,
+  "Engine sensors through the firewall to the GEA 71/71B behind the MFD (POH 7-36–43, 7-79).",
+  "engine",
+  ["sensors"],
 );
 run(
   "bolster",
   "Bolster master switch wiring",
   [
-    [2.23, -0.158, -0.36],
-    [2.35, -0.24, -0.45],
-    [2.55, -0.2, -0.45],
-    [MCU[0] - 0.04, MCU[1] - 0.03, MCU[2] - 0.06],
+    MASTER_SWITCH.bat1,
+    [2.26, -0.025, -0.3],
+    [2.37, -0.025, -0.3],
+    [2.37, -0.122, -0.34],
+    [2.56, -0.14, -0.36],
+    MCU_RELAY.bat1,
   ],
-  "BAT1/BAT2/ALT1/ALT2 master control wiring between bolster and MCU; AVIONICS controls its master relays (POH 7-55–7-56).",
+  "BAT 1 master to the battery contactor in the MCU (POH 7-55). BAT 2 and AVIONICS operate separate relays.",
 );

@@ -55,7 +55,7 @@ export const ALT_STATIC: Vec3 = [1.84, -0.3, -0.14];
 part(() => box(0.05, 0.05, 0.03), ["pitot"], {
   id: "parts.pitot.alternate-static-valve.004",
   pos: ALT_STATIC,
-  color: "#3A9448",
+  color: "#3A3D40",
   name: "Alternate static valve",
   note: "Console, right of pilot's leg (lower LH side of console): admits cabin pressure when normal static is blocked. Cabin heater/vent settings affect pressure; apply Section 5 airspeed and altitude corrections (POH 11934-005 7-70; AMM 12137-002 Rev A1 34-10 pp. 1–2, 12). Position approximate.",
   pin: true,
@@ -65,7 +65,7 @@ part(() => box(0.05, 0.05, 0.03), ["pitot"], {
 export const TRAPS: Record<"pitot" | "static" | "staticConsole", Vec3> = {
   pitot: [1.57, -0.625, -0.24],
   static: [1.08, -0.625, -0.26],
-  staticConsole: [2.02, -0.5, -0.16],
+  staticConsole: [2.02, -0.482, -0.082],
 };
 const TRAP_SIZE = 0.05;
 const trapNote = (line: "pitot" | "static") =>
@@ -173,7 +173,7 @@ part(() => cyl(0.03, 0.006, "z"), ["pitot"], {
   name: "Alternate static knob",
   note: "Console-mounted valve knob; admits cabin static pressure (POH 11934-005 7-70; AMM 12137-002 Rev A1 Fig 34-10-1 p. 20). Shape approximate.",
 });
-export const PITOT_HEAT_SENSOR: Vec3 = [1.72, -0.5, -0.2];
+export const PITOT_HEAT_SENSOR: Vec3 = [1.72, -0.545, -0.2];
 part(() => box(0.03, 0.02, 0.02), ["pitot"], {
   id: "parts.pitot.pitot-heat-current-sensor.014",
   pos: PITOT_HEAT_SENSOR,
@@ -186,7 +186,9 @@ part(
   () =>
     tubeGeo(
       [
-        [1.78, -0.42, -0.16],
+        [1.78, -0.42, -0.13],
+        [1.77, -0.44, -0.103],
+        [1.75, -0.535, -0.108],
         PITOT_HEAT_SENSOR,
         [1.6, -0.6, -0.26],
         wingP(-0.7, 0.22, 0),

@@ -13,7 +13,7 @@ import * as THREE from "three";
 import { fuselageOpenings } from "@/lib/fuselage-openings";
 import { studyDoor } from "@/lib/doors";
 import { densify, finSurface, fuselage, liftingSurface, roundPoly, type Ring } from "@/lib/geometry";
-import { clamp, lerp } from "@/lib/math";
+import { D2R, clamp, lerp } from "@/lib/math";
 
 export { box, cyl, sph, tubeGeo, pantGeo, loft, af } from "@/lib/geometry";
 
@@ -58,19 +58,38 @@ export const inFus = FUSE.inside;
 export const planeRing = FUSE.plate;
 export const sectionSlab = FUSE.slab;
 
-/* ---------- wing: root buried at z 0.35, rounded tip from z 5.2, ~5° dihedral ---------- */
+// Early G6 steps mount below the baggage floor. Lamps sit above the treads
+// (POH 7-61, AMM 53-20 Fig 53-20-2). Fit the support to the modeled belly.
+export function entryStep(side: number) {
+  const base = new THREE.Vector3(0.05, FUSE.lowerSkinY(0.05, side * 0.39), side * 0.39);
+  const tread = new THREE.Vector3(-0.065, -0.84, side * 0.67);
+  return { base, tread, lamp: onSkin(tread.x, -0.39, side) };
+}
+
+/* ---------- wing: AMM 12137-002 6-00 pp. 2, 6, 8 and POH Fig 1-1 ---------- */
 export const WR = 0.35,
-  WTIP = 5.84,
+  WTIP = 229.5 * 0.0254, // Fig 6-00-2, BL at the tip. POH span includes position lights.
   WSPAN = WTIP - WR;
+const dihedral = Math.tan(5.5 * D2R);
+// Spans from 6-00 p. 2, inboard edges fitted to the POH plan view.
+export const FLAP_IN = 0.94,
+  FLAP_OUT = FLAP_IN + 8.8 * 0.3048;
+export const AIL_IN = 3.68,
+  AIL_OUT = AIL_IN + 4.7 * 0.3048;
+export const TIP_STATIONS = [5.55, 5.65, 5.72, 5.78, 5.81, 5.824, WTIP];
+// Short leading-edge step at the cuff (POH Fig 1-1, AMM 57-20). Its depth and
+// transition are visual fits. Keep the aft edge and the flap hinge straight.
+export const CUFF = [3.3, 3.32] as const;
+const cuffInset = (z: number) =>
+  0.045 * clamp((Math.abs(z) - WR) / (CUFF[0] - WR), 0, 1) * clamp((CUFF[1] - Math.abs(z)) / (CUFF[1] - CUFF[0]), 0, 1);
 const tipCut = (z: number) => {
-  const a = Math.abs(z);
-  // POH Fig 1-1: nearly straight LE until the last 0.29 m, then a rounded end cap.
-  const u = clamp((a - 5.55) / (WTIP - 5.55), 0, 1);
-  return 0.76 * (1 - Math.sqrt(Math.max(0, 1 - u * u)));
+  const u = clamp((Math.abs(z) - TIP_STATIONS[0]) / (WTIP - TIP_STATIONS[0]), 0, 1);
+  return 0.72 * (1 - Math.sqrt(1 - u ** 3));
 };
-export const wLE = (z: number) => 1.75 - (Math.abs(z) - WR) * 0.025 - tipCut(z);
-export const wC = (z: number) => 1.5 - ((Math.abs(z) - WR) / WSPAN) * 0.7 - tipCut(z);
-export const wY = (z: number) => -0.6 + (Math.abs(z) - WR) * 0.09;
+export const wLE = (z: number) => 1.76 - (Math.abs(z) - WR) * 0.027 - tipCut(z) - cuffInset(z);
+export const wC = (z: number) => 1.52 - ((Math.abs(z) - WR) / WSPAN) * 0.715 - tipCut(z) - cuffInset(z);
+export const wHinge = (z: number) => 0.75 - (0.25 * cuffInset(z)) / wC(z);
+export const wY = (z: number) => -0.617 + (Math.abs(z) - WR) * dihedral;
 export const wT = (z: number) => 0.15 - ((Math.abs(z) - WR) / WSPAN) * 0.04;
 const WING = liftingSurface({ le: wLE, chord: wC, y: wY, t: wT, m: 0.02 });
 
@@ -79,15 +98,15 @@ export const wingP = WING.p;
 export const wingSec = WING.sec;
 
 /*
- * ---------- horizontal tail: planform scaled from AMM 13773-002 Fig 6-00-2 (SR22/SR22T; the SR20 POH Fig 1-1 plan view
- * shows the same shape): LE FS 294.5 at BL 10 to 301.3 at BL 70, TE FS 324.3 to 321.3, tip at BL 77.3 ----------
+ * ---------- horizontal tail: BL 77.3 tip and BL 72 hinge from SR20 AMM 12137-002 Figs 6-00-2/5.
+ * Longitudinal fit retained from SR22/SR22T AMM 13773-002 Fig 6-00-2 and SR20 POH Fig 1-1: LE FS 294.5 at BL 10 to 301.3 at BL 70, TE FS 324.3 to 321.3, tip at BL 77.3 ----------
  */
 export const SY = -0.02,
-  SSPAN = 1.963,
+  SSPAN = 77.3 * 0.0254,
   /** Elevator chord fraction: a straight, unswept hinge line at FS 315.2 (AMM Fig 6-00-2). */
   EF = 0.694;
 /** Elevator tip (horn balance): outboard of HZ (BL 72) the elevator is full chord with a rounded leading corner (AMM Fig 55-20-2). */
-export const HZ = 1.83;
+export const HZ = 72 * 0.0254;
 /** How far the rounded elevator tip cuts back the leading edge outboard of HZ (the trailing edge stays straight). */
 const hTip = (z: number) => {
   const a = Math.abs(z);

@@ -3,7 +3,7 @@
 import * as THREE from "three";
 import { loft, mergeGeos } from "@/lib/geometry";
 import { clamp, lerp, toVec3 } from "@/lib/math";
-import { WR, wingP, wingSec } from "./geometry";
+import { CUFF, WR, wingP, wingSec } from "./geometry";
 
 export const ws = (inches: number) => inches * 0.0254;
 export const TANK_CHORD = [0.3, 0.6] as const;
@@ -29,9 +29,17 @@ function band(z: number, c0: number, c1: number, bottom: number, top: number) {
 
 // Three convex lofts leave the C open. A fan cap across a concave section would close the channel.
 export function mainSpar() {
-  const half = [WR, inner, outer, ws(213), 5.55, 5.7, 5.78];
+  const half = [WR, ws(27.25), inner, ...CUFF, outer, ws(213), 5.55, 5.7, 5.78];
   const stations = [...half.map((z) => -z).reverse(), ...half];
-  const strip = (c0: number, c1: number, h0: number, h1: number) => loft(stations.map((z) => band(z, c0, c1, h0, h1)));
+  // The belly closeout sits above the extrapolated lower wing skin. Taper
+  // the carry-through to fit the cabin, returning to full depth at the first rib.
+  const strip = (c0: number, c1: number, h0: number, h1: number) =>
+    loft(
+      stations.map((z) => {
+        const depth = Math.abs(z) <= WR ? 0.8 : 1;
+        return band(z, c0, c1, h0 * depth, h1 * depth);
+      }),
+    );
   return mergeGeos([
     strip(front - 0.009, front, -0.82, 0.82),
     strip(front - 0.065, front, 0.82, 0.94),
@@ -53,7 +61,7 @@ export function rearWeb(side: number) {
   return loft([
     end.map((p) => p.add(offset)),
     band(side * 0.44, 0.86, 0.872, -0.65, 0.65),
-    ...[ws(27.25), ws(37), inner, outer, ws(213), 5.55, 5.7, 5.78].map((span) => {
+    ...[ws(27.25), ws(37), inner, ...CUFF, outer, ws(213), 5.55, 5.7, 5.78].map((span) => {
       const chord = rearWebChord(span);
       return band(side * span, chord, chord + 0.012, -0.92, 0.92);
     }),
@@ -103,7 +111,7 @@ export function wingRib(z: number, c0: number, c1: number, type: "solid" | "baff
 }
 
 export function wingFuelVolume(side: number) {
-  return loft([inner, ...BAFFLES.map((b) => b.z), outer].map((z) => wingSec(side * z, front, rear, 0.85)));
+  return loft([inner, ...BAFFLES.map((b) => b.z), ...CUFF, outer].map((z) => wingSec(side * z, front, rear, 0.85)));
 }
 
 const FILLER_SPAN = 2.7;

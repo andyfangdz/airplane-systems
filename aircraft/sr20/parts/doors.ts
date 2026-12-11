@@ -1,6 +1,7 @@
 /** SR20 G6 door mechanisms: POH 11934-005 7-26, 7-33; AMM 12137-002 RA/A1 ch. 52.
  * Door hardware rides with the shared hinged-panel assembly; installation coordinates remain illustrative. */
-import { densify } from "@/lib/geometry";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { densify, mergeGeos } from "@/lib/geometry";
 import { toVec3, type Vec3 } from "@/lib/math";
 import { DOOR, BAGGAGE_DOOR, box, cyl, onSkin, tubeGeo } from "../geometry";
 import { part } from "./catalogue";
@@ -75,26 +76,43 @@ for (const side of [-1, 1]) {
     pin: side < 0,
     note: "Catcher/diverter mounted on top of the forward gas-strut attach bracket, positioned to capture the strut rod end (AMM 52-10 p. 17). Schematic form and position.",
   });
-  part(() => box(0.3, 0.035, 0.08), ["doors", "cabin"], {
-    id: "parts.doors.cabin-door-armrest.005",
-    instance: [side],
-    pos: doorHardwarePoint(1.3, -0.075, side, 0.055),
-    color: "#837C70",
-    name: "Cabin door armrest",
-    pin: side < 0,
-    pinIn: ["doors"],
-    note: "Front-seat armrest integral to each cabin door. The inside handle nests flush into it when latched; when unlatched the lever projects upward into the occupant's forearm as a tactile indication (POH 7-33; AMM 52-10 p. 1). Dimensions approximate.",
-  });
-  part(() => box(0.13, 0.014, 0.018), ["doors", "cabin"], {
-    id: "parts.doors.interior-cabin-door-handle.006",
-    instance: [side],
-    pos: handle,
-    color: "#D9DEE1",
-    name: "Interior cabin door handle",
-    pin: side < 0,
-    pinIn: ["doors"],
-    note: "Centered beneath the window, in the door armrest. Lifting either handle operates the pull cable and linkage to release both upper and lower aft latches; either handle can also draw a partly closed door into positive engagement (AMM 52-10 p. 1, Fig 52-10-3). Handle travel and dimensions approximate.",
-  });
+  part(
+    () =>
+      mergeGeos([
+        new RoundedBoxGeometry(0.462, 0.076, 0.052, 2, 0.024).translate(0, -0.016, -side * 0.009),
+        new RoundedBoxGeometry(0.334, 0.038, 0.066, 2, 0.016).translate(0, -0.002, -side * 0.019),
+      ]),
+    ["doors", "cabin"],
+    {
+      id: "parts.doors.cabin-door-armrest.005",
+      instance: [side],
+      pos: doorHardwarePoint(1.3, -0.075, side, 0.055),
+      color: "#3C393A",
+      name: "Cabin door armrest",
+      pin: side < 0,
+      pinIn: ["doors"],
+      note: "Front-seat armrest integral to each cabin door. The inside handle nests flush into it when latched; when unlatched the lever projects upward into the occupant's forearm as a tactile indication (POH 7-33; AMM 52-10 p. 1). Dimensions approximate.",
+    },
+  );
+  // The inboard end of the handle pivots at the cable pickup in the armrest.
+  part(
+    () =>
+      mergeGeos([
+        cyl(0.011, 0.036, "z", 16).translate(0, 0, -side * 0.014),
+        new RoundedBoxGeometry(0.125, 0.016, 0.029, 2, 0.007).translate(0.053, 0, -side * 0.033),
+      ]),
+    ["doors", "cabin"],
+    {
+      id: "parts.doors.interior-cabin-door-handle.006",
+      instance: [side],
+      pos: handle,
+      color: "#8B8B8A",
+      name: "Interior cabin door handle",
+      pin: side < 0,
+      pinIn: ["doors"],
+      note: "Centered beneath the window, in the door armrest. Lifting either handle operates the pull cable and linkage to release both upper and lower aft latches; either handle can also draw a partly closed door into positive engagement (AMM 52-10 p. 1, Fig 52-10-3). Handle travel and dimensions approximate.",
+    },
+  );
   part(() => box(0.15, 0.026, 0.008), ["doors"], {
     id: "parts.doors.exterior-cabin-door-handle.007",
     instance: [side],
@@ -126,22 +144,61 @@ for (const side of [-1, 1]) {
       pin: side < 0,
       note: "Rear-perimeter latch operated through the handle actuation assembly, pull cable and linkage. It engages its jamb pin and provides slam-catch or manually commanded draw-in engagement (AMM 52-10 p. 1, Fig 52-10-3). The POH calls these latching pins in frame receptacles (7-33). Size and latch stations approximate.",
     });
-  part(() => tubeGeo([handle, doorHardwarePoint(1.05, 0.08, side), latchU], 0.003, 0), ["doors"], {
-    id: "parts.doors.cabin-door-latch-pull-cable.010",
-    instance: [side],
-    name: "Cabin door latch pull cable",
-    pin: side < 0,
-    color: "#C9A755",
-    note: "Handle assembly to upper latch pull-cable branch; lower latch also uses a link/gearbox connection (AMM 52-10 p. 1, Fig 52-10-3). Cable path, bends and thickness schematic; no powered flow is implied.",
-  });
-  part(() => tubeGeo([handle, doorHardwarePoint(1.05, -0.2, side), latchL], 0.005, 0), ["doors"], {
-    id: "parts.doors.cabin-door-lower-latch-linkage.011",
-    instance: [side],
-    name: "Cabin door lower latch linkage",
-    pin: side < 0,
-    color: "#C9A755",
-    note: "Lower gearbox/link branch connects the handle actuation assembly to the lower latch. Rod-end/link adjustment sets the inside-handle angle and flushness with the armrest (AMM 52-10 pp. 20–21, Fig 52-10-3). Routing and dimensions schematic.",
-  });
+  // Follow the panel curvature below the window and up the aft stile.
+  // A straight chord to the upper latch crosses the glazing and bows into the cabin.
+  const latchRun = (bends: number[][], end: Vec3) => [
+    handle,
+    ...densify([[1.28, -0.04], ...bends], 0.04, false).map(([x, y]) => doorHardwarePoint(x, y, side, 0.022)),
+    end,
+  ];
+  part(
+    () =>
+      tubeGeo(
+        latchRun(
+          [
+            [1.08, -0.015],
+            [0.914, 0.022],
+            [0.874, 0.084],
+            [0.865, 0.485],
+          ],
+          latchU,
+        ),
+        0.003,
+        0,
+      ),
+    ["doors"],
+    {
+      id: "parts.doors.cabin-door-latch-pull-cable.010",
+      instance: [side],
+      name: "Cabin door latch pull cable",
+      pin: side < 0,
+      color: "#C9A755",
+      note: "Handle assembly to upper latch pull-cable branch; lower latch also uses a link/gearbox connection (AMM 52-10 p. 1, Fig 52-10-3). Cable path, bends and thickness schematic; no powered flow is implied.",
+    },
+  );
+  part(
+    () =>
+      tubeGeo(
+        latchRun(
+          [
+            [1.05, -0.2],
+            [0.89, -0.25],
+          ],
+          latchL,
+        ),
+        0.005,
+        0,
+      ),
+    ["doors"],
+    {
+      id: "parts.doors.cabin-door-lower-latch-linkage.011",
+      instance: [side],
+      name: "Cabin door lower latch linkage",
+      pin: side < 0,
+      color: "#C9A755",
+      note: "Lower gearbox/link branch connects the handle actuation assembly to the lower latch. Rod-end/link adjustment sets the inside-handle angle and flushness with the armrest (AMM 52-10 pp. 20–21, Fig 52-10-3). Routing and dimensions schematic.",
+    },
+  );
 }
 part(
   () =>

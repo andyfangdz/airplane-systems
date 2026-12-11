@@ -7,6 +7,7 @@
 import type { FlowSpec } from "@/lib/catalogue";
 import { V, toV, toVec3, type Vec3 } from "@/lib/math";
 import { cabinHarness } from "@/lib/cabinRouting";
+import { panelRise, probeWire, underSpar, wingWire } from "./wiring";
 import { TANK_SPAN, senderPivot } from "./wing-installation";
 import { FW, FUSE, wingP } from "./geometry";
 import { ENGINE_FUEL_PUMP, INDUCTION_PLENUM } from "./engine-anchors";
@@ -92,11 +93,16 @@ for (const s of [-1, 1]) {
       `fuelQty${side}${i + 1}`,
       [
         senderPivot(s, i === 1),
-        wingP(s * (z + (i === 1 ? 0.06 : -0.06)), 0.64),
+        wingWire(s * (z + (i === 1 ? 0.07 : -0.09)), 0.48, 0.48),
+        wingWire(s * (z + (i === 1 ? 0.07 : -0.09)), 0.665, 0.42),
+        ...(i === 1 ? [wingWire(s * 2.0, 0.664, 0.45)] : []),
         wingP(s * 0.99, 0.72),
         wingP(s * 0.62, 0.72),
-        [1.65, -0.56, s * 0.31],
-        [2.42, -0.2, s * 0.31],
+        [0.76, -0.59, s * 0.47],
+        ...underSpar(s * (0.12 + i * 0.02)),
+        [1.75, -0.6, s * 0.26],
+        ...panelRise(s * (0.235 + i * 0.012)),
+        [2.38, -0.14, GEA_71[2]],
         GEA_71,
       ],
       {
@@ -115,7 +121,7 @@ add(
   "fuelMain",
   [
     FUEL_SELECTOR,
-    [1.4, -0.62, 0.08],
+    [FUEL_SELECTOR[0] + 0.06, -0.62, 0.08],
     [1.95, -0.62, 0.24],
     [2.3, -0.645, 0.25],
     [2.5, -0.655, 0.25],
@@ -147,9 +153,9 @@ for (const [key, pts] of [
     note: "Drain hoses to bottom-centre firewall manifold; induction plenum has a check valve. Dry drain plumbing is static, separate from fuel supply (AMM 12137-002 Rev A1 28-20 p. 2, Fig 28-20-1 p. 5; POH 11934-005 8-17). Routing approximate.",
   });
 
-export const PITOT_BRANCH: Vec3 = [2.15, -0.32, -0.22];
-export const STATIC_BRANCH: Vec3 = [1.91, -0.4, -0.16];
-export const STATIC_INSTRUMENT_TEE: Vec3 = [2.24, -0.23, -0.22];
+export const PITOT_BRANCH: Vec3 = [2.395, -0.126, -0.22];
+export const STATIC_BRANCH: Vec3 = [1.91, -0.4, -0.087];
+export const STATIC_INSTRUMENT_TEE: Vec3 = [2.365, -0.105, -0.196];
 const pressure = (key: string, pts: FlowSpec["pts"], name: string, note: string, options: Partial<FlowSpec> = {}) =>
   add(key, pts, {
     sys: ["pitot"],
@@ -169,7 +175,8 @@ pressure(
     wingP(-3.9, 0.68),
     wingP(-1, 0.72),
     TRAPS.pitot,
-    [1.9, -0.56, -0.24],
+    [1.9, -0.59, -0.24],
+    ...panelRise(-0.216),
     PITOT_BRANCH,
   ],
   "Pitot pressure line",
@@ -183,7 +190,7 @@ pressure(
 );
 pressure(
   "pitotAdahrs2",
-  [PITOT_BRANCH, [2.29, -0.18, -0.03], ADAHRS_2],
+  [PITOT_BRANCH, [2.395, -0.1, -0.03], ADAHRS_2],
   "ADAHRS 2 pitot branch",
   "Separate pressure branch to optional second air data computer; shared external source (POH 11934-005 Fig 7-16 p. 7-72).",
 );
@@ -209,7 +216,8 @@ pressure(
     ...cabinHarness(FUSE, STATIC_TEE, TRAPS.static, 2.39, -1).map((p) =>
       p === TRAPS.static || p[1] >= TRAPS.static[1] + 0.012 ? p : ([p[0], TRAPS.static[1] + 0.012, p[2]] as Vec3),
     ),
-    [1.5, -0.57, -0.26],
+    [1.66, -0.57, -0.184],
+    [1.85, -0.55, -0.087],
     STATIC_BRANCH,
   ],
   "Floor static pressure line",
@@ -224,7 +232,7 @@ pressure(
 );
 pressure(
   "staticConsole",
-  [STATIC_BRANCH, TRAPS.staticConsole, STATIC_INSTRUMENT_TEE],
+  [STATIC_BRANCH, TRAPS.staticConsole, [2.17, -0.43, -0.054], [2.24, -0.131, -0.054], STATIC_INSTRUMENT_TEE],
   "Console static pressure line",
   "Forward static plumbing through second low-point trap to instrument tee (AMM 12137-002 Rev A1 34-10 p. 12).",
 );
@@ -236,7 +244,7 @@ pressure(
 );
 pressure(
   "staticAdahrs2",
-  [STATIC_INSTRUMENT_TEE, [2.3, -0.15, -0.03], ADAHRS_2],
+  [STATIC_INSTRUMENT_TEE, [2.365, -0.1, -0.03], ADAHRS_2],
   "ADAHRS 2 static branch",
   "Optional second ADC uses a separate branch from the common static system (POH 11934-005 Fig 7-16 p. 7-72).",
 );
@@ -256,19 +264,15 @@ for (const [i, probe, adc] of [
   [1, OAT_1, ADAHRS_1],
   [2, OAT_2, ADAHRS_2],
 ] as const)
-  add(
-    `oat${i}`,
-    [probe, wingP(probe[2], 0.66), wingP(3.9, 0.66), wingP(0.7, 0.72), [1.6, -0.56, 0.29], [2.35, -0.12, 0.19], adc],
-    {
-      sys: ["pitot", "avionics"],
-      r: 0.004,
-      count: 4,
-      color: "#C8399F",
-      pcolor: "#EDAEED",
-      name: `OAT ${i} → ADAHRS ${i}`,
-      note: "RH-wing temperature probe connects directly to its ADC; signal particles are explanatory, not pneumatic (POH 11934-005 7-76; AMM 12137-002 Rev A1 34-10 p. 2). Harness route approximate.",
-    },
-  );
+  add(`oat${i}`, probeWire(probe, adc, i === 1 ? 0.65 : 0.67), {
+    sys: ["pitot", "avionics"],
+    r: 0.004,
+    count: 4,
+    color: "#C8399F",
+    pcolor: "#EDAEED",
+    name: `OAT ${i} → ADAHRS ${i}`,
+    note: "RH-wing temperature probe connects directly to its ADC; signal particles are explanatory, not pneumatic (POH 11934-005 7-76; AMM 12137-002 Rev A1 34-10 p. 2). Harness route approximate.",
+  });
 add("stallSignal", [STALL_SWITCH, STALL_CONNECTOR], {
   sys: ["pitot", "avionics"],
   r: 0.004,

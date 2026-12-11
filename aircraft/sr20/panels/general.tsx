@@ -75,13 +75,22 @@ export function Overview() {
           <a href="https://www.palomaraviation.com/pdf/sr20-g6-poh.pdf" target="_blank" rel="noreferrer">
             Cirrus SR20 POH 11934-005
           </a>{" "}
-          — Reissue A with Revision A1 pages; Sections 2, 4, 7 and 8.
+          — Reissue A with Revision A1 pages. See the{" "}
+          <a href="https://www.palomaraviation.com/pdf/sr20-g6-poh.pdf#page=14" target="_blank" rel="noreferrer">
+            dimensioned three-view
+          </a>{" "}
+          in Figure 1-1 and Sections 2, 4, 7 and 8.
         </li>
         <li>
           <a href="https://www.scribd.com/document/600081303/AMM-RA1" target="_blank" rel="noreferrer">
             SR20 maintenance manual 12137-002
           </a>{" "}
-          — Reissue A, Revision A1; component identities and system connections. Detailed positions are approximate.
+          — Reissue A, Revision A1. Chapter 6 covers dimensions and surface travel. Chapters 32, 53 and 57 cover landing
+          gear, fuselage and wings. The study model approximates hardware positions. See{" "}
+          <a href="https://techpubs.cirrusaircraft.com/" target="_blank" rel="noreferrer">
+            Cirrus Technical Publications
+          </a>{" "}
+          for current manuals.
         </li>
         <li>
           <a href="https://static.garmin.com/pumac/190-02183-01_A.pdf" target="_blank" rel="noreferrer">
@@ -170,6 +179,8 @@ export function Airframe() {
       </p>
       <Facts
         rows={[
+          ["Span over lights", "38.3 ft (POH Fig 1-1)"],
+          ["Wing dihedral", "5.5° (AMM 6-00 p. 2)"],
           ["Cabin", "FS 100 firewall → FS 222 bulkhead"],
           ["Seats", "Pilot + up to 4 passengers"],
           ["Wing attach", "4 points: 2 under front seats, 2 at sidewall aft of rear seats"],

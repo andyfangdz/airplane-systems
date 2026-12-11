@@ -4,6 +4,7 @@
 import type { FlowSpec } from "@/lib/catalogue";
 import type { Vec3 } from "@/lib/math";
 import { cabinHarness } from "@/lib/cabinRouting";
+import { underSpar } from "./wiring";
 import { FUSE } from "./geometry";
 import type { Elec, Sim } from "./model";
 import { cabinOperation } from "./environment";
@@ -109,9 +110,18 @@ air(
   AIR,
   0.022,
 );
+// The RH underfloor supply and return ducts turn up at the firewall,
+// forward of the copilot pedals. Keep their full bores below the floor.
+const airRiser = (z: number): Vec3[] => [
+  [2.26, -0.57, z],
+  [2.47, -0.57, z],
+  [2.565, -0.56, z],
+  [2.565, -0.48, z],
+  [2.565, -0.18, z],
+];
 air(
   "toMan",
-  [CABIN_AIR_COUPLER, [2.46, -0.3, 0.24], [2.47, -0.15, 0.19], MANIFOLD],
+  [CABIN_AIR_COUPLER, [2.568, -0.35, 0.36], [2.568, -0.17, 0.36], [2.5, -0.134, 0.19], MANIFOLD],
   "Direct ventilation duct",
   "Ventilation path from the firewall coupler to the manifold when refrigeration is not selected (POH7-65). The optional fan branch is shown separately; duct routing schematic.",
   AIR,
@@ -119,7 +129,14 @@ air(
 );
 air(
   "toEvap",
-  [CABIN_AIR_COUPLER, [2.3, -0.55, 0.4], [1.8, -0.58, 0.42], AC.evaporator],
+  [
+    CABIN_AIR_COUPLER,
+    [2.57, -0.54, 0.397],
+    [2.5, -0.556, 0.397],
+    [2.3, -0.57, 0.39],
+    [1.8, -0.58, 0.39],
+    AC.evaporator,
+  ],
   "Evaporator supply duct",
   "Cabin air coupler duct to optional under-RH-seat evaporator (POH7-65; AMM21-40p7;21-50Fig21-50-1sheet6).",
   AIR,
@@ -127,7 +144,7 @@ air(
 );
 air(
   "fanDuct",
-  [BLOWER, [1.6, -0.56, 0.22], [2.22, -0.39, 0.23], MANIFOLD],
+  [BLOWER, [1.6, -0.58, 0.22], ...airRiser(0.266), MANIFOLD],
   "Blower ventilation duct",
   "Optional blower air to manifold without active refrigeration; simplified parallel visualization of the Fig7-13 fan path. No exact bypass-valve geometry inferred.",
   AIR,
@@ -135,7 +152,7 @@ air(
 );
 air(
   "evapOut",
-  [AC.evaporator, [1.6, -0.52, 0.36], [2.18, -0.36, 0.26], MANIFOLD],
+  [AC.evaporator, [1.6, -0.574, 0.36], ...airRiser(0.442), MANIFOLD],
   "Evaporator outlet duct",
   "Cooled air ducted forward to the distribution manifold (POH7-66;AMM21-50p1). Routing approximate.",
   COLD,
@@ -171,7 +188,7 @@ for (const [side, suffix] of [
   );
   air(
     "arm" + suffix,
-    cabinHarness(FUSE, MANIFOLD, PAX_PANEL_VENT(side), 2.48, side, 0.035),
+    cabinHarness(FUSE, MANIFOLD, PAX_PANEL_VENT(side), 2.544, side, 0.035),
     "Passenger panel-vent duct",
     "Direct branch along cabin side trim to chest-height passenger outlet (POH7-65;AMM21-20).",
     AIR,
@@ -181,7 +198,7 @@ for (const [side, suffix] of [
   );
   air(
     side < 0 ? "floorF" : "floorF2",
-    [FLOOR_BUTTERFLY, [2.4, -0.22, side * 0.2], CREW_FLOOR_VENT(side)],
+    [FLOOR_BUTTERFLY, [2.4, -0.18, side * 0.2], [2.32, -0.195, side * 0.32], CREW_FLOOR_VENT(side)],
     "Crew floor duct",
     "Floor butterfly branch to adjustable kick-plate outlet (POH7-65–66).",
     AIR,
@@ -189,7 +206,16 @@ for (const [side, suffix] of [
   );
   air(
     side < 0 ? "floorR" : "floorR2",
-    [FLOOR_BUTTERFLY, [1.8, -0.61, side * 0.18], [0.7, -0.55, side * 0.49], PAX_FLOOR_VENT(side)],
+    [
+      FLOOR_BUTTERFLY,
+      [2.555, -0.22, side * 0.067],
+      [2.555, -0.565, side * 0.067],
+      [2.4, -0.58, side * 0.08],
+      [1.8, -0.61, side * 0.1],
+      ...underSpar(side * 0.073).reverse(),
+      [0.7, -0.55, side * 0.49],
+      PAX_FLOOR_VENT(side),
+    ],
     "Passenger floor duct",
     "Floor butterfly branch to fixed foot-warmer diffuser in rear side trim (POH7-65–66).",
     AIR,
@@ -276,7 +302,15 @@ F.push({
 });
 F.push({
   key: "eltRemote",
-  pts: [ELT_REMOTE, [1.8, -0.57, -0.17], [0.5, -0.62, -0.17], [-0.5, -0.4, 0.13], ELT_POS],
+  pts: [
+    ELT_REMOTE,
+    [1.92, -0.44, -0.09],
+    [1.88, -0.57, -0.09],
+    ...underSpar(-0.12).reverse(),
+    [0.5, -0.62, -0.17],
+    [-0.5, -0.4, 0.13],
+    ELT_POS,
+  ],
   sys: ["cabin", "caps"],
   name: "ELT remote control cable",
   note: "Artex ELT1000 transmitter to ON–ARM/OFF–TEST panel/LED (POH7-92–94,Fig7-21;AMM25-60p1). Schematic signal route, not an aircraft-bus power feed.",

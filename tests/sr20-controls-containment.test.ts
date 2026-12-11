@@ -5,9 +5,10 @@ import { CAT } from "@/aircraft/sr20/parts";
 import { GEAR_CONTROLS_DEPTH_FLOWS } from "@/aircraft/sr20/gear-controls-depth-flow";
 import { live } from "@/aircraft/sr20/model";
 import { useSR20 } from "@/aircraft/sr20/store";
-import { brakePressurePath } from "@/aircraft/sr20/parts/gear";
+import { brakeTemperatureSensor, mainStrutPath } from "@/aircraft/sr20/parts/gear";
 import { curveOf } from "@/lib/geometry";
 import { insideSR20Airframe } from "./sr20-airframe-helpers";
+import { namedPart, partBounds } from "./placement-helpers";
 
 const internal = new Set([
   "Brake fluid reservoir",
@@ -52,6 +53,33 @@ const internal = new Set([
 ]);
 
 describe("SR20 G6 internal gear/control containment", () => {
+  it("keeps the flap drive and proximity sensors beneath the floor throughout travel (AMM 27-50)", () => {
+    const floor = partBounds(namedPart(CAT, "Cabin floor covering")).min.y;
+    const drive = CAT.parts.filter((p) => p.sys.includes("flaps") && internal.has(p.name!));
+    const saved = live.flapAng;
+    try {
+      for (const part of drive) {
+        const mesh = new THREE.Mesh(part.geo());
+        const initial = mesh.geometry;
+        mesh.position.set(...(part.pos ?? [0, 0, 0]));
+        try {
+          for (let angle = 0; angle <= 32; angle++) {
+            live.flapAng = angle;
+            part.anim?.(mesh, 0);
+            const top = new THREE.Box3().setFromObject(mesh, true).max.y;
+            expect(top, `${part.name} at ${angle}°`).toBeLessThan(floor);
+          }
+        } finally {
+          if (mesh.geometry !== initial) mesh.geometry.dispose();
+          initial.dispose();
+          (mesh.material as THREE.Material).dispose();
+        }
+      }
+    } finally {
+      live.flapAng = saved;
+    }
+  });
+
   it("contains complete internal hardware envelopes, including cap and wing-sector keepers", () => {
     for (const part of CAT.parts.filter((p) => internal.has(p.name!))) {
       expect(part.parent, part.name).toBeUndefined();
@@ -129,11 +157,10 @@ describe("SR20 G6 internal gear/control containment", () => {
   it("routes brake temperature leads through the gear leg and wing entry instead of an exposed caliper-to-cabin chord", () => {
     for (const side of [-1, 1]) {
       const f = GEAR_CONTROLS_DEPTH_FLOWS.find((f) => f.key === "brakeTemp" + (side < 0 ? "L" : "R"))!;
-      const leg = brakePressurePath(side).slice(4).reverse();
+      const [entry, exit, leg] = mainStrutPath(side);
       expect(f.ext).toBe(true);
-      expect(f.pts.slice(0, leg.length)).toEqual(leg);
-      const entry = new THREE.Vector3(...brakePressurePath(side)[3]);
-      expect(insideSR20Airframe(entry)).toBe(true);
+      expect(f.pts.slice(0, 4)).toEqual([brakeTemperatureSensor(side), leg, exit, entry]);
+      expect(insideSR20Airframe(new THREE.Vector3(...entry))).toBe(true);
     }
   });
 });

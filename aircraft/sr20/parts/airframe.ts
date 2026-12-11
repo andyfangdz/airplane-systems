@@ -2,7 +2,27 @@ import { sidePaintUV } from "@/lib/livery";
 import { TAIL_PAINT_BOX, paintTail } from "../geometry";
 /** Airframe shells: fuselage, spinner, wings, trailing edges, stabilizers and fin. */
 import * as THREE from "three";
-import { EF, HZ, WR, finCut, finHs, finSec, fuselageGeo, loft, stabSec, wingSec } from "../geometry";
+import {
+  AIL_IN,
+  AIL_OUT,
+  CUFF,
+  FLAP_IN,
+  FLAP_OUT,
+  TIP_STATIONS,
+  wHinge,
+  FW,
+  EF,
+  HZ,
+  WR,
+  finCut,
+  finHs,
+  finSec,
+  fuselageGeo,
+  loft,
+  stabSec,
+  wingSec,
+} from "../geometry";
+import { CRANK_Y } from "../engine-anchors";
 import { shell, sided } from "./catalogue";
 
 /* ---------- airframe shells ---------- */
@@ -15,28 +35,31 @@ shell(
 );
 shell(
   () => {
+    // Spinner tip at FS 38.3 (SR20 AMM Fig 6-00-2). N800KP has a dark,
+    // tapered spinner concentric with the crankshaft.
+    const length = FW + (100 - 38.3) * 0.0254 - 3.74;
     const pts: THREE.Vector2[] = [];
     for (let i = 0; i <= 16; i++) {
       const t = i / 16;
-      pts.push(new THREE.Vector2(0.155 * Math.sqrt(Math.max(0, 1 - t * t)), t * 0.42));
+      pts.push(new THREE.Vector2(0.155 * (1 - t ** 1.55) ** 0.78, t * length));
     }
     const g = new THREE.LatheGeometry(pts, 32);
     g.rotateZ(-Math.PI / 2);
-    g.translate(3.74, -0.13, 0);
+    g.translate(3.74, CRANK_Y, 0);
     return g;
   },
   "Spinner",
   "Covers the constant-speed propeller hub.",
   false,
   "parts.airframe.spinner.002",
-);
-const wingSpanSt = [WR, 0.9, 1.6, 2.4, 3.2, 4.0, 4.6, 5.2, 5.45, 5.65, 5.78, 5.81, 5.83, 5.84];
+).finish = "graphite";
+const wingSpanSt = [WR, FLAP_IN, 1.8, 2.7, ...CUFF, FLAP_OUT, AIL_IN, 4.3, AIL_OUT, 5.2, ...TIP_STATIONS];
 [1, -1].forEach((s) => {
   shell(
     () =>
       loft(
         sided(
-          wingSpanSt.map((z) => wingSec(s * z, 0, 0.75)),
+          wingSpanSt.map((z) => wingSec(s * z, 0, wHinge(z))),
           s,
         ),
       ),
@@ -47,15 +70,15 @@ const wingSpanSt = [WR, 0.9, 1.6, 2.4, 3.2, 4.0, 4.6, 5.2, 5.45, 5.65, 5.78, 5.8
     [s],
   );
   [
-    { key: "root", stations: [WR, 0.94] },
-    { key: "mid", stations: [3.62, 3.68] },
-    { key: "tip", stations: [5.0, 5.2, 5.45, 5.65, 5.78, 5.81, 5.83, 5.84] },
+    { key: "root", stations: [WR, FLAP_IN] },
+    { key: "mid", stations: [FLAP_OUT, AIL_IN] },
+    { key: "tip", stations: [AIL_OUT, 5.2, ...TIP_STATIONS] },
   ].forEach(({ key, stations: st }) =>
     shell(
       () =>
         loft(
           sided(
-            st.map((z) => wingSec(s * z, 0.75, 1)),
+            st.map((z) => wingSec(s * z, wHinge(z), 1)),
             s,
           ),
         ),

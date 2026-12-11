@@ -1,10 +1,11 @@
 /** Cabin controls and service hardware absent from the base model.
  * Sources: SR20 POH 11934-005 7-13–15, 7-22–23, 7-34, 7-90–96; AMM12137-002 25-10.
  * All component dimensions and console offsets are illustrative. */
-import { mergeGeos } from "@/lib/geometry";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { mergeGeos, sweepGeo } from "@/lib/geometry";
 import { mats } from "@/lib/materials";
 import type { Vec3 } from "@/lib/math";
-import { box, cyl, topY, tubeGeo } from "../geometry";
+import { box, cyl, topY } from "../geometry";
 import { live } from "../model";
 import { useSR20 } from "../store";
 import { STACK } from "./cabin";
@@ -39,7 +40,22 @@ for (const [key, offset, name, color, value, note] of [
   ],
 ] as [string, number, string, string, () => number, string][])
   part(
-    () => mergeGeos([box(0.012, 0.13, 0.012).translate(0, 0.125, 0), box(0.035, 0.03, 0.045).translate(0, 0.2, 0)]),
+    () =>
+      mergeGeos([
+        box(0.015, 0.139, 0.006).translate(0, 0.068, 0),
+        key === "power"
+          ? new RoundedBoxGeometry(0.044, 0.037, 0.071, 2, 0.015).translate(0, 0.138, 0)
+          : mergeGeos([
+              cyl(0.017, 0.029, "z", 20),
+              ...Array.from({ length: 6 }, (_, i) =>
+                cyl(0.006, 0.027, "z", 10).translate(
+                  0.016 * Math.cos((i * Math.PI) / 3),
+                  0.016 * Math.sin((i * Math.PI) / 3),
+                  0,
+                ),
+              ),
+            ]).translate(0, 0.137, 0),
+      ]),
     ["engine", "cabin"],
     {
       id: "parts.cockpit.part.002",
@@ -55,6 +71,17 @@ for (const [key, offset, name, color, value, note] of [
       note: `${note} (POH 11934-005 7-34, Fig 7-7). Lever size and angular motion schematic.`,
     },
   );
+// Lever slots and raised quadrant rails, approximate proportions from Fig. 7-7.
+part(
+  () => mergeGeos([-0.035, 0.04].map((z) => new RoundedBoxGeometry(0.131, 0.006, 0.017, 1, 0.003).translate(0, 0, z))),
+  ["cabin", "engine"],
+  { id: "parts.cockpit.quadrant", color: "#151719", pos: [CONSOLE_LEVERS[0], -0.27, 0] },
+);
+part(
+  () => mergeGeos([-1, 1].map((s) => new RoundedBoxGeometry(0.544, 0.013, 0.012, 1, 0.006).translate(0, 0, s * 0.108))),
+  ["cabin"],
+  { id: "parts.cockpit.console-rails", color: "#75767A", pos: [1.728, -0.27, 0] },
+);
 part(() => cyl(0.024, 0.012, "z", 24), ["engine", "cabin"], {
   id: "parts.cockpit.friction-control-wheel.003",
   pos: [1.68, -0.29, 0.136],
@@ -100,7 +127,7 @@ for (const [cmd, offset, color, label] of [
   });
 part(() => cyl(0.011, 0.01, "x", 20), ["electrical", "cabin"], {
   id: "parts.cockpit.12-v-convenience-outlet.006",
-  pos: [1.564, -0.24, 0],
+  pos: [1.448, -0.219, 0],
   color: "#15181B",
   name: "12 V convenience outlet",
   pin: true,
@@ -108,14 +135,14 @@ part(() => cyl(0.011, 0.01, "x", 20), ["electrical", "cabin"], {
   note: "Pre-2901 G6 center-console cigarette-lighter receptacle, maximum draw 3.5 A; 5 A 12V & USB POWER breaker on MAIN BUS 3 (POH 7-95). Size and armrest face station approximate.",
 });
 for (const [key, x, y, name] of [
-  ["front", 1.564, -0.24, "USB charging port (front)"],
+  ["front", 1.448, -0.219, "USB charging port (front)"],
   ["rear", 1.176, -0.31, "USB charging port (rear)"],
 ] as const)
   for (const side of [-1, 1])
     part(() => box(0.008, 0.008, 0.014), ["electrical", "cabin"], {
       id: "parts.cockpit.part.007",
       instance: [key, side],
-      pos: [x, y, side * (x > 1.5 ? 0.028 : 0.11)],
+      pos: [x, y, side * (key === "front" ? 0.028 : 0.11)],
       color: "#15181B",
       name,
       pin: side < 0,
@@ -124,7 +151,7 @@ for (const [key, x, y, name] of [
     });
 part(() => cyl(0.004, 0.008, "x", 12), ["cabin"], {
   id: "parts.cockpit.audio-input-jack.008",
-  pos: [1.564, -0.24, 0.046],
+  pos: [1.448, -0.219, 0.046],
   color: "#15181B",
   name: "AUDIO INPUT jack",
   pin: true,
@@ -141,8 +168,8 @@ for (const side of [-1, 1])
     note: "Rear audio jacks on the aft console, if equipped. Rear occupants use intercom and selected entertainment/audio, without COM transmit (POH 7-90; Fig 7-4 item 12). Jack spacing and station approximate.",
   });
 for (const [key, name, x] of [
-  ["hobbs", "HOBBS hour meter", 1.48],
-  ["flight", "FLIGHT hour meter", 1.4],
+  ["hobbs", "HOBBS hour meter", 1.355],
+  ["flight", "FLIGHT hour meter", 1.27],
 ] as const)
   part(() => box(0.045, 0.01, 0.05), ["cabin", "electrical"], {
     id: "parts.cockpit.part.010",
@@ -160,31 +187,38 @@ for (const [key, name, x] of [
   });
 part(() => mergeGeos([cyl(0.006, 0.15, "x", 12), cyl(0.014, 0.06, "z", 16).translate(0.075, 0, 0)]), ["cabin"], {
   id: "parts.cockpit.emergency-egress-hammer.011",
-  pos: [1.44, -0.23, 0.047],
+  pos: [1.31, -0.238, 0.04],
   color: "#89949C",
   name: "Emergency egress hammer",
   pin: true,
   note: "Eight-ounce ball-peen hammer stored in the center armrest, accessible to either front occupant to break acrylic windows if the doors are jammed/inoperable (POH 7-95). Dimensions and placement schematic.",
 });
-for (const side of [-1, 1])
+for (const side of [-1, 1]) {
+  const z = side * 0.33;
   part(
     () =>
-      tubeGeo(
+      sweepGeo(
         [
-          [1.24, -0.36, side * 0.18],
-          [1.4, -0.28, side * 0.33],
-          [1.24, -0.36, side * 0.48],
+          [1.14, -0.4, z - 0.166],
+          [1.155, -0.301, z - 0.12],
+          [1.161, -0.293, z],
+          [1.155, -0.301, z + 0.12],
+          [1.14, -0.4, z + 0.166],
         ],
-        0.009,
-        0,
+        () => [0.019, 0.004],
+        [1, 0, 0],
+        0.22,
+        18,
+        8,
       ),
     ["cabin"],
     {
       id: "parts.cockpit.front-lap-restraint.012",
       instance: [side],
-      color: "#454A4D",
+      color: "#29292b",
       name: "Front lap restraint",
       pin: side < 0,
       note: "Lap portion of the four-point front restraint attaches to the seat frame; the buckle should be centered over the hips with the harness snug and no shoulder slack (POH 7-29–30). Webbing path and width illustrative without occupants.",
     },
   );
+}

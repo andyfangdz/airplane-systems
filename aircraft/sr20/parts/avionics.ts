@@ -1,8 +1,10 @@
 /** Avionics: display bezels, ADAHRS, GIAs, GEA, the centre console stack, transponder, antennas and magnetometer. */
+import { mergeGeos } from "@/lib/geometry";
 import { glowAnim } from "@/lib/anims";
 import { type PartAnim } from "@/lib/catalogue";
 import { toVec3, type Vec3 } from "@/lib/math";
-import { HH, box, botY, cyl, fLE, hingeX, topY, tubeGeo, wingP } from "../geometry";
+import { FUSE, HH, box, botY, cyl, fLE, hingeX, topY, tubeGeo, wingP } from "../geometry";
+import { probeWire } from "../wiring";
 import { part } from "./catalogue";
 import { STACK } from "./cabin";
 import { useSR20 } from "../store";
@@ -26,16 +28,16 @@ export const XPDR: Vec3 = [-0.91, -0.08, 0.28];
 export const GDL_69A: Vec3 = [-1.15, -0.12, 0.2];
 export const GSR_56: Vec3 = [-0.73, -0.15, -0.23];
 export const GATEWAY: Vec3 = [-0.57, 0.02, 0.34];
-export const WX_500: Vec3 = [-0.08, botY(-0.08) + 0.1, -0.25];
-export const GTS_800: Vec3 = [1.57, -0.49, -0.33];
-export const KN_63: Vec3 = [2.05, -0.49, -0.39];
+export const WX_500: Vec3 = [-0.045, -0.55, -0.2];
+export const GTS_800: Vec3 = [1.54, -0.554, -0.29];
+export const KN_63: Vec3 = [2.05, -0.555, -0.36];
 export const MAG_1: Vec3 = toVec3(wingP(4.8, 0.45, 0));
 export const MAG_2: Vec3 = toVec3(wingP(4.9, 0.45, 0));
 export const PFD_FAN: Vec3 = [2.385, 0.215, -0.115];
-export const MFD_FAN: Vec3 = [2.385, 0.215, 0.175];
+export const MFD_FAN: Vec3 = [2.385, 0.215, 0.123];
 export const IAU_FAN: Vec3 = [2.455, -0.12, -0.3];
-export const SPEAKER: Vec3 = [1.03, topY(1.03) - 0.03, 0];
-export const MICROPHONE: Vec3 = [1.39, -0.3, -0.14];
+export const SPEAKER: Vec3 = [0.88, topY(0.88) - 0.069, 0];
+export const MICROPHONE: Vec3 = [1.39, -0.3, -0.145];
 
 /* ---------- avionics ---------- */
 // GDU 1050A bezels around the 0.211 × 0.158 m screens (Airplane.tsx SCREENS), sized from the Pilot's Guide drawing (approximate):
@@ -189,6 +191,59 @@ part(() => box(0.012, 0.045, 0.15), ["avionics"], {
   name: "GMA 350 audio panel",
   note: "GMA 350 (350c Bluetooth option), intercom, NAV/COM audio, telephone and marker-beacon receiver in the center-console stack (POH 7-80; Fig 7-18). RS-232 to both GIAs (Garmin 190-02183-01 p. 1). Powered by 5 A AUDIO PANEL on AVIONICS. With power lost, its fail-safe audio connects the pilot headset to COM 1 (POH 7-80). Position approximate.",
 });
+// POH 7-15, Fig 7-4, and the MD302-equipped N594M panel photograph.
+// Key faces are relief on the three sloping radios, not additional displays.
+// Batch the small pieces by finish rather than registering every cap as a part.
+function keys(count: number, pitch: number, y: number, width: number, height: number) {
+  return Array.from({ length: count }, (_, i) =>
+    box(0.004, height, width).translate(-0.008, y, (i - (count - 1) / 2) * pitch),
+  );
+}
+function dial(y: number, z: number, r: number) {
+  return mergeGeos([
+    cyl(r, 0.006, "x", 16).translate(-0.009, y, z),
+    cyl(r * 0.79, 0.008, "x", 16).translate(-0.015, y, z),
+  ]);
+}
+part(
+  () =>
+    mergeGeos([
+      ...[-0.033, -0.023, -0.013, -0.003].flatMap((y) => keys(12, 0.0114, y, 0.009, 0.0075)),
+      ...[0.012, 0.022, 0.032].flatMap((y) => keys(5, 0.016, y, 0.013, 0.007)),
+      ...[-1, 1].flatMap((s) => [dial(0.026, s * 0.056, 0.01), dial(0.01, s * 0.055, 0.005)]),
+    ]),
+  ["avionics"],
+  { id: "avionics.keyboard.keys", pos: GCU_479, rot: STACK.rot, color: "#555B62" },
+);
+part(
+  () =>
+    mergeGeos(
+      Array.from({ length: 10 }, (_, i) => cyl(0.0039, 0.004, "x", 10).translate(-0.008, 0.004, (i - 4.5) * 0.0137)),
+    ),
+  ["avionics"],
+  { id: "avionics.keyboard.numbers", pos: GCU_479, rot: STACK.rot, color: "#355890" },
+);
+part(
+  () =>
+    mergeGeos([
+      ...[-0.011, 0, 0.011].flatMap((y) => keys(5, 0.016, y, 0.0125, 0.008)),
+      dial(0.005, 0.057, 0.01),
+      dial(0.005, -0.057, 0.01),
+      ...[-1, 1].map((s) => box(0.004, 0.007, 0.019).translate(-0.008, -0.011, s * 0.057)),
+    ]),
+  ["avionics", "controls"],
+  { id: "avionics.autopilotController.keys", pos: GMC_707, rot: STACK.rot, color: "#555B62" },
+);
+part(
+  () =>
+    mergeGeos([
+      ...keys(9, 0.015, 0.014, 0.012, 0.006),
+      ...[0.003, -0.009].flatMap((y) => keys(7, 0.013, y, 0.01, 0.008)),
+      ...[-1, 1].map((s) => dial(-0.004, s * 0.061, 0.009)),
+    ]),
+  ["avionics"],
+  { id: "avionics.audio.keys", pos: GMA_350, rot: STACK.rot, color: "#4B5058" },
+);
 part(() => box(0.16, 0.09, 0.12), ["avionics"], {
   id: "avionics.transponder",
   equipment: "load.transponder",
@@ -197,11 +252,34 @@ part(() => box(0.16, 0.09, 0.12), ["avionics"], {
   note: "Empennage avionics bay aft of FS 222, RH side (POH 7-79, 7-84; Fig 7-20 item 19). GTX335 Mode S or optional GTX345 with ADS-B In. RS-232 connections to the GIAs (AMM 34-50 troubleshooting; Garmin 190-02183-01 p. 2). Powered by 2 A XPONDER on AVIONICS. Position approximate.",
   pin: true,
 });
+// POH 7-90. Use the same skin attachment for the base of each antenna and the end
+// of its coax. The free end of each COM whip rakes aft, including the ventral one.
+const navHeight = HH - 0.01;
+const roof = (x: number): Vec3 => [x, topY(x), 0];
+const belly = (x: number, z: number): Vec3 => [x, FUSE.lowerSkinY(x, z), z];
+export const ANTENNA_PORT = {
+  com1: roof(0.45),
+  com2: belly(-0.35, 0),
+  gps1: roof(1),
+  gps2: roof(-0.28),
+  nav: [(fLE(navHeight) + hingeX(navHeight)) / 2, navHeight, 0] as Vec3,
+  xpdr: belly(-0.72, 0.12),
+  dme: belly(2.3, 0.1),
+  trafficTop: roof(1.45),
+  trafficBottom: belly(0.32, 0.15),
+  stormscope: roof(0.25),
+};
+const antennaCenter = ([x, y, z]: Vec3, halfLength: number, angle = 0): Vec3 => [
+  x - halfLength * Math.sin(angle),
+  y + halfLength * Math.cos(angle),
+  z,
+];
+const rake = 0.45;
 const ANT = "#C8399F";
 part(() => cyl(0.007, 0.3), ["avionics"], {
   id: "avionics.antenna.com1",
-  pos: [0.45, 0.82, 0],
-  rot: [0, 0, 0.45],
+  pos: antennaCenter(ANTENNA_PORT.com1, 0.15, rake),
+  rot: [0, 0, rake],
   color: ANT,
   solidColor: "#E3E6E8",
   name: "COM 1 antenna",
@@ -210,8 +288,8 @@ part(() => cyl(0.007, 0.3), ["avionics"], {
 });
 part(() => cyl(0.007, 0.26), ["avionics"], {
   id: "avionics.antenna.com2",
-  pos: [-0.35, -0.7, 0],
-  rot: [0, 0, -0.45],
+  pos: antennaCenter(ANTENNA_PORT.com2, -0.13, -rake),
+  rot: [0, 0, -rake],
   color: ANT,
   solidColor: "#E3E6E8",
   name: "COM 2 antenna",
@@ -220,7 +298,7 @@ part(() => cyl(0.007, 0.26), ["avionics"], {
 });
 part(() => cyl(0.05, 0.015), ["avionics"], {
   id: "avionics.antenna.gps1",
-  pos: [1.0, 0.72, 0],
+  pos: antennaCenter(ANTENNA_PORT.gps1, 0.0075),
   color: ANT,
   solidColor: "#E3E6E8",
   name: "GPS 1 antenna",
@@ -229,7 +307,7 @@ part(() => cyl(0.05, 0.015), ["avionics"], {
 });
 part(() => cyl(0.05, 0.015), ["avionics"], {
   id: "avionics.antenna.gps2",
-  pos: [-0.28, 0.54, 0],
+  pos: antennaCenter(ANTENNA_PORT.gps2, 0.0075),
   color: ANT,
   solidColor: "#E3E6E8",
   name: "GPS 2 / Iridium antenna",
@@ -237,10 +315,9 @@ part(() => cyl(0.05, 0.015), ["avionics"], {
   ext: true,
 });
 // SR20 POH 7-90: top of vertical fin. Fixed-fin placement below the rudder horn is approximate.
-const NAV_H = HH - 0.01;
 part(() => box(0.16, 0.015, 0.015), ["avionics"], {
   id: "avionics.antenna.nav",
-  pos: [(fLE(NAV_H) + hingeX(NAV_H)) / 2, NAV_H, 0],
+  pos: ANTENNA_PORT.nav,
   color: ANT,
   solidColor: "#E3E6E8",
   name: "NAV antenna",
@@ -249,7 +326,7 @@ part(() => box(0.16, 0.015, 0.015), ["avionics"], {
 });
 part(() => box(0.08, 0.08, 0.01), ["avionics"], {
   id: "avionics.antenna.transponder",
-  pos: [-0.72, -0.57, 0.12],
+  pos: antennaCenter(ANTENNA_PORT.xpdr, -0.04),
   color: ANT,
   solidColor: "#E3E6E8",
   name: "Transponder antenna",
@@ -258,7 +335,7 @@ part(() => box(0.08, 0.08, 0.01), ["avionics"], {
 });
 part(() => box(0.2, 0.012, 0.08), ["avionics"], {
   id: "avionics.antenna.stormscope",
-  pos: [0.25, topY(0.25) + 0.004, 0],
+  pos: antennaCenter(ANTENNA_PORT.stormscope, 0.006),
   color: ANT,
   solidColor: "#E3E6E8",
   name: "Stormscope antenna (optional)",
@@ -267,7 +344,7 @@ part(() => box(0.2, 0.012, 0.08), ["avionics"], {
 });
 part(() => box(0.14, 0.06, 0.012), ["avionics"], {
   id: "avionics.antenna.trafficTop",
-  pos: [1.45, topY(1.45) + 0.03, 0],
+  pos: antennaCenter(ANTENNA_PORT.trafficTop, 0.03),
   color: ANT,
   solidColor: "#E3E6E8",
   name: "Traffic antenna, top (optional)",
@@ -284,7 +361,7 @@ part(() => box(0.3, 0.012, 0.1), ["avionics"], {
 });
 part(() => box(0.1, 0.06, 0.012), ["avionics"], {
   id: "avionics.antenna.dme",
-  pos: [2.3, botY(2.3) - 0.03, 0.1],
+  pos: antennaCenter(ANTENNA_PORT.dme, -0.03),
   color: ANT,
   solidColor: "#E3E6E8",
   name: "DME antenna (optional)",
@@ -308,26 +385,8 @@ for (const [n, pos] of [
   });
 /** One physical MAG harness per sensor; particles in electrical-avionics-depth-flow follow these same paths. */
 export const MAG_WIRES: Record<1 | 2, Vec3[]> = {
-  1: [
-    MAG_1,
-    ...[4.5, 3.6, 2.4, 1.2, 0.7].map((z) => toVec3(wingP(z, 0.72, 0))),
-    [0.85, -0.58, 0.43],
-    [1.4, -0.6, 0.38],
-    [2.2, -0.54, 0.32],
-    [2.51, -0.32, -0.32],
-    [2.5, 0.1, -0.3],
-    ADAHRS_1,
-  ],
-  2: [
-    MAG_2,
-    ...[4.55, 3.65, 2.45, 1.25, 0.75].map((z) => toVec3(wingP(z, 0.74, 0))),
-    [0.88, -0.595, 0.43],
-    [1.4, -0.615, 0.35],
-    [2.2, -0.55, 0.28],
-    [2.5, -0.3, -0.06],
-    [2.5, 0.105, -0.03],
-    ADAHRS_2,
-  ],
+  1: probeWire(MAG_1, ADAHRS_1, 0.69),
+  2: probeWire(MAG_2, ADAHRS_2, 0.71),
 };
 for (const n of [1, 2] as const)
   part(() => tubeGeo(MAG_WIRES[n], 0.004, 0.1), ["avionics"], {
@@ -393,7 +452,7 @@ part(() => cyl(0.06, 0.018), ["avionics"], {
   color: "#3A4148",
   name: "Cabin speaker",
   pin: true,
-  note: "Ceiling centerline over rear seats (POH Fig 7-20 item 13, 7-89). GMA350 audio output; no separate breaker. Position approximate.",
+  note: "Ceiling centerline just ahead of the rear seats (POH Fig 7-20 item 13, 7-89). GMA350 audio output; no separate breaker. Position approximate.",
 });
 part(() => box(0.025, 0.045, 0.022), ["avionics"], {
   id: "avionics.microphone",
@@ -462,10 +521,9 @@ part(() => box(0.09, 0.03, 0.018), ["avionics"], {
   name: "Gateway internal LTE antennas (optional)",
   note: "Two internally mounted antennas on the RH side just aft of empennage access panel (POH 7-90; AMM 31-70 p. 1). Approximate paired assembly.",
 });
-const trafficX = 0.32;
 part(() => box(0.1, 0.06, 0.012), ["avionics"], {
   id: "avionics.antenna.trafficBottom",
-  pos: [trafficX, botY(trafficX) - 0.03, 0.15],
+  pos: antennaCenter(ANTENNA_PORT.trafficBottom, -0.03),
   color: ANT,
   solidColor: "#E3E6E8",
   name: "Traffic antenna, bottom (optional)",

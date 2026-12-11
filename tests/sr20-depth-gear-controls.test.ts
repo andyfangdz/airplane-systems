@@ -26,7 +26,10 @@ import {
   flapMechanism,
   FLAP_ACTUATOR_BASE,
 } from "@/aircraft/sr20/parts/controls-trim";
-import { ELEV_HORN, PULLEYS, rigPose } from "@/aircraft/sr20/rig";
+import { GROUND_Y, FW } from "@/aircraft/sr20/geometry";
+import { groupMatrix } from "@/aircraft/sr20/walk";
+import { partBounds } from "./placement-helpers";
+import { ELEV_HORN, PULLEYS, rigPose, linkPoints, surfaceAngle } from "@/aircraft/sr20/rig";
 import { GEAR_CONTROLS_DEPTH_FLOWS, gearControlsDepthRates } from "@/aircraft/sr20/gear-controls-depth-flow";
 import { initialSim, solve } from "@/aircraft/sr20/model";
 import { D2R } from "@/lib/math";
@@ -106,9 +109,26 @@ describe("SR20 G6 independent brakes and caster suspension", () => {
     }
     expect(parts("Gear lateral rib")).toHaveLength(4);
   });
+  it("matches wheel centres and ground contact (AMM 6-00 p. 3, 8-20 p. 3, POH Fig 1-1)", () => {
+    const mains = parts("Main wheel").map((p) => partBounds(p));
+    const nose = partBounds(parts("Nose wheel")[0], groupMatrix("caster")!);
+    const [left, right] = mains.map((b) => b.getCenter(new THREE.Vector3())).sort((a, b) => a.z - b.z);
+    expect(right.z - left.z).toBeCloseTo(9.1 * 0.3048, 6);
+    expect(right.z + left.z).toBeCloseTo(0, 6);
+    expect(nose.getCenter(new THREE.Vector3()).x - right.x).toBeCloseTo(7.26 * 0.3048, 6);
+    for (const center of [left, right]) expect(100 + (FW - center.x) / 0.0254).toBeCloseTo(157.5, 4);
+    for (const wheel of [...mains, nose]) expect(wheel.min.y).toBeCloseTo(GROUND_Y, 6);
+    for (const pant of [...parts("Wheel pant"), ...parts("Nose wheel pant")]) {
+      const bounds = partBounds(pant, pant.parent ? groupMatrix(pant.parent)! : undefined);
+      expect(bounds.min.y).toBeGreaterThan(GROUND_Y);
+      expect(bounds.max.y).toBeGreaterThan(pant.parent ? nose.max.y : mains[0].max.y);
+    }
+  });
   it("oleo stays with strut while fork, axle and wheel follow caster group (AMM 32-20 pp. 1, 19–22)", () => {
     expect(NOSE_GEAR).toEqual([3.06, -0.52, 0]);
-    expect(NOSE_CASTER).toEqual([0.22, -0.68, 0]);
+    const caster = groupMatrix("caster")!;
+    expect(caster.elements.slice(12, 15)).toEqual(vector(NOSE_GEAR).add(vector(NOSE_CASTER)).toArray());
+    expect(parts("Towbar lug")).toHaveLength(2);
     for (const name of ["Nose gear strut", "Nose oleo cylinder", "Nose oleo piston rod", "Nose strut fairing"])
       expect(parts(name).every((p) => p.parent === "noseGear")).toBe(true);
     for (const name of [
@@ -116,6 +136,7 @@ describe("SR20 G6 independent brakes and caster suspension", () => {
       "Nose wheel axle",
       "Nose wheel",
       "Nose wheel pant",
+      "Towbar lug",
       "Caster spindle",
       "Caster thrust washer",
       "Belleville washer stack",
@@ -131,6 +152,36 @@ describe("SR20 G6 independent brakes and caster suspension", () => {
 });
 
 describe("SR20 G6 trim and coupled flaps", () => {
+  it("matches asymmetric elevator travel and moves the driven horns with the surfaces (AMM 6-00 p. 4)", () => {
+    for (const u of [-1, -0.5, 0, 0.5, 1]) {
+      const ctrl = { pitch: u, roll: u, yaw: u };
+      const p = pose(u, u, u);
+      const links = linkPoints({ ...initialSim, ctrl }, p);
+      const angle = (key: string) => surfaceAngle(key, ctrl, 32) / D2R;
+      const elevator = (u > 0 ? 25 : 15) * u;
+      expect(angle("elevR")).toBeCloseTo(-elevator);
+      expect(angle("elevL")).toBeCloseTo(elevator);
+      expect(angle("ailR")).toBeCloseTo(-12.5 * u);
+      expect(angle("ailL")).toBeCloseTo(-12.5 * u);
+      expect(angle("rudder")).toBeCloseTo(20 * u);
+      expect(angle("flapR")).toBeCloseTo(32);
+      expect(angle("flapL")).toBeCloseTo(-32);
+      for (const [key, name, link, axis] of [
+        ["ailR", "Aileron conical drive arm", "cone1", "y"],
+        ["ailL", "Aileron conical drive arm", "cone-1", "y"],
+        ["elevR", "Elevator bellcrank", "elevPush", "y"],
+        ["rudder", "Rudder bellcrank", "rudPush", "z"],
+      ] as const) {
+        const surface = CAT.surfaces.find((s) => s.key === key)!;
+        const arm = parts(name).find((p) => p.parent === "surf:" + key)!;
+        const bounds = partBounds(arm);
+        const end = bounds.getCenter(new THREE.Vector3());
+        end[axis] = key === "elevR" ? bounds.min.y : bounds.max[axis];
+        end.applyAxisAngle(vector(surface.axis), angle(key) * D2R).add(vector(surface.pivot));
+        expect(end.distanceTo(links[link][1]), key).toBeLessThan(0.00001);
+      }
+    }
+  });
   it("spring endpoints follow the elevator horn and LH actuation pulley through independent control motion (POH 7-6/9)", () => {
     for (const input of [-1, -0.5, 0, 0.5, 1]) {
       const p = pose(input, input),

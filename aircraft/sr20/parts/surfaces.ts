@@ -12,7 +12,12 @@ import {
   HZ,
   SSPAN,
   SY,
-  af,
+  AIL_IN,
+  AIL_OUT,
+  CUFF,
+  FLAP_IN,
+  FLAP_OUT,
+  wHinge,
   box,
   cyl,
   fC,
@@ -23,34 +28,26 @@ import {
   sC,
   sLE,
   stabSec,
-  wC,
-  wLE,
-  wT,
-  wY,
   wingP,
   wingSec,
 } from "../geometry";
 import { part, sided, surface, onSurf } from "./catalogue";
 
 /* ---------- control surfaces (pivot on their hinge lines) ---------- */
-const hp = (s: number, z: number, xc: number) => {
-  const c = wC(z),
-    [u, l] = af(xc, wT(z), 0.02);
-  return V(wLE(z) - xc * c, wY(z) + ((u + l) / 2) * c, s * z);
-};
+const hp = (side: number, z: number) => wingP(side * z, wHinge(z));
 [1, -1].forEach((s) => {
   const side = s > 0 ? "R" : "L";
-  const fz = [0.94, 1.8, 2.7, 3.62],
-    az = [3.68, 4.3, 5.0];
+  const fz = [FLAP_IN, 1.8, 2.7, ...CUFF, FLAP_OUT],
+    az = [AIL_IN, 4.3, AIL_OUT];
   surface(
     "flap" + side,
     () =>
       sided(
-        fz.map((z) => wingSec(s * z, 0.75, 1)),
+        fz.map((z) => wingSec(s * z, wHinge(z), 1)),
         s,
       ),
-    hp(s, fz[0], 0.75),
-    hp(s, fz[3], 0.75),
+    hp(s, FLAP_IN),
+    hp(s, FLAP_OUT),
     ["flaps", "controls"],
     (s > 0 ? "Right" : "Left") + " flap",
     "Single-slotted aluminum flap on three hinges. 0% / 50% (16°) / 100% (32°).",
@@ -59,11 +56,11 @@ const hp = (s: number, z: number, xc: number) => {
     "ail" + side,
     () =>
       sided(
-        az.map((z) => wingSec(s * z, 0.75, 1)),
+        az.map((z) => wingSec(s * z, wHinge(z), 1)),
         s,
       ),
-    hp(s, az[0], 0.75),
-    hp(s, az[2], 0.75),
+    hp(s, AIL_IN),
+    hp(s, AIL_OUT),
     ["controls"],
     (s > 0 ? "Right" : "Left") + " aileron",
     "Aluminum, two hinge points. Driven by cable to a sector/crank arm in the wing." +
