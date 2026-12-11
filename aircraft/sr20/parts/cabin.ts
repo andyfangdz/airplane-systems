@@ -749,25 +749,6 @@ for (const side of [-1, 1]) {
         note: "Inflatable shoulder straps of the four-point front restraint, fed by the inflator hose from the seat-mounted inflator. Airbag inflates in a qualifying crash pulse then deflates for egress (POH 7-29–30; AMM 25-10 pp. 1, 18–21). Webbing path and width illustrative, shown without an occupant.",
       },
     );
-  part(
-    () =>
-      sweepGeo(
-        [
-          [1.14, -0.4, z - 0.166],
-          [1.155, -0.301, z - 0.12],
-          [1.161, -0.293, z],
-          [1.155, -0.301, z + 0.12],
-          [1.14, -0.4, z + 0.166],
-        ],
-        () => [0.019, 0.004],
-        [1, 0, 0],
-        0.22,
-        18,
-        8,
-      ),
-    ["cabin"],
-    { id: "parts.cabin.front-lap-webbing", instance: side, color: "#29292b" },
-  );
   part(() => pad(0.025, 0.051, 0.058, 0.009), ["cabin"], {
     id: "parts.cabin.front-restraint-buckle",
     instance: side,

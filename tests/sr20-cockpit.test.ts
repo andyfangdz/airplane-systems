@@ -112,6 +112,17 @@ it("mounts the extinguisher horizontally above the carpet, outboard of the pedal
   expect(mount.min.z).toBeLessThanOrEqual(0.9 * FUSE.onSkin(mid.x, cy + (mid.y - cy) / 0.9, -1, 1).z);
 });
 
+it("joins one inspectable lap belt to each front buckle (POH 7-29–30)", () => {
+  const belts = CAT.parts.filter((p) => p.id.includes("front-lap-"));
+  const buckles = CAT.parts.filter((p) => p.id.includes("front-restraint-buckle"));
+  expect(belts).toHaveLength(2);
+  expect(buckles).toHaveLength(2);
+  expect(belts.filter((p) => p.pin)).toHaveLength(1);
+  for (const belt of belts) expect(belt.name).toBe("Front lap restraint");
+  for (const buckle of buckles)
+    expect(belts.filter((belt) => partBounds(belt).intersectsBox(partBounds(buckle)))).toHaveLength(1);
+});
+
 it("keeps seat cushions and headrests inside the cabin profile (POH 7-28–30)", () => {
   const seats = CAT.parts.filter(
     (p) =>

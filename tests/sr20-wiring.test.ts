@@ -5,6 +5,7 @@ import { curveOf } from "@/lib/geometry";
 import { toV } from "@/lib/math";
 import { CAT, LIGHTS } from "@/aircraft/sr20/parts";
 import { FLOWS } from "@/aircraft/sr20/flows";
+import { allGroups, engineHidden } from "@/aircraft/sr20/engine-groups";
 import {
   electricalAvionicsDepthRates,
   ELECTRICAL_AVIONICS_DEPTH_FLOWS,
@@ -104,6 +105,16 @@ describe("SR20 G6 electrical installation", () => {
     expect(flow("engineData").pts).toBe(ENGINE_SIGNAL);
     expect(flow("engineData").tube).toBe(false);
     expect(flow("convBus").pts).toContainEqual(namedPart(CAT, "CONV bus fuse (5 A)").pos);
+  });
+
+  it("filters the sensor harness and its data together only in the engine view (POH 7-79)", () => {
+    const harness = namedPart(CAT, "Engine sensor harness (firewall → GEA)");
+    const hidden = { ...allGroups(), sensors: false };
+    for (const spec of [harness, flow("engineData")]) {
+      expect(engineHidden(spec, "engine", hidden)).toBe(true);
+      expect(engineHidden(spec, "engine", allGroups())).toBe(false);
+      expect(engineHidden(spec, "electrical", hidden)).toBe(false);
+    }
   });
 
   it("connects each aerial at its skin mount and keeps both combination antenna services (POH 7-90)", () => {

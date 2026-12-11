@@ -2,10 +2,10 @@
  * Sources: SR20 POH 11934-005 7-13–15, 7-22–23, 7-34, 7-90–96; AMM12137-002 25-10.
  * All component dimensions and console offsets are illustrative. */
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
-import { mergeGeos } from "@/lib/geometry";
+import { mergeGeos, sweepGeo } from "@/lib/geometry";
 import { mats } from "@/lib/materials";
 import type { Vec3 } from "@/lib/math";
-import { box, cyl, topY, tubeGeo } from "../geometry";
+import { box, cyl, topY } from "../geometry";
 import { live } from "../model";
 import { useSR20 } from "../store";
 import { STACK } from "./cabin";
@@ -193,25 +193,32 @@ part(() => mergeGeos([cyl(0.006, 0.15, "x", 12), cyl(0.014, 0.06, "z", 16).trans
   pin: true,
   note: "Eight-ounce ball-peen hammer stored in the center armrest, accessible to either front occupant to break acrylic windows if the doors are jammed/inoperable (POH 7-95). Dimensions and placement schematic.",
 });
-for (const side of [-1, 1])
+for (const side of [-1, 1]) {
+  const z = side * 0.33;
   part(
     () =>
-      tubeGeo(
+      sweepGeo(
         [
-          [1.24, -0.36, side * 0.18],
-          [1.4, -0.28, side * 0.33],
-          [1.24, -0.36, side * 0.48],
+          [1.14, -0.4, z - 0.166],
+          [1.155, -0.301, z - 0.12],
+          [1.161, -0.293, z],
+          [1.155, -0.301, z + 0.12],
+          [1.14, -0.4, z + 0.166],
         ],
-        0.009,
-        0,
+        () => [0.019, 0.004],
+        [1, 0, 0],
+        0.22,
+        18,
+        8,
       ),
     ["cabin"],
     {
       id: "parts.cockpit.front-lap-restraint.012",
       instance: [side],
-      color: "#454A4D",
+      color: "#29292b",
       name: "Front lap restraint",
       pin: side < 0,
       note: "Lap portion of the four-point front restraint attaches to the seat frame; the buckle should be centered over the hips with the harness snug and no shoulder slack (POH 7-29–30). Webbing path and width illustrative without occupants.",
     },
   );
+}

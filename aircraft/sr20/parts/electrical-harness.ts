@@ -3,6 +3,7 @@
  * AMM 12137-002 24-50 pp. 2–3 defines relay/TVS hardware. Harness routes are illustrative,
  * not maintenance routing, wire gauges or installation dimensions.
  */
+import type { EngineGroup } from "../engine-groups";
 import { glowAnim } from "@/lib/anims";
 import { toVec3, type Vec3 } from "@/lib/math";
 import { box, cyl, tubeGeo, wingP } from "../geometry";
@@ -107,10 +108,18 @@ const wingHarness = (side: number, tip: Vec3): Vec3[] => [
 ];
 export const WING_HARNESS = { L: wingHarness(-1, LIGHTS.tipL), R: wingHarness(1, LIGHTS.tipR) };
 
-const run = (key: string, name: string, pts: Vec3[], note: string, system?: "engine" | "lighting") =>
+const run = (
+  key: string,
+  name: string,
+  pts: Vec3[],
+  note: string,
+  system?: "engine" | "lighting",
+  groups?: EngineGroup[],
+) =>
   part(() => tubeGeo(pts, 0.006, 0.1), system ? ["electrical", system] : ["electrical"], {
     id: "parts.electrical-harness.part.005",
     instance: key,
+    groups,
     name,
     color: "#3E3A33",
     note: note + " Routing schematic. Positions and bundle radius approximate.",
@@ -136,6 +145,7 @@ run(
   ENGINE_SIGNAL,
   "Engine sensors through the firewall to the GEA 71/71B behind the MFD (POH 7-36–43, 7-79).",
   "engine",
+  ["sensors"],
 );
 run(
   "bolster",
