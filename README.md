@@ -8,9 +8,9 @@ Built with **Next.js 16 (App Router)**, **React Three Fiber**, **drei** and **zu
 
 > Unofficial study aid. Always use the POH/AFM and supplements for your serial number.
 
-## iPhone and iPad
+## Mac, iPhone and iPad
 
-The [native iOS app](ios/README.md) uses SwiftUI and MetalKit. After `npm ci`, run `npm run ios:build` to generate its offline library, then open `ios/AirplaneSystems.xcodeproj` in Xcode 16 or later.
+The [native apps](ios/README.md) use SwiftUI and MetalKit. After `npm ci`, run `npm run ios:build` to generate the shared offline library. Open `ios/AirplaneSystems.xcodeproj` in Xcode 26 or later and choose the **AirplaneSystemsMac** scheme for macOS or **AirplaneSystems** for iPhone and iPad.
 
 ## Getting started
 

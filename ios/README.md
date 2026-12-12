@@ -1,12 +1,12 @@
-# Airplane Systems for iPhone and iPad
+# Airplane Systems for Mac, iPhone and iPad
 
-The app runs offline on iOS and iPadOS 17 or later. SwiftUI owns navigation, inspectors, menus and controls. MetalKit draws the aircraft and handles picking. The app needs no web view, server or network connection.
+The app runs offline on macOS 14 or later and iOS and iPadOS 17 or later. SwiftUI owns navigation, inspectors, menus and controls. MetalKit draws the aircraft and handles picking. The app needs no web view, server or network connection.
 
 > Unofficial study aid. Always use the POH or AFM and supplements for your aircraft and serial number.
 
 ## Build and run
 
-Use Xcode 16 or later with an iOS Simulator runtime and the Metal toolchain installed. The [validation notes](VALIDATION.md) list tested versions and remaining gaps. If an archive already includes a complete `ios/Library/` folder, open `ios/AirplaneSystems.xcodeproj`, select **AirplaneSystems**, choose a simulator and press ⌘R.
+Use Xcode 26 or later with the Metal toolchain installed. The [validation notes](VALIDATION.md) list tested versions and remaining gaps. If an archive already includes a complete `ios/Library/` folder, open `ios/AirplaneSystems.xcodeproj`, select **AirplaneSystemsMac** for My Mac or **AirplaneSystems** for an iOS simulator and press ⌘R.
 
 From a checkout, first generate the offline library with the Node and npm versions in the [root README](../README.md). Run from the repository root and wait for the export to finish before starting Xcode. Xcode copies the entire directory into the application.
 
@@ -20,6 +20,21 @@ open ios/AirplaneSystems.xcodeproj
 If Xcode reports a missing Metal toolchain or simulator runtime, install the corresponding components in Xcode Settings. On the tested Xcode version, the command-line equivalents are `xcodebuild -downloadComponent MetalToolchain` and `xcodebuild -downloadPlatform iOS`.
 
 The simulator build needs no development team. Device builds require the appropriate team and provisioning for the app identifier. The repository contains no credentials.
+
+### Mac
+
+The Mac target uses SwiftUI and AppKit with the same Metal shaders, JavaScriptCore simulation and exported library as the mobile target. It runs directly on a Mac with Metal support. To run the hosted tests and open a local release build, use the repository root after generating the library.
+
+```sh
+xcodebuild -project ios/AirplaneSystems.xcodeproj -scheme AirplaneSystemsMac \
+  -configuration Debug -destination 'platform=macOS' test
+xcodebuild -project ios/AirplaneSystems.xcodeproj -scheme AirplaneSystemsMac \
+  -configuration Release -destination 'platform=macOS' \
+  -derivedDataPath "$TMPDIR/AirplaneSystemsMac" build
+open "$TMPDIR/AirplaneSystemsMac/Build/Products/Release/Airplane Systems.app"
+```
+
+Choose a model in the sidebar and a system in the toolbar. Click a part to inspect it, drag to orbit and Shift-drag to pan. Use two-finger scrolling to pan, the mouse wheel or a pinch to zoom, and double-click to reset the view. The **Study** menu controls the front window. Use ⌘N to compare models in separate windows, ⌘F to find a part, ⇧⌘X to toggle X-ray, and ⌥⌘I to show or hide the resizable inspector.
 
 ## Study a system
 

@@ -1,5 +1,13 @@
 import SwiftUI
 
+#if os(macOS)
+  private typealias DisplayColor = NSColor
+  private typealias DisplayFont = NSFont
+#else
+  private typealias DisplayColor = UIColor
+  private typealias DisplayFont = UIFont
+#endif
+
 extension FlightInstruments {
   // Match pad3 in lib/avionics/g1000/draw.ts, including 360 for north.
   var headingText: String? {
@@ -116,68 +124,86 @@ struct CockpitDisplays: Equatable {
   }
 
   func image() -> CGImage? {
-    let format = UIGraphicsImageRendererFormat()
-    format.scale = 1
-    format.opaque = true
-    return UIGraphicsImageRenderer(size: CGSize(width: 768, height: 288), format: format).image {
-      renderer in
-      let ctx = renderer.cgContext
-      func fill(_ rect: CGRect, _ color: UIColor) {
-        ctx.setFillColor(color.cgColor)
-        ctx.fill(rect)
-      }
-      func text(
-        _ string: String, _ x: CGFloat, _ y: CGFloat, _ size: CGFloat, _ color: UIColor = .white,
-        width: CGFloat = 375
-      ) {
-        (string as NSString).draw(
-          in: CGRect(x: x, y: y, width: width, height: size * 1.35),
-          withAttributes: [
-            .font: UIFont.monospacedDigitSystemFont(ofSize: size, weight: .semibold),
-            .foregroundColor: color,
-          ])
-      }
-      fill(CGRect(x: 0, y: 0, width: 768, height: 288), .black)
-      if pfd {
-        if let pitch, let bank {
-          ctx.saveGState()
-          ctx.clip(to: CGRect(x: 0, y: 0, width: 384, height: 288))
-          ctx.translateBy(x: 192, y: 144)
-          ctx.rotate(by: -bank * .pi / 180)
-          ctx.translateBy(x: 0, y: pitch * 288 / 45)
-          fill(
-            CGRect(x: -1000, y: -1000, width: 2000, height: 1000),
-            UIColor(red: 0.06, green: 0.38, blue: 0.72, alpha: 1))
-          fill(
-            CGRect(x: -1000, y: 0, width: 2000, height: 1000),
-            UIColor(red: 0.47, green: 0.29, blue: 0.14, alpha: 1))
-          fill(CGRect(x: -1000, y: -2, width: 2000, height: 4), .white)
-          for level in [-10, -5, 5, 10] {
-            let w: CGFloat = abs(level) == 10 ? 72 : 36
-            fill(CGRect(x: -w / 2, y: CGFloat(level) * 288 / 45 - 1, width: w, height: 2), .white)
-          }
-          ctx.restoreGState()
-          for x in [134, 204] { fill(CGRect(x: x, y: 141, width: 46, height: 6), .yellow) }
-        } else {
-          text("ATT", 168, 124, 25, .red)
+    #if os(macOS)
+      guard
+        let ctx = CGContext(
+          data: nil, width: 768, height: 288, bitsPerComponent: 8,
+          bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+      else { return nil }
+      ctx.translateBy(x: 0, y: 288)
+      ctx.scaleBy(x: 1, y: -1)
+      NSGraphicsContext.saveGraphicsState()
+      defer { NSGraphicsContext.restoreGraphicsState() }
+      NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
+      draw(in: ctx)
+      return ctx.makeImage()
+    #else
+      let format = UIGraphicsImageRendererFormat()
+      format.scale = 1
+      format.opaque = true
+      return UIGraphicsImageRenderer(size: CGSize(width: 768, height: 288), format: format).image {
+        draw(in: $0.cgContext)
+      }.cgImage
+    #endif
+  }
+
+  private func draw(in ctx: CGContext) {
+    func fill(_ rect: CGRect, _ color: DisplayColor) {
+      ctx.setFillColor(color.cgColor)
+      ctx.fill(rect)
+    }
+    func text(
+      _ string: String, _ x: CGFloat, _ y: CGFloat, _ size: CGFloat, _ color: DisplayColor = .white,
+      width: CGFloat = 375
+    ) {
+      (string as NSString).draw(
+        in: CGRect(x: x, y: y, width: width, height: size * 1.35),
+        withAttributes: [
+          .font: DisplayFont.monospacedDigitSystemFont(ofSize: size, weight: .semibold),
+          .foregroundColor: color,
+        ])
+    }
+    fill(CGRect(x: 0, y: 0, width: 768, height: 288), .black)
+    if pfd {
+      if let pitch, let bank {
+        ctx.saveGState()
+        ctx.clip(to: CGRect(x: 0, y: 0, width: 384, height: 288))
+        ctx.translateBy(x: 192, y: 144)
+        ctx.rotate(by: -bank * .pi / 180)
+        ctx.translateBy(x: 0, y: pitch * 288 / 45)
+        fill(
+          CGRect(x: -1000, y: -1000, width: 2000, height: 1000),
+          DisplayColor(red: 0.06, green: 0.38, blue: 0.72, alpha: 1))
+        fill(
+          CGRect(x: -1000, y: 0, width: 2000, height: 1000),
+          DisplayColor(red: 0.47, green: 0.29, blue: 0.14, alpha: 1))
+        fill(CGRect(x: -1000, y: -2, width: 2000, height: 4), .white)
+        for level in [-10, -5, 5, 10] {
+          let w: CGFloat = abs(level) == 10 ? 72 : 36
+          fill(CGRect(x: -w / 2, y: CGFloat(level) * 288 / 45 - 1, width: w, height: 2), .white)
         }
-        fill(CGRect(x: 0, y: 0, width: 384, height: 44), .black)
-        text("FLIGHT", 12, 7, 22, .cyan)
-        text(heading + "°", 161, 5, 26)
-        fill(CGRect(x: 0, y: 246, width: 384, height: 42), .black)
-        text(speed + " kt", 12, 249, 26)
-        text(altitude + " ft", 202, 249, 26)
+        ctx.restoreGState()
+        for x in [134, 204] { fill(CGRect(x: x, y: 141, width: 46, height: 6), .yellow) }
+      } else {
+        text("ATT", 168, 124, 25, .red)
       }
-      if mfd {
-        text("BUS VOLTAGE", 400, 10, 22, .cyan)
-        let spacing = min(38, 234 / CGFloat(max(1, buses.count)))
-        let font = min(17, spacing * 0.69)
-        for (i, bus) in buses.enumerated() {
-          let y = 47 + CGFloat(i) * spacing
-          text(bus[0], 400, y, font, width: 270)
-          text(bus[1], 675, y, font, .white, width: 90)
-        }
+      fill(CGRect(x: 0, y: 0, width: 384, height: 44), .black)
+      text("FLIGHT", 12, 7, 22, .cyan)
+      text(heading + "°", 161, 5, 26)
+      fill(CGRect(x: 0, y: 246, width: 384, height: 42), .black)
+      text(speed + " kt", 12, 249, 26)
+      text(altitude + " ft", 202, 249, 26)
+    }
+    if mfd {
+      text("BUS VOLTAGE", 400, 10, 22, .cyan)
+      let spacing = min(38, 234 / CGFloat(max(1, buses.count)))
+      let font = min(17, spacing * 0.69)
+      for (i, bus) in buses.enumerated() {
+        let y = 47 + CGFloat(i) * spacing
+        text(bus[0], 400, y, font, width: 270)
+        text(bus[1], 675, y, font, .white, width: 90)
       }
-    }.cgImage
+    }
   }
 }

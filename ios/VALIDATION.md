@@ -4,6 +4,8 @@ Tested December 11, 2026 on Apple silicon using Xcode 27.2 (27B52), the iOS 27.2
 
 ## Build and regression results
 
+The additional **AirplaneSystemsMac** scheme passed both Debug and Release builds on macOS 27.2.1 with Xcode 27.2. All four hosted Mac tests passed, including rendering the 165 views and checking picking with and without X-ray. The universal release executable contains arm64 and x86_64 slices. Only Apple silicon was exercised. Manual checks included selecting the SR20 cabin window, pausing with Space, switching to the IO-390, hiding the inspector, opening part search and toggling X-ray. With search focused, Escape first leaves the field and a second Escape dismisses the sheet. The iOS simulator target also rebuilt successfully after the Mac changes.
+
 | Check                                                                                  | Result                                                                                                                                                                |
 | -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `npm ci`, `npm run ios:build`, `npm run ios:test`                                      | Passed with Node 24.19.0 and npm 11.17.0. A repeat export matched all 21 JSON checksums.                                                                              |

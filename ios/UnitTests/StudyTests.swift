@@ -1,7 +1,11 @@
 import MetalKit
 import XCTest
 
-@testable import AirplaneSystems
+#if os(macOS)
+  @testable import AirplaneSystemsMac
+#else
+  @testable import AirplaneSystems
+#endif
 
 @MainActor
 final class StudyTests: XCTestCase {
@@ -43,7 +47,11 @@ final class StudyTests: XCTestCase {
       let layout = PanelLayout(
         width: CGFloat(w), height: CGFloat(h), accessibility: false, visible: true)
       view.frame = CGRect(x: 0, y: 0, width: layout.stageWidth, height: layout.stageHeight)
-      view.layoutIfNeeded()
+      #if os(macOS)
+        view.layoutSubtreeIfNeeded()
+      #else
+        view.layoutIfNeeded()
+      #endif
       XCTAssertEqual(state.orbit.target, before.target)
       XCTAssertEqual(state.orbit.zoomScale, before.zoomScale)
       XCTAssertEqual(state.orbit.yaw, before.yaw)
@@ -222,7 +230,11 @@ final class StudyTests: XCTestCase {
                 .byteOrder32Little,
                 CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue),
               ], provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent))
-          let attachment = XCTAttachment(image: UIImage(cgImage: image))
+          #if os(macOS)
+            let attachment = XCTAttachment(image: NSImage(cgImage: image, size: rect.size))
+          #else
+            let attachment = XCTAttachment(image: UIImage(cgImage: image))
+          #endif
           attachment.name = name
           attachment.lifetime = .keepAlways
           add(attachment)

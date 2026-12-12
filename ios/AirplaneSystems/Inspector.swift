@@ -286,8 +286,14 @@ struct PartIndex: View {
     .overlay { if indices.isEmpty { ContentUnavailableView.search(text: search) } }
     .searchable(text: $search, prompt: "Search all parts and notes")
     .navigationTitle("Find a part")
-    .navigationBarTitleDisplayMode(.inline)
-    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
+    #if os(iOS)
+      .navigationBarTitleDisplayMode(.inline)
+    #endif
+    .toolbar {
+      ToolbarItem(placement: .cancellationAction) {
+        Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
+      }
+    }
   }
 }
 
@@ -296,13 +302,25 @@ struct Guide: View {
   var body: some View {
     List {
       Section("Study in 3D") {
-        Label(
-          "Choose a model in the library. Tap its title to switch systems.", systemImage: "airplane"
-        )
-        Label(
-          "Drag to orbit, pinch to zoom and use two fingers to pan. Double-tap to reset.",
-          systemImage: "hand.draw")
-        Label("Tap a part for its note. Find a part also searches the notes.", systemImage: "scope")
+        #if os(macOS)
+          Label(
+            "Choose a model in the sidebar and a system in the toolbar.", systemImage: "airplane")
+          Label(
+            "Drag to orbit. Shift-drag or scroll with two fingers to pan. Pinch or use the mouse wheel to zoom. Double-click to reset.",
+            systemImage: "hand.draw")
+          Label(
+            "Click a part for its note. Press ⌘F to search parts and notes.", systemImage: "scope")
+        #else
+          Label(
+            "Choose a model in the library. Tap its title to switch systems.",
+            systemImage: "airplane"
+          )
+          Label(
+            "Drag to orbit, pinch to zoom and use two fingers to pan. Double-tap to reset.",
+            systemImage: "hand.draw")
+          Label(
+            "Tap a part for its note. Find a part also searches the notes.", systemImage: "scope")
+        #endif
         Label(
           "X-ray reveals internal parts. The selected system stays in color.",
           systemImage: "square.stack.3d.up")

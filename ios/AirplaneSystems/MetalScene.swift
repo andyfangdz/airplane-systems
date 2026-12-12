@@ -2,13 +2,26 @@ import MetalKit
 import SwiftUI
 import simd
 
-struct MetalScene: UIViewRepresentable {
+#if os(macOS)
+  extension MetalScene: NSViewRepresentable {
+    func makeNSView(context: Context) -> StudyView { makeStudyView() }
+    func updateNSView(_ view: StudyView, context: Context) { update(view) }
+  }
+#else
+  extension MetalScene: UIViewRepresentable {
+    func makeUIView(context: Context) -> StudyView { makeStudyView() }
+    func updateUIView(_ view: StudyView, context: Context) { update(view) }
+  }
+  extension StudyView: UIGestureRecognizerDelegate {}
+#endif
+
+@MainActor struct MetalScene {
   let session: StudySession
   let assets: StudyAssets
   @Environment(\.colorScheme) private var colors
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-  func makeUIView(context: Context) -> StudyView {
+  private func makeStudyView() -> StudyView {
     let view = StudyView(frame: .zero, device: MTLCreateSystemDefaultDevice())
     do {
       view.cameraState = session.viewState
@@ -19,7 +32,7 @@ struct MetalScene: UIViewRepresentable {
     return view
   }
 
-  func updateUIView(_ view: StudyView, context: Context) {
+  private func update(_ view: StudyView) {
     guard let system = session.system, assets.id == session.assets?.id else { return }
     if view.cameraState.revision != session.cameraRevision {
       var overview: [Part] = []
@@ -38,8 +51,9 @@ struct MetalScene: UIViewRepresentable {
     let step = session.step
     var motion = step?.motion ?? session.motion
     motion["equipment"] = session.equipped ? 1 : 0
-    view.accessibilityValue =
+    view.describeZoom(
       "\(session.part?.name ?? system.name), \(Int((100 / view.orbit.zoomScale).rounded())) percent"
+    )
     let dark = colors == .dark
     view.clearColor =
       dark ? MTLClearColorMake(0.11, 0.11, 0.12, 1) : MTLClearColorMake(0.95, 0.95, 0.97, 1)
@@ -55,7 +69,7 @@ struct MetalScene: UIViewRepresentable {
       if session.assets?.id == id && session.step == nil { session.inspect(index) }
     }
     view.onReset = { session.orient(.original) }
-    view.setNeedsDisplay()
+    view.requestFrame()
   }
 }
 
@@ -73,7 +87,7 @@ private func rgba(_ rgb: Int, alpha: Float = 1) -> SIMD4<Float> {
     Float((rgb >> 16) & 255) / 255, Float((rgb >> 8) & 255) / 255, Float(rgb & 255) / 255, alpha)
 }
 
-final class StudyView: MTKView, UIGestureRecognizerDelegate {
+final class StudyView: MTKView {
   var cameraState = CameraState()
   var orbit: Orbit {
     get { cameraState.orbit }
@@ -139,7 +153,9 @@ final class StudyView: MTKView, UIGestureRecognizerDelegate {
     enableSetNeedsDisplay = true
     depthStencilPixelFormat = .depth32Float
     colorPixelFormat = .bgra8Unorm
-    isMultipleTouchEnabled = true
+    #if os(iOS)
+      isMultipleTouchEnabled = true
+    #endif
     let descriptor = MTLRenderPipelineDescriptor()
     descriptor.vertexFunction = library.makeFunction(name: "studyVertex")
     descriptor.fragmentFunction = library.makeFunction(name: "studyFragment")
@@ -181,74 +197,160 @@ final class StudyView: MTKView, UIGestureRecognizerDelegate {
       paint = device.makeTexture(descriptor: blank)
     }
     guard paint != nil else { throw StudyError.gpu }
-    let tap = UITapGestureRecognizer(target: self, action: #selector(pick))
-    let reset = UITapGestureRecognizer(target: self, action: #selector(resetView))
-    reset.numberOfTapsRequired = 2
-    tap.require(toFail: reset)
-    addGestureRecognizer(tap)
-    addGestureRecognizer(reset)
-    let orbitGesture = UIPanGestureRecognizer(target: self, action: #selector(drag))
-    orbitGesture.maximumNumberOfTouches = 1
-    orbitGesture.allowedScrollTypesMask = .continuous
-    addGestureRecognizer(orbitGesture)
-    let move = UIPanGestureRecognizer(target: self, action: #selector(drag))
-    move.minimumNumberOfTouches = 2
-    addGestureRecognizer(move)
-    let pinch = UIPinchGestureRecognizer(target: self, action: #selector(zoom))
-    pinch.delegate = self
-    addGestureRecognizer(pinch)
-    isAccessibilityElement = true
-    accessibilityLabel = "3D model"
-    accessibilityHint = "Adjust to zoom. Use the camera and parts menus to change the view."
-    accessibilityTraits = .adjustable
+    configureInteraction()
   }
 
-  func gestureRecognizer(
-    _ gestureRecognizer: UIGestureRecognizer,
-    shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
-  ) -> Bool {
-    (otherGestureRecognizer as? UIPanGestureRecognizer)?.minimumNumberOfTouches == 2
-  }
+  #if os(macOS)
+    private var anchor: CGPoint?
+    private var dragging = false
 
-  override func accessibilityIncrement() { zoomBy(1.2) }
-  override func accessibilityDecrement() { zoomBy(1 / 1.2) }
-  @objc private func resetView() { onReset?() }
-  @objc private func pick(_ gesture: UITapGestureRecognizer) {
-    pickAt = gesture.location(in: self)
-    setNeedsDisplay()
-  }
-  @objc private func zoom(_ gesture: UIPinchGestureRecognizer) {
-    zoomBy(Float(gesture.scale))
-    gesture.scale = 1
-  }
+    private func configureInteraction() {
+      setAccessibilityElement(true)
+      setAccessibilityRole(.slider)
+      setAccessibilityLabel("3D model zoom")
+      setAccessibilityHelp("Adjust zoom or use the Study menu to change the camera.")
+    }
+
+    override func accessibilityPerformIncrement() -> Bool {
+      zoomBy(1.2)
+      return true
+    }
+    override func accessibilityPerformDecrement() -> Bool {
+      zoomBy(1 / 1.2)
+      return true
+    }
+    func describeZoom(_ text: String) { setAccessibilityValue(text) }
+    func requestFrame() { needsDisplay = true }
+
+    override func mouseDown(with event: NSEvent) {
+      anchor = event.locationInWindow
+      dragging = false
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+      guard let anchor else { return }
+      let next = event.locationInWindow
+      let delta = CGPoint(x: next.x - anchor.x, y: anchor.y - next.y)
+      guard dragging || hypot(delta.x, delta.y) > 3 else { return }
+      dragging = true
+      self.anchor = next
+      moveCamera(delta, pan: event.modifierFlags.contains(.shift))
+    }
+
+    override func mouseUp(with event: NSEvent) {
+      defer { anchor = nil }
+      guard anchor != nil, !dragging else { return }
+      if event.clickCount > 1 {
+        onReset?()
+        return
+      }
+      var point = convert(event.locationInWindow, from: nil)
+      guard bounds.contains(point) else { return }
+      if !isFlipped { point.y = bounds.maxY - point.y }
+      pickAt = point
+      requestFrame()
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+      if event.hasPreciseScrollingDeltas {
+        moveCamera(CGPoint(x: event.scrollingDeltaX, y: event.scrollingDeltaY), pan: true)
+      } else {
+        zoomBy(exp(Float(event.scrollingDeltaY) * 0.1))
+      }
+    }
+
+    override func magnify(with event: NSEvent) { zoomBy(max(0.01, 1 + Float(event.magnification))) }
+
+    override func layout() {
+      super.layout()
+      resizeStage(scale: window?.backingScaleFactor ?? 1)
+    }
+
+    override func viewDidChangeBackingProperties() {
+      super.viewDidChangeBackingProperties()
+      needsLayout = true
+    }
+  #else
+    func describeZoom(_ text: String) { accessibilityValue = text }
+    func requestFrame() { setNeedsDisplay() }
+
+    private func configureInteraction() {
+      let tap = UITapGestureRecognizer(target: self, action: #selector(pick))
+      let reset = UITapGestureRecognizer(target: self, action: #selector(resetView))
+      reset.numberOfTapsRequired = 2
+      tap.require(toFail: reset)
+      addGestureRecognizer(tap)
+      addGestureRecognizer(reset)
+      let orbitGesture = UIPanGestureRecognizer(target: self, action: #selector(drag))
+      orbitGesture.maximumNumberOfTouches = 1
+      orbitGesture.allowedScrollTypesMask = .continuous
+      addGestureRecognizer(orbitGesture)
+      let move = UIPanGestureRecognizer(target: self, action: #selector(drag))
+      move.minimumNumberOfTouches = 2
+      addGestureRecognizer(move)
+      let pinch = UIPinchGestureRecognizer(target: self, action: #selector(zoom))
+      pinch.delegate = self
+      addGestureRecognizer(pinch)
+      isAccessibilityElement = true
+      accessibilityLabel = "3D model"
+      accessibilityHint = "Adjust to zoom. Use the camera and parts menus to change the view."
+      accessibilityTraits = .adjustable
+    }
+
+    func gestureRecognizer(
+      _ gestureRecognizer: UIGestureRecognizer,
+      shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
+      (otherGestureRecognizer as? UIPanGestureRecognizer)?.minimumNumberOfTouches == 2
+    }
+
+    override func accessibilityIncrement() { zoomBy(1.2) }
+    override func accessibilityDecrement() { zoomBy(1 / 1.2) }
+    @objc private func resetView() { onReset?() }
+    @objc private func pick(_ gesture: UITapGestureRecognizer) {
+      pickAt = gesture.location(in: self)
+      setNeedsDisplay()
+    }
+    @objc private func zoom(_ gesture: UIPinchGestureRecognizer) {
+      zoomBy(Float(gesture.scale))
+      gesture.scale = 1
+    }
+    @objc private func drag(_ gesture: UIPanGestureRecognizer) {
+      let delta = gesture.translation(in: self)
+      gesture.setTranslation(.zero, in: self)
+      moveCamera(delta, pan: gesture.minimumNumberOfTouches == 2)
+    }
+
+    override func layoutSubviews() {
+      super.layoutSubviews()
+      resizeStage(scale: min(1.5, traitCollection.displayScale))
+    }
+  #endif
+
   private func zoomBy(_ factor: Float) {
     orbit.zoom(by: factor)
-    accessibilityValue = "\(Int((100 / orbit.zoomScale).rounded())) percent"
-    setNeedsDisplay()
+    describeZoom("\(Int((100 / orbit.zoomScale).rounded())) percent")
+    requestFrame()
   }
-  @objc private func drag(_ gesture: UIPanGestureRecognizer) {
-    let delta = gesture.translation(in: self)
-    gesture.setTranslation(.zero, in: self)
-    if gesture.minimumNumberOfTouches == 2 {
+
+  private func moveCamera(_ delta: CGPoint, pan: Bool) {
+    if pan {
       orbit.pan(Float(delta.x), Float(delta.y), height: Float(max(1, bounds.height)))
     } else {
       orbit.yaw -= Float(delta.x) * 0.009
       orbit.pitch = min(1.569, max(-1.569, orbit.pitch + Float(delta.y) * 0.009))
     }
-    setNeedsDisplay()
+    requestFrame()
   }
 
-  override func layoutSubviews() {
-    super.layoutSubviews()
-    // Keep the full native display scale for all SwiftUI labels, cap only the 3D surface.
-    let scale = min(1.5, traitCollection.displayScale)
+  private func resizeStage(scale: CGFloat) {
     let size = CGSize(
       width: (bounds.width * scale).rounded(), height: (bounds.height * scale).rounded())
     if size.width > 0 && size.height > 0 {
       autoResizeDrawable = false
       if drawableSize != size { drawableSize = size }
       orbit.aspect = Float(size.width / size.height)
-      setNeedsDisplay()
+      requestFrame()
     }
   }
 
@@ -343,7 +445,7 @@ final class StudyView: MTKView, UIGestureRecognizerDelegate {
       return
     }
     guard let command = render(descriptor) else {
-      setNeedsDisplay()
+      requestFrame()
       return
     }
     command.present(drawable)
