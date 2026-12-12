@@ -1,5 +1,6 @@
 import { act } from "@react-three/fiber";
 import { createElement } from "react";
+import { Quaternion, Vector3 } from "three";
 import { row, sample, writeMesh } from "./mesh.mjs";
 
 const scenes = {
@@ -10,6 +11,40 @@ const scenes = {
   governor: "GovernorScene",
   "pitot-static": "PitotStaticScene",
 };
+
+// A shaft rotates in place. Interpolating its world translation separately from
+// its rotation cuts across the arc, making the hub orbit between crank samples.
+// Only replace a sampled track when one fixed-axis rotation fits every pose.
+function shaftRotation(track) {
+  const first = new Quaternion().fromArray(track[0], 3);
+  const axis = new Vector3(first.x, first.y, first.z);
+  const sinHalf = axis.length();
+  if (sinHalf < 1e-6) return;
+  axis.normalize();
+  const step = 2 * Math.atan2(sinHalf, first.w);
+  // Solve d = center - R(center) for the point on the axis nearest the origin.
+  const d = new Vector3().fromArray(track[0]);
+  const center = new Vector3()
+    .crossVectors(axis, d)
+    .multiplyScalar(first.w / sinHalf)
+    .add(d)
+    .multiplyScalar(0.5);
+  const q = new Quaternion(),
+    actual = new Quaternion(),
+    offset = new Vector3();
+  for (const [i, pose] of track.entries()) {
+    q.setFromAxisAngle(axis, step * (i + 1));
+    offset.copy(center).applyQuaternion(q).negate().add(center);
+    actual.fromArray(pose, 3);
+    if (
+      1 - Math.abs(q.dot(actual)) > 1e-12 ||
+      offset.distanceToSquared(d.fromArray(pose)) > 1e-14 ||
+      pose.slice(7).some((scale) => Math.abs(scale - 1) > 1e-7)
+    )
+      return;
+  }
+  return { center: center.toArray(), axis: axis.toArray(), turns: (step * track.length) / (2 * Math.PI) };
+}
 
 export async function engines(load, output) {
   const { mountScene } = await load("tests/engine-mount.ts");
@@ -78,6 +113,15 @@ export async function engines(load, output) {
           sim.anim.crank = live.angle = t * 720;
           mounted.frame();
         });
+        if (!component) {
+          for (const { metadata, motion } of rows) {
+            if (!motion.cycle) continue;
+            const shaft = shaftRotation(motion.cycle);
+            if (!shaft) continue;
+            metadata.shaft = shaft;
+            delete motion.cycle;
+          }
+        }
       }
       if (spec.illustratedInstallation) {
         await act(async () => sim.useUi.getState().setView({ blowUp: true }));

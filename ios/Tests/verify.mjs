@@ -111,6 +111,16 @@ for (const { id } of library.filter((m) => m.category === "Engines")) {
   // Each selection must start from a fresh copy of the settled state.
   frame(id, "overview", "throttle", 1);
   assert.equal(input(frame(id, "overview", "idle"), "throttle"), input(start, "throttle"));
+  // The slider can rest at 720°. A subsequent tick wraps the slider but
+  // preserves the extra fractional turn of a belt-driven accessory.
+  frame(id, "overview", "$reset");
+  const end = frame(id, "overview", "cycle", 720).motion;
+  assert.equal(end.cycle, 1);
+  assert.equal(end.completedCycles, 0);
+  const wrapped = frame(id, "overview", "", 0, 0.05).motion;
+  assert.equal(wrapped.completedCycles, 1);
+  assert.ok(wrapped.cycle > 0 && wrapped.cycle < 0.01);
+  assert.equal(frame(id, "overview", "$reset").motion.completedCycles, 0);
 }
 assert.ok(tracks.io390.has("explode"));
 assert.ok(tracks.da40.has("door:canopy"));

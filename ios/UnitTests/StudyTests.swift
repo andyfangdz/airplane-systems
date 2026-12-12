@@ -107,6 +107,57 @@ final class StudyTests: XCTestCase {
     XCTAssertNil(study.error)
   }
 
+  func testAlternatorsTurnOnTheirHousingAxes() async throws {
+    let study = try session()
+    // Ratios from engines/*/spec.ts and the illustrated TSIO-550-K belt
+    // installation in engines/tsio550k/layout.ts. Its ALT 1 is transverse.
+    let drives: [(String, String, Float)] = [
+      ("io390", "ALT 1", 3.2), ("io390", "ALT 2", 3.2),
+      ("io360-l2a", "Alternator", 3.2), ("io360-m1a", "Alternator", 3.2),
+      ("o360", "Alternator", 3.2), ("tsio550k", "ALT 1", 3), ("tsio550k", "ALT 2", 2.4),
+    ]
+    for (id, name, ratio) in drives {
+      study.choose(try XCTUnwrap(study.models.first { $0.id == id }))
+      await study.loadModel()
+      let parts = try XCTUnwrap(study.assets?.assembly.parts)
+      let housing = try XCTUnwrap(parts.first { $0.name == name })
+      let hub = Point3(point: housing.center)
+      let transverse = id == "tsio550k" && name == "ALT 1"
+      let axis: Point3 = transverse ? [0, 0, 1] : [1, 0, 0]
+      // The simpler engine scenes use an unnamed pulley mesh. Identify it
+      // by alignment with the stationary body, independent of animation data.
+      let simple = id == "o360" || id == "tsio550k"
+      let names =
+        simple
+        ? [transverse ? "ALT 1 drive pinion" : ""]
+        : [name + " pulley", "Rotor shaft, " + name, "Alternator fan, " + name]
+      for label in names {
+        let part = try XCTUnwrap(
+          parts.first {
+            $0.name == label && $0.sys.contains("drives")
+              && simd_length(simd_cross(Point3(point: $0.center) - hub, axis)) < 1e-6
+          }, id + " " + name)
+        XCTAssertTrue(part.isDynamic)
+        let center = SIMD4(Point3(point: part.center), 1)
+        let radial: SIMD4<Float> = [0, 1, 0, 0]
+        for spread: Float in [0, 1] {
+          let rest = part.transform(["explode": spread], spin: 0) * center
+          // Sweep through the 15° export samples, their midpoints and the wrap.
+          for step in 0...97 {
+            let motion: [String: Float] = [
+              "cycle": Float(step % 96) / 96, "completedCycles": Float(step / 96),
+              "explode": spread,
+            ]
+            let transform = part.transform(motion, spin: 0)
+            let expected = rotate(Float(step) * 7.5 * ratio * .pi / 180, axis) * radial
+            XCTAssertLessThan(simd_length(transform * center - rest), 1e-6, id + " " + label)
+            XCTAssertLessThan(simd_length(transform * radial - expected), 1e-5, id + " " + label)
+          }
+        }
+      }
+    }
+  }
+
   func testPlaybackScrubEndRestartAndWind() throws {
     let study = try session()
     study.choose(try XCTUnwrap(study.models.first { $0.id == "c5-diego-garcia" }))

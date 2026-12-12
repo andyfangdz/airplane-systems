@@ -420,10 +420,17 @@ function engine(spec, accessory) {
   const scenarios = __ENGINE_PRESETS__[spec.id];
   let failures = noFailures(spec);
   let { s, c, env } = decodeCheckpoint(scenarios.find((x) => x.id === "idle").state);
-  let angle = 0;
+  let angle = 0,
+    cycles = 0;
   return (dt, system, ui) => {
     step(spec, s, c, env, failures, dt);
-    angle = (angle + Math.min(s.rpm, 12) * 6 * dt) % 720;
+    angle += Math.min(s.rpm, 12) * 6 * dt;
+    // A belt can make a fractional number of turns per four-stroke cycle.
+    // Keep the slider bounded without rewinding the drive at the end of it.
+    if (angle > 720) {
+      cycles += Math.floor(angle / 720);
+      angle %= 720;
+    }
     if (spec.illustratedInstallation && !accessory) {
       ui.field(study, "explode", "Explode assemblies");
       ui.motion.explode = +study.explode;
@@ -449,6 +456,7 @@ function engine(spec, accessory) {
         "Start from",
       );
     ui.motion.cycle = angle / 720;
+    if (!accessory) ui.motion.completedCycles = cycles;
     ui.read("RPM", s.rpm);
     ui.read("Manifold pressure", s.map, " inHg", 1);
     ui.read("Power", s.hp, " hp", 1);

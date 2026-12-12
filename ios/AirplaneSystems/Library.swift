@@ -14,6 +14,11 @@ struct StudySystem: Decodable, Identifiable, Sendable {
   let cam: [[Float]]
 }
 
+struct ShaftRotation: Decodable, Sendable {
+  let center, axis: SIMD3<Float>
+  let turns: Double  // Turns per 720° crank cycle.
+}
+
 struct Part: Decodable, Sendable {
   let id: String?
   let name, note: String
@@ -27,8 +32,10 @@ struct Part: Decodable, Sendable {
   let center, extent: [Float]
   let size: Float
   let prop: [Float]?
+  let shaft: ShaftRotation?
   let role: String?
   let motion: [String: [[Float]]]
+  var isDynamic: Bool { shaft != nil || !motion.isEmpty || prop != nil || role != nil }
 
   func matches(_ step: WalkStep) -> Bool {
     if let id, step.ids.contains(id) { return true }

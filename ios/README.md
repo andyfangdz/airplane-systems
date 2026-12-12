@@ -54,6 +54,8 @@ Choose a model in the sidebar and a system in the toolbar. Click a part to inspe
 
 `StudyView` uploads only the current model, interpolates sampled poses, and draws on demand with three in-flight material buffers. A one-pixel ID pass resolves taps. A camera object owned by the study survives replacement of the Metal view during window or display changes.
 
+For engine parts that rotate at a constant ratio, the exporter checks a fixed shaft axis and pivot against every sampled pose. The renderer rotates about that axis before applying any exploded assembly offset. The animation clock retains completed crank cycles so fractional drive ratios stay continuous as the slider passes 720°. Reciprocating and other compound motions retain their sampled tracks.
+
 ## Verify
 
 Run the headless and generic simulator checks from the repository root after export.

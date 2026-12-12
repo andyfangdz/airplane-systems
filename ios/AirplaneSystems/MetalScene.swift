@@ -137,10 +137,7 @@ final class StudyView: MTKView {
       let queue = device.makeCommandQueue()
     else { throw StudyError.gpu }
     self.queue = queue
-    dynamicParts = assets.assembly.parts.indices.filter {
-      let part = assets.assembly.parts[$0]
-      return !part.motion.isEmpty || part.prop != nil || part.role != nil
-    }
+    dynamicParts = assets.assembly.parts.indices.filter { assets.assembly.parts[$0].isDynamic }
     for _ in 0..<3 {
       guard
         let buffer = device.makeBuffer(
@@ -366,12 +363,16 @@ final class StudyView: MTKView {
       equipment: motion["equipment"], wind: motion["wind"])
     // Reuse colors, pick masks and every static transform between simulation samples.
     if style == next {
+      let crankChanged =
+        previousMotion["cycle"] != motion["cycle"]
+        || previousMotion["completedCycles"] != motion["completedCycles"]
       for i in dynamicParts {
         let part = parts[i]
         // An exploding engine has over a thousand tracked parts. Most tracks
         // stay at rest while the crank turns. Only interpolate changed tracks.
         guard
           part.role != nil || (part.prop != nil && oldSpin != spin)
+            || (part.shaft != nil && crankChanged)
             || part.motion.keys.contains(where: { previousMotion[$0] != motion[$0] })
         else { continue }
         materials[i].transform = part.transform(motion, spin: spin)
@@ -431,9 +432,7 @@ final class StudyView: MTKView {
       } else if dark {
         color += [0.08, 0.08, 0.08, 0]
       }
-      let transform =
-        part.motion.isEmpty && part.prop == nil && part.role == nil
-        ? identity : part.transform(motion, spin: spin)
+      let transform = part.isDynamic ? part.transform(motion, spin: spin) : identity
       materials.append(Appearance(transform: transform, color: color, flags: flags))
     }
   }

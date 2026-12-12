@@ -145,6 +145,14 @@ private struct Pose {
 extension Part {
   func transform(_ motion: [String: Float], spin: Float) -> Matrix {
     var result = identity
+    if let shaft {
+      // Preserve fractional drive turns across cycles. Apply the assembly's
+      // exploded offset afterwards so the axis moves with the whole assembly.
+      let cycles = Double(motion["completedCycles"] ?? 0) + Double(motion["cycle"] ?? 0)
+      let turns = (cycles * shaft.turns).truncatingRemainder(dividingBy: 1)
+      let rotation = rotate(Float(turns * 2 * .pi), shaft.axis)
+      result = translate(shaft.center) * rotation * translate(-shaft.center)
+    }
     for key in self.motion.keys.sorted() {
       guard let fraction = motion[key], fraction > 0, let track = self.motion[key] else { continue }
       let index = min(1, fraction) * Float(track.count)
