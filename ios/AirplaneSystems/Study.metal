@@ -1,0 +1,77 @@
+#include <metal_stdlib>
+using namespace metal;
+
+// Matches Export/mesh.mjs. Adjacent vertices from the same part share a transform.
+struct Vertex {
+    packed_float3 point;
+    char4 normal;
+    uint part;
+    ushort2 uv;
+};
+
+struct Appearance {
+    float4x4 transform;
+    float4 color;
+    float4 flags; // render pass, pickable, highlight, displacement weight (-1 for paint)
+};
+struct Uniforms {
+    float4x4 projection;
+    float4 eye;
+    float4 pass; // opaque (0), transparent (1), picking (2), then NDC pick position and scale
+};
+struct Raster {
+    float4 position [[position]];
+    float3 normal;
+    float3 view;
+    float4 color;
+    float highlight;
+    float2 uv;
+};
+
+vertex Raster studyVertex(uint id [[vertex_id]],
+                          device const Vertex *vertices [[buffer(0)]],
+                          device const Appearance *parts [[buffer(1)]],
+                          constant Uniforms &frame [[buffer(2)]],
+                          device const packed_float3 *delta [[buffer(3)]]) {
+    Vertex v = vertices[id];
+    Appearance part = parts[v.part];
+    bool pick = frame.pass.x == 2;
+    Raster out = {};
+    if (pick ? part.flags.y == 0 : part.flags.x != frame.pass.x) {
+        out.position = float4(0, 0, -1, 1);
+        return out;
+    }
+    float3 p = float3(v.point);
+    if (part.flags.w > 0) p += float3(delta[id]) * part.flags.w;
+    float4 world = part.transform * float4(p, 1);
+    out.position = frame.projection * world;
+    if (pick) {
+        out.position.xy = (out.position.xy - frame.pass.yz * out.position.w) * frame.pass.w;
+        uint code = v.part + 1;
+        out.color = float4(float(code & 255), float((code >> 8) & 255), 0, 255) / 255.0;
+        out.highlight = -1;
+        return out;
+    }
+    out.view = frame.eye.xyz - world.xyz;
+    out.normal = (part.transform * float4(float3(v.normal.xyz) / 127.0, 0)).xyz;
+    out.color = part.color;
+    out.highlight = part.flags.z;
+    out.uv = part.flags.w < 0 ? float2(v.uv) / 65535.0 : float2(-1);
+    return out;
+}
+
+fragment float4 studyFragment(Raster in [[stage_in]], texture2d<float> paint [[texture(0)]]) {
+    constexpr sampler linearPaint(coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::linear);
+    if (in.highlight < 0) return in.color;
+    float3 n = normalize(in.normal);
+    float3 v = normalize(in.view);
+    if (dot(n,v) < 0) n = -n;
+    float3 light = normalize(float3(0.4, 0.85, 0.45));
+    float diffuse = 0.56 + 0.34 * saturate(dot(n,light)) + 0.18 * saturate(dot(n,v));
+    float shine = pow(saturate(dot(n,normalize(light+v))), 28.0) * 0.17;
+    float rim = pow(1.0 - saturate(dot(n,v)), 2.0);
+    float3 albedo = in.uv.x >= 0 ? paint.sample(linearPaint, in.uv).rgb : in.color.rgb;
+    float3 rgb = albedo * diffuse + shine + rim * (0.10 + in.highlight * 0.32);
+    float alpha = in.color.a < 1 ? in.color.a * (0.44 + 1.6 * rim) : 1;
+    return float4(rgb, saturate(alpha));
+}

@@ -1,0 +1,46 @@
+name: Native iOS
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ios/**
+      - .github/workflows/ios.yml
+      - aircraft/**
+      - components/**
+      - engines/**
+      - fdr/**
+      - lib/**
+      - maneuvers/**
+      - tests/engine-mount.ts
+      - package*.json
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulator:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci --prefer-offline
+      - run: npm run ios:build
+      - run: npm run ios:test
+      - name: Check Swift decoding, JavaScriptCore and camera framing
+        run: |
+          swiftc ios/AirplaneSystems/{Library,Transforms}.swift ios/Tests/Verify.swift -o "$RUNNER_TEMP/verify"
+          "$RUNNER_TEMP/verify"
+      - name: Build SwiftUI and Metal for Simulator
+        run: |
+          xcodebuild -project ios/AirplaneSystems.xcodeproj -scheme AirplaneSystems \
+            -configuration Debug -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO build

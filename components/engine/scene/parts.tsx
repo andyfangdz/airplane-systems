@@ -256,7 +256,7 @@ export function P({
 export function Group({ sim, id, children }: { sim: EngineSim; id: GroupId; children: ReactNode }) {
   const hidden = sim.useUi((x) => x.view.hidden.includes(id));
   // unmounted rather than invisible, so hidden parts don't catch the pointer
-  return hidden ? null : <group>{children}</group>;
+  return hidden ? null : <group name={id}>{children}</group>;
 }
 
 /** The hovered or selected part's name and note: follows the pointer on hover, stays at the part's location while selected. */

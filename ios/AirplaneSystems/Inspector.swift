@@ -1,0 +1,301 @@
+import SwiftUI
+
+struct Inspector: View {
+  let session: StudySession
+  let model: StudyModel
+  let system: StudySystem
+  @Binding var sheet: StudySheet?
+  @State private var breakersOpen = false
+  @State private var showReadings = true
+  private var snapshot: Snapshot { session.snapshot }
+  private var sections: [String] {
+    snapshot.controls.reduce(into: []) { result, control in
+      if !result.contains(control.section) { result.append(control.section) }
+    }
+  }
+
+  var body: some View {
+    ScrollViewReader { proxy in
+      Form {
+        if let step = session.step, let index = session.walkIndex, let assets = session.assets {
+          WalkPanel(session: session, steps: assets.assembly.walk, index: index, step: step)
+        } else {
+          if let part = session.part {
+            Section {
+              HStack(alignment: .firstTextBaseline) {
+                Text(part.name).font(.headline)
+                Spacer()
+                Button("Deselect", systemImage: "xmark.circle.fill") { session.inspect(nil) }
+                  .labelStyle(.iconOnly).buttonStyle(.borderless)
+                  .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+              }
+              if !part.note.isEmpty { Text(part.note) }
+              Button("Focus on part", systemImage: "scope") {
+                session.orient(.original, focus: session.selected)
+              }
+            } header: {
+              Text("Selected part").id("part")
+            }
+          }
+          Section {
+            if system.id == "overview" {
+              Text(model.name).font(.title2.bold())
+              Text(model.sub).foregroundStyle(.secondary)
+            }
+            if let blurb = system.lead ?? system.blurb, !blurb.isEmpty { Text(blurb) }
+            if let note = snapshot.note { Text(note) }
+            if model.id == "c182t" && system.id == "brs" {
+              Label("The optional BRS is not fitted to this model.", systemImage: "info.circle")
+                .font(.callout)
+            }
+            if let assets = session.assets, !assets.assembly.walk.isEmpty && system.id == "overview"
+            {
+              Button("Preflight walk-around", systemImage: "figure.walk") {
+                session.resumeWalk()
+              }
+            }
+            Button("Find a part", systemImage: "magnifyingglass") { sheet = .parts }
+          } header: {
+            if system.id != "overview" { Text(system.name) }
+          } footer: {
+            if let ref = system.ref {
+              Text(ref)
+            } else if let page = system.pg, !page.isEmpty {
+              Text(model.doc + " · " + page)
+            }
+          }
+          if !snapshot.alerts.isEmpty {
+            Section("Alerts") {
+              ForEach(snapshot.alerts.indices, id: \.self) { i in
+                let alert = snapshot.alerts[i]
+                Label(
+                  alert[1],
+                  systemImage: alert[0] == "a" ? "info.circle" : "exclamationmark.triangle.fill"
+                )
+                .font(.callout.bold())
+                .foregroundStyle(
+                  alert[0] == "w" ? Color.red : alert[0] == "c" ? Color.orange : Color.primary)
+              }
+            }
+          }
+          if !snapshot.readings.isEmpty {
+            Section {
+              DisclosureGroup("Instruments", isExpanded: $showReadings) {
+                ForEach(snapshot.readings.indices, id: \.self) { i in
+                  let pair = snapshot.readings[i]
+                  LabeledContent(pair[0]) { Text(pair[1]).monospacedDigit() }
+                }
+              }
+            }
+          }
+          ForEach(sections, id: \.self) { title in
+            Section {
+              if title == "Start from" {
+                Menu {
+                  controls(title)
+                } label: {
+                  Label("Start from", systemImage: "play.circle")
+                }
+              } else if title == "Pulled breakers" {
+                DisclosureGroup(title, isExpanded: $breakersOpen) { controls(title) }
+              } else {
+                controls(title)
+              }
+            } header: {
+              if title != "Pulled breakers" && title != "Start from" { Text(title) }
+            } footer: {
+              if title == "Pulled breakers" { Text("Turn a switch on to pull that breaker.") }
+            }
+          }
+          if let facts = system.facts, !facts.isEmpty {
+            Section("Key figures") {
+              ForEach(facts.indices, id: \.self) { i in
+                LabeledContent(facts[i][0], value: facts[i][1])
+              }
+            }
+          }
+          if let notes = system.notes, !notes.isEmpty {
+            Section("Reference notes") {
+              ForEach(notes.indices, id: \.self) { i in Text(notes[i]).textSelection(.enabled) }
+            }
+          }
+          Section {
+            Text("Unofficial study aid. Use the POH or AFM and supplements for your aircraft.")
+              .font(.footnote).foregroundStyle(.secondary)
+          }
+        }
+      }
+      .contentMargins(.horizontal, 12, for: .scrollContent)
+      .onChange(of: session.selected) { _, index in
+        if index != nil { proxy.scrollTo("part", anchor: .top) }
+      }
+      .id("\(model.id)/\(system.id)/\(session.walkIndex ?? -1)")
+    }
+  }
+
+  private func controls(_ title: String) -> some View {
+    ForEach(snapshot.controls.filter { $0.section == title }) { control in
+      ControlRow(control: control) { value in
+        session.update(key: control.id, value: value)
+      }
+    }
+  }
+}
+
+private struct ControlRow: View {
+  let control: StudyControl
+  let send: (Double) -> Void
+  var body: some View {
+    switch control.kind {
+    case .button: Button(control.label) { send(0) }
+    case .switch:
+      Toggle(control.label, isOn: Binding(get: { control.value == 1 }, set: { send($0 ? 1 : 0) }))
+    case .choice:
+      let options = control.options ?? []
+      Picker(
+        control.label,
+        selection: Binding(get: { Int(control.value ?? 0) }, set: { send(Double($0)) })
+      ) {
+        ForEach(options.indices, id: \.self) { i in Text(options[i]).tag(i) }
+      }.pickerStyle(.menu)
+    case .slider:
+      let maximum = control.max ?? 1
+      let value = control.value ?? 0
+      let formatted =
+        maximum == 1
+        ? value.formatted(.percent.precision(.fractionLength(0)))
+        : value.formatted(.number.precision(.fractionLength(maximum > 100 ? 0 : 1)))
+      VStack {
+        LabeledContent(control.label, value: formatted).monospacedDigit()
+        Slider(value: Binding(get: { value }, set: send), in: (control.min ?? 0)...maximum)
+          .accessibilityLabel(control.label).accessibilityValue(formatted)
+      }
+    }
+  }
+}
+
+private struct WalkPanel: View {
+  let session: StudySession
+  let steps: [WalkStep]
+  let index: Int
+  let step: WalkStep
+  var body: some View {
+    Section {
+      Picker(
+        "Station",
+        selection: Binding(
+          get: { step.title },
+          set: { title in
+            session.walk(to: steps.firstIndex { $0.title == title })
+          })
+      ) {
+        ForEach(
+          steps.indices.filter { $0 == 0 || steps[$0 - 1].title != steps[$0].title }, id: \.self
+        ) { i in
+          Text(steps[i].title).tag(steps[i].title)
+        }
+      }
+      ProgressView(value: Double(index + 1), total: Double(steps.count))
+      Text(step.text).font(.headline)
+      Text(step.standard)
+      if let warning = step.warning { Label(warning, systemImage: "exclamationmark.triangle") }
+      if let note = step.stationNote { Text(note) }
+      if let detail = step.steps { ForEach(detail.indices, id: \.self) { Text(detail[$0]) } }
+      if let note = step.note { Text(note) }
+      if let why = step.why { Text(why).foregroundStyle(.secondary) }
+      HStack {
+        Button("Previous") { session.walk(to: index - 1) }.disabled(index == 0)
+        Spacer()
+        Button(index + 1 == steps.count ? "Finish" : "Next") {
+          session.walk(to: index + 1)
+        }.buttonStyle(.borderedProminent)
+      }.buttonStyle(.borderless)
+    } header: {
+      Text("\(step.technique == true ? "Technique" : "Study walk") · \(index+1) of \(steps.count)")
+    } footer: {
+      Text(step.ref)
+    }
+    Section {
+      Button("End walk") { session.walk(to: nil) }
+    } footer: {
+      Text(
+        "For study only. The walk highlights parts on the current model. It does not perform the checks or change switch positions."
+      )
+    }
+  }
+}
+
+struct PartIndex: View {
+  let session: StudySession
+  @Environment(\.dismiss) private var dismiss
+  @State private var search = ""
+  private var matches: [Int] {
+    guard let parts = session.assets?.assembly.parts, let system = session.system else { return [] }
+    var seen = Set<String>()
+    return parts.indices.filter { i in
+      let p = parts[i]
+      guard !p.name.isEmpty else { return false }
+      let matches =
+        search.isEmpty
+        ? system.id == "overview" || p.sys.contains(system.id)
+        : p.name.localizedStandardContains(search) || p.note.localizedStandardContains(search)
+      return matches && seen.insert(p.name).inserted
+    }.sorted { parts[$0].name.localizedStandardCompare(parts[$1].name) == .orderedAscending }
+  }
+  var body: some View {
+    let indices = matches
+    List(indices, id: \.self) { i in
+      if let part = session.assets?.assembly.parts[i] {
+        Button {
+          if session.step != nil { session.walk(to: nil) }
+          session.inspect(i, focus: true)
+          dismiss()
+        } label: {
+          VStack(alignment: .leading, spacing: 4) {
+            Text(part.name).font(.headline)
+            if !part.note.isEmpty {
+              Text(part.note).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+            }
+          }
+        }.buttonStyle(.plain)
+      }
+    }
+    .overlay { if indices.isEmpty { ContentUnavailableView.search(text: search) } }
+    .searchable(text: $search, prompt: "Search all parts and notes")
+    .navigationTitle("Find a part")
+    .navigationBarTitleDisplayMode(.inline)
+    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
+  }
+}
+
+struct Guide: View {
+  @Environment(\.dismiss) private var dismiss
+  var body: some View {
+    List {
+      Section("Study in 3D") {
+        Label(
+          "Choose a model in the library. Tap its title to switch systems.", systemImage: "airplane"
+        )
+        Label(
+          "Drag to orbit, pinch to zoom and use two fingers to pan. Double-tap to reset.",
+          systemImage: "hand.draw")
+        Label("Tap a part for its note. Find a part also searches the notes.", systemImage: "scope")
+        Label(
+          "X-ray reveals internal parts. The selected system stays in color.",
+          systemImage: "square.stack.3d.up")
+        Label(
+          "Hide the inspector for a larger view. Switch positions are retained while the window is open.",
+          systemImage: "sidebar.right")
+      }
+      Section("About the models") {
+        Text(
+          "These diagrams and simulations are illustrative. Some positions, finishes and motions are approximate. The models run offline."
+        )
+        Text(
+          "Unofficial study aid. Always use the POH or AFM and supplements for your serial number.")
+      }
+    }
+    .navigationTitle("Study guide")
+    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+  }
+}
