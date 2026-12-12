@@ -6,10 +6,9 @@ struct Inspector: View {
   let system: StudySystem
   @Binding var sheet: StudySheet?
   @State private var breakersOpen = false
-  @State private var showReadings = true
-  private var snapshot: Snapshot { session.snapshot }
+  private var panel: InspectorValues { session.panel }
   private var sections: [String] {
-    snapshot.controls.reduce(into: []) { result, control in
+    panel.controls.reduce(into: []) { result, control in
       if !result.contains(control.section) { result.append(control.section) }
     }
   }
@@ -37,17 +36,11 @@ struct Inspector: View {
               Text("Selected part").id("part")
             }
           }
-          if let flight = snapshot.flight {
-            Section("Flight instruments") { FlightPanel(flight: flight) }
-          }
-          if let buses = snapshot.buses, !buses.isEmpty {
-            Section("Power distribution") { BusPanel(buses: buses) }
-          }
+          FlightSections(panel: panel)
           if system.id == "overview" { summary }
-          if !snapshot.alerts.isEmpty {
+          if !panel.alerts.isEmpty {
             Section("Alerts") {
-              ForEach(snapshot.alerts.indices, id: \.self) { i in
-                let alert = snapshot.alerts[i]
+              ForEach(Array(panel.alerts.enumerated()), id: \.offset) { _, alert in
                 Label(
                   alert[1],
                   systemImage: alert[0] == "a" ? "info.circle" : "exclamationmark.triangle.fill"
@@ -58,16 +51,7 @@ struct Inspector: View {
               }
             }
           }
-          if !snapshot.readings.isEmpty {
-            Section {
-              DisclosureGroup("Instruments", isExpanded: $showReadings) {
-                ForEach(snapshot.readings.indices, id: \.self) { i in
-                  let pair = snapshot.readings[i]
-                  LabeledContent(pair[0]) { Text(pair[1]).monospacedDigit() }
-                }
-              }
-            }
-          }
+          ReadingSection(panel: panel)
           ForEach(sections, id: \.self) { title in
             Section {
               if title == "Start from" {
@@ -124,7 +108,7 @@ struct Inspector: View {
         Text(model.sub).foregroundStyle(.secondary)
       }
       if let blurb = system.lead ?? system.blurb, !blurb.isEmpty { Text(blurb) }
-      if let note = snapshot.note { Text(note) }
+      if let note = panel.note { Text(note) }
       if model.id == "c182t" && system.id == "brs" && !session.equipped {
         Label("The optional BRS is not fitted to this model.", systemImage: "info.circle")
           .font(.callout)
@@ -147,16 +131,46 @@ struct Inspector: View {
   }
 
   private func controls(_ title: String) -> some View {
-    ForEach(snapshot.controls.filter { $0.section == title }) { control in
-      ControlRow(control: control) { value in
+    ForEach(panel.controls.filter { $0.section == title }) { control in
+      ControlRow(row: control) { value in
         session.update(key: control.id, value: value)
       }.accessibilityIdentifier(control.id)
     }
   }
 }
 
+private struct FlightSections: View {
+  let panel: InspectorValues
+  var body: some View {
+    if let flight = panel.flight {
+      Section("Flight instruments") { FlightPanel(flight: flight) }
+    }
+    if let buses = panel.buses, !buses.isEmpty {
+      Section("Power distribution") { BusPanel(buses: buses) }
+    }
+  }
+}
+
+private struct ReadingSection: View {
+  let panel: InspectorValues
+  @State private var showReadings = true
+  var body: some View {
+    if !panel.readings.isEmpty {
+      Section {
+        DisclosureGroup("Instruments", isExpanded: $showReadings) {
+          // A recycled row can outlive the snapshot that supplied its index.
+          ForEach(Array(panel.readings.enumerated()), id: \.offset) { _, pair in
+            LabeledContent(pair[0]) { Text(pair[1]).monospacedDigit() }
+          }
+        }
+      }
+    }
+  }
+}
+
 private struct ControlRow: View {
-  let control: StudyControl
+  let row: InspectorControl
+  private var control: StudyControl { row.control }
   let send: (Double) -> Void
   var body: some View {
     switch control.kind {

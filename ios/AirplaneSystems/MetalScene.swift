@@ -25,6 +25,9 @@ import simd
     let view = StudyView(frame: .zero, device: MTLCreateSystemDefaultDevice())
     do {
       view.cameraState = session.viewState
+      #if os(macOS)
+        view.visibilitySession = session
+      #endif
       try view.prepare(assets, engine: session.model?.category == "Engines")
     } catch {
       Task { @MainActor in session.error = error.localizedDescription }
@@ -48,22 +51,16 @@ import simd
         focus: session.focused.map { assets.assembly.parts[$0] }, overview: overview)
       view.cameraState.revision = session.cameraRevision
     }
-    let step = session.step
-    var motion = step?.motion ?? session.motion
-    motion["equipment"] = session.equipped ? 1 : 0
     view.describeZoom(
       "\(session.part?.name ?? system.name), \(Int((100 / view.orbit.zoomScale).rounded())) percent"
     )
     let dark = colors == .dark
     view.clearColor =
       dark ? MTLClearColorMake(0.11, 0.11, 0.12, 1) : MTLClearColorMake(0.95, 0.95, 0.97, 1)
-    if system.id == "avionics" {
-      view.updateDisplays(session.snapshot.flight)
-    }
-    view.updateAppearance(
-      assets.assembly.parts, system: system, xray: session.xray, dark: dark,
-      selected: session.selected, step: step, motion: motion,
-      walkIndex: session.walkIndex, playing: !reduceMotion && step == nil)
+    view.dark = dark
+    view.reduceMotion = reduceMotion
+    session.display = view
+    view.refresh(session)
     let id = assets.id
     view.onPick = { index in
       if session.assets?.id == id && session.step == nil { session.inspect(index) }
@@ -87,7 +84,23 @@ private func rgba(_ rgb: Int, alpha: Float = 1) -> SIMD4<Float> {
     Float((rgb >> 16) & 255) / 255, Float((rgb >> 8) & 255) / 255, Float(rgb & 255) / 255, alpha)
 }
 
-final class StudyView: MTKView {
+final class StudyView: MTKView, StudyDisplay {
+  fileprivate var dark = false
+  fileprivate var reduceMotion = false
+
+  func refresh(_ session: StudySession) {
+    guard let assets = session.assets, let system = session.system else { return }
+    let step = session.step
+    var motion = step?.motion ?? session.motion
+    motion["equipment"] = session.equipped ? 1 : 0
+    let screenChanged = system.id == "avionics" && updateDisplays(session.snapshot.flight)
+    let moved = updateAppearance(
+      assets.assembly.parts, system: system, xray: session.xray, dark: dark,
+      selected: session.selected, step: step, motion: motion,
+      walkIndex: session.walkIndex, playing: !reduceMotion && step == nil)
+    if screenChanged || moved { requestFrame() }
+  }
+
   var cameraState = CameraState()
   var orbit: Orbit {
     get { cameraState.orbit }
@@ -100,7 +113,14 @@ final class StudyView: MTKView {
     let equipment, wind: Float?
   }
   private var style: Style?
-  private var dynamicParts: [Int] = []
+  // Test each distinct set of inputs once, even when 1,000 parts share the
+  // same explosion track. Invisible groups are rebuilt when the style changes.
+  private struct Animation: Hashable {
+    let keys: [String]
+    let prop, shaft: Bool
+    let role: String?
+  }
+  private var animationGroups: [Animation: [Int]] = [:]
   private var previousMotion: [String: Float] = [:]
   private var translucent = false
   private var tables: [MTLBuffer] = []
@@ -116,14 +136,15 @@ final class StudyView: MTKView {
   private var materials = [Appearance]()
   private var paint, cockpit: MTLTexture?
   private var lastDisplays: CockpitDisplays?
-  func updateDisplays(_ flight: FlightInstruments?) {
-    guard let flight, let device else { return }
+  @discardableResult func updateDisplays(_ flight: FlightInstruments?) -> Bool {
+    guard let flight, let device else { return false }
     let displays = CockpitDisplays(flight)
-    guard displays != lastDisplays, let image = displays.image() else { return }
+    guard displays != lastDisplays, let image = displays.image() else { return false }
     // Each command buffer retains its immutable texture until GPU completion.
     cockpit = try? MTKTextureLoader(device: device).newTexture(
       cgImage: image, options: [.SRGB: false, .generateMipmaps: true])
     if cockpit != nil { lastDisplays = displays }
+    return cockpit != nil
   }
 
   private var pickAt: CGPoint?
@@ -137,7 +158,12 @@ final class StudyView: MTKView {
       let queue = device.makeCommandQueue()
     else { throw StudyError.gpu }
     self.queue = queue
-    dynamicParts = assets.assembly.parts.indices.filter { assets.assembly.parts[$0].isDynamic }
+    for (i, part) in assets.assembly.parts.enumerated() where part.isDynamic {
+      let animation = Animation(
+        keys: part.motion.keys.sorted(), prop: part.prop != nil,
+        shaft: part.shaft != nil, role: part.role)
+      animationGroups[animation, default: []].append(i)
+    }
     for _ in 0..<3 {
       guard
         let buffer = device.makeBuffer(
@@ -200,6 +226,29 @@ final class StudyView: MTKView {
   #if os(macOS)
     private var anchor: CGPoint?
     private var dragging = false
+    fileprivate weak var visibilitySession: StudySession?
+
+    override func viewDidMoveToWindow() {
+      super.viewDidMoveToWindow()
+      let center = NotificationCenter.default
+      let name = NSWindow.didChangeOcclusionStateNotification
+      center.removeObserver(self, name: name, object: nil)
+      guard let window else { return }
+      center.addObserver(
+        self, selector: #selector(windowVisibilityChanged), name: name, object: window)
+      windowVisibilityChanged()
+    }
+
+    @objc private func windowVisibilityChanged() {
+      // AppKit can attach the view during a SwiftUI update. Only the current
+      // surface for this window can suspend or resume its simulation.
+      Task { @MainActor [weak self] in
+        guard let self, let window, let session = visibilitySession, session.display === self else {
+          return
+        }
+        session.windowVisible = window.occlusionState.contains(.visible)
+      }
+    }
 
     private func configureInteraction() {
       setAccessibilityElement(true)
@@ -345,16 +394,19 @@ final class StudyView: MTKView {
       width: (bounds.width * scale).rounded(), height: (bounds.height * scale).rounded())
     if size.width > 0 && size.height > 0 {
       autoResizeDrawable = false
-      if drawableSize != size { drawableSize = size }
-      orbit.aspect = Float(size.width / size.height)
-      requestFrame()
+      let aspect = Float(size.width / size.height)
+      if drawableSize != size || orbit.aspect != aspect {
+        drawableSize = size
+        orbit.aspect = aspect
+        requestFrame()
+      }
     }
   }
 
-  func updateAppearance(
+  @discardableResult func updateAppearance(
     _ parts: [Part], system: StudySystem, xray: Bool, dark: Bool, selected: Int?,
     step: WalkStep?, motion: [String: Float], walkIndex: Int?, playing: Bool
-  ) {
+  ) -> Bool {
     let oldSpin = spin
     spin = playing ? motion["spin"] ?? 0 : 0
     defer { previousMotion = motion }
@@ -366,22 +418,25 @@ final class StudyView: MTKView {
       let crankChanged =
         previousMotion["cycle"] != motion["cycle"]
         || previousMotion["completedCycles"] != motion["completedCycles"]
-      for i in dynamicParts {
-        let part = parts[i]
-        // An exploding engine has over a thousand tracked parts. Most tracks
-        // stay at rest while the crank turns. Only interpolate changed tracks.
+      var changed = false
+      for (animation, indices) in animationGroups {
         guard
-          part.role != nil || (part.prop != nil && oldSpin != spin)
-            || (part.shaft != nil && crankChanged)
-            || part.motion.keys.contains(where: { previousMotion[$0] != motion[$0] })
+          animation.role == "trainer" || animation.role == "c5"
+            || (animation.prop && oldSpin != spin)
+            || (animation.shaft && crankChanged)
+            || animation.keys.contains(where: { previousMotion[$0] != motion[$0] })
         else { continue }
-        materials[i].transform = part.transform(motion, spin: spin)
-        if part.role == "c5" {
-          if part.name == "Flap" { materials[i].flags.w = motion["flap"] ?? 0 }
-          if part.name == "Slat" { materials[i].flags.w = motion["slat"] ?? 0 }
+        for i in indices where materials[i].flags.x >= 0 {
+          let part = parts[i]
+          changed = true
+          materials[i].transform = part.transform(motion, spin: spin)
+          if part.role == "c5" {
+            if part.name == "Flap" { materials[i].flags.w = motion["flap"] ?? 0 }
+            if part.name == "Slat" { materials[i].flags.w = motion["slat"] ?? 0 }
+          }
         }
       }
-      return
+      return changed
     }
     style = next
     translucent = false
@@ -435,6 +490,7 @@ final class StudyView: MTKView {
       let transform = part.isDynamic ? part.transform(motion, spin: spin) : identity
       materials.append(Appearance(transform: transform, color: color, flags: flags))
     }
+    return true
   }
 
   override func draw(_ rect: CGRect) {

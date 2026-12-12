@@ -2,6 +2,27 @@
 
 Tested December 11, 2026 on Apple silicon using Xcode 27.2 (27B52), the iOS 27.2 SDK, the Metal toolchain and iOS 27.2 simulators. The starting point was the Linux port at `2c73961` based on `c054393`. The [build and test instructions](README.md) include the screenshot comparison workflow.
 
+## macOS window performance
+
+On December 11, 2026, Time Profiler showed repeated SwiftUI form layout while the IO-390 crank was moving. In two Instruments captures of the installed Mac Release app with the inspector open, SwiftUI update records fell from 119,038 to 23,535 over the same nine-second interval (seconds 1 through 10). These counts include framework work and do not measure frames.
+
+A temporary instrumented build compared `cf81034` with the updated app on this Mac using Swift whole-module optimization, the same native Rust library, a 1280 × 820 point window and an initial 1400 × 1428 pixel Metal surface. CPU is process CPU time divided by wall time, where 100% is one logical core. Each row is one short run per version.
+
+| Study                    | Duration | Previous CPU | Updated CPU |
+| ------------------------ | -------: | -----------: | ----------: |
+| IO-390 Overview, running |      5 s |        27.6% |       13.0% |
+| IO-390, scripted orbit   |      5 s |        33.1% |       19.8% |
+| IO-390, inspector hidden |      3 s |        31.0% |        5.0% |
+| IO-390, paused           |      3 s |         3.5% |        0.2% |
+| C172S autopilot          |      4 s |        38.9% |       16.5% |
+| SR20 Overview            |      4 s |         7.5% |        5.9% |
+
+The orbit called the camera drag handler at a requested 60 Hz. Metal drawable presentation times measured 58.0 fps before and 59.5 fps after, with a 16.7 ms 95th percentile gap in both runs. Simulation updates during the orbit rose from 78 to 100. Without input the new IO-390 run presented 20.0 fps with a 50 ms median gap and an 83.3 ms 95th percentile gap. These samples do not establish sustained frame rate or physical input latency.
+
+Covering the updated window fully for two seconds and minimizing it for three seconds produced zero ticks and zero draws in both trials. Uncovering it restored 40 ticks over two seconds. The original switch from SR20 to IO-390 could crash in an inspector row referencing a previous model's index. The same switch completed with the updated inspector.
+
+The Mac Debug tests and Release build passed. All eight hosted tests passed on both Mac and iPhone 18 Pro Simulator, including the 165-view Metal render sweep, independent inspector and motion updates, and suppression of draws for hidden engine motion. The three iPhone UI workflows passed. The unsigned generic simulator build, `npm run check`, `npm run ios:test` and all 33 offline deployment tests passed.
+
 ## Shared Rust simulation
 
 The [Rust implementation](../simulation/README.md) was built with Rust 1.96.0 for WebAssembly, the iOS simulator, unsigned arm64 iOS Release and universal macOS. The Mac app ran on Apple silicon. Both macOS and iPhone 18 Pro passed six hosted tests each, including reading all five engines after a throttle change, checking rotation across the crank wrap, and rendering all 165 Metal views. The Mac release was also launched outside Xcode.

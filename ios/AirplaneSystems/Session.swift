@@ -1,6 +1,49 @@
 import JavaScriptCore
 import SwiftUI
 
+// Stable row identities let a crank, playback or instrument update invalidate
+// just its own view. Reading the whole Snapshot in a Form rebuilds every row.
+@MainActor @Observable final class InspectorControl: Identifiable {
+  let id: String
+  let section: String
+  var control: StudyControl
+  init(_ control: StudyControl) {
+    id = control.id
+    section = control.section
+    self.control = control
+  }
+}
+
+@MainActor @Observable final class InspectorValues {
+  private(set) var controls: [InspectorControl] = []
+  private(set) var readings: [[String]] = []
+  private(set) var alerts: [[String]] = []
+  private(set) var note: String?
+  private(set) var buses: [BusReading]?
+  private(set) var flight: FlightInstruments?
+
+  func apply(_ frame: Snapshot) {
+    if !controls.elementsEqual(frame.controls, by: { $0.id == $1.id && $0.section == $1.section }) {
+      controls = frame.controls.map(InspectorControl.init)
+    } else {
+      for (row, next) in zip(controls, frame.controls) where row.control != next {
+        row.control = next
+      }
+    }
+    if readings != frame.readings { readings = frame.readings }
+    if alerts != frame.alerts { alerts = frame.alerts }
+    if note != frame.note { note = frame.note }
+    if buses != frame.buses { buses = frame.buses }
+    if flight != frame.flight { flight = frame.flight }
+  }
+}
+
+// A simulation tick can move a mesh without changing any SwiftUI views.
+// The current Metal surface receives these updates for this window only.
+@MainActor protocol StudyDisplay: AnyObject {
+  func refresh(_ session: StudySession)
+}
+
 @MainActor @Observable final class StudySession {
   private let defaults: UserDefaults
   init(defaults: UserDefaults = .standard) { self.defaults = defaults }
@@ -9,17 +52,28 @@ import SwiftUI
   private(set) var model: StudyModel?
   private(set) var system: StudySystem?
   private(set) var assets: StudyAssets?
-  private(set) var snapshot = Snapshot()
-  private(set) var motion: [String: Float] = [:]
+  // The session and Metal always see the latest solver output. Sample the
+  // inspector independently and publish every user command immediately.
+  @ObservationIgnored private(set) var snapshot = Snapshot()
+  let panel = InspectorValues()
+  @ObservationIgnored private var panelElapsed = 0.0
+  @ObservationIgnored private var panelPending = false
+  @ObservationIgnored weak var display: (any StudyDisplay)?
+  var windowVisible = true
+  @ObservationIgnored private(set) var motion: [String: Float] = [:]
   private(set) var selected: Int?
   private(set) var walkIndex: Int?
   private(set) var camera = CameraMode.original
   private(set) var cameraRevision = 0
   private(set) var focused: Int?
   var error: String?
-  var inspector = true
+  var inspector = true {
+    didSet { if inspector { flushPanel() } }
+  }
   var xray = true
-  var paused = false
+  var paused = false {
+    didSet { if paused { flushPanel() } }
+  }
   @ObservationIgnored private var program: JSValue?
   @ObservationIgnored private var engines: EngineLibrary?
   // The scene owns the camera. UIKit may replace the Metal view while folding.
@@ -55,6 +109,7 @@ import SwiftUI
     selected = nil
     walkIndex = nil
     savedView = nil
+    display = nil
     assets = nil
     walkSteps = []
     self.model = model
@@ -140,12 +195,35 @@ import SwiftUI
     paused.toggle()
   }
 
+  private func flushPanel() {
+    guard panelPending, inspector else { return }
+    panel.apply(snapshot)
+    panelPending = false
+    panelElapsed = 0
+  }
+
+  private func publish(
+    _ next: Snapshot?, motion nextMotion: [String: Float], elapsed: Double, immediate: Bool
+  ) {
+    let moved = motion != nextMotion
+    let cockpit = system?.id == "avionics" && next != nil && snapshot.flight != next?.flight
+    if moved { motion = nextMotion }
+    if let next, next != snapshot {
+      snapshot = next
+      panelPending = true
+    }
+    panelElapsed += elapsed
+    if immediate || paused || panelElapsed >= 0.2 { flushPanel() }
+    if moved || cockpit { display?.refresh(self) }
+  }
+
   func update(_ elapsed: Double = 0, key: String = "", value: Double = 0) {
     guard let model, let system, error == nil else { return }
     do {
       if let next = try engines?.frame(model.id, elapsed, key, value) {
-        if motion != next.motion { motion = next.motion }
-        if snapshot != next.panel { snapshot = next.panel }
+        publish(
+          next.panel, motion: next.motion, elapsed: elapsed, immediate: elapsed == 0 || !key.isEmpty
+        )
         return
       }
       if program == nil {
@@ -172,12 +250,11 @@ import SwiftUI
         }
         refreshWalk()
       }
-      if motion != next.motion { motion = next.motion }
-      guard let panel = next.panel else { return }
-      if let time = panel.controls.first(where: { $0.id == "time" }), time.value == time.max {
+      if let time = next.panel?.controls.first(where: { $0.id == "time" }), time.value == time.max {
         paused = true
       }
-      if snapshot != panel { snapshot = panel }
+      publish(
+        next.panel, motion: next.motion, elapsed: elapsed, immediate: elapsed == 0 || !key.isEmpty)
     } catch { self.error = error.localizedDescription }
   }
 }

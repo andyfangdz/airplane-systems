@@ -147,13 +147,21 @@ struct StudyWindow: View {
     #endif
     .task(id: running) {
       guard running else { return }
-      var last = ContinuousClock.now
+      let clock = ContinuousClock()
+      let interval: Duration = .milliseconds(50)
+      var last = clock.now
+      var deadline = last + interval
       while !Task.isCancelled {
-        do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
-        let now = ContinuousClock.now
+        do { try await clock.sleep(until: deadline, tolerance: .milliseconds(1)) } catch { return }
+        let now = clock.now
         let dt = last.duration(to: now).components
         last = now
         session.update(min(0.15, Double(dt.seconds) + Double(dt.attoseconds) / 1e18))
+        // Keep a steady cadence during camera input. Skip missed deadlines
+        // after a stall instead of running a burst of catch-up frames.
+        deadline += interval
+        let finished = clock.now
+        if deadline <= finished { deadline = finished + interval }
       }
     }
     .onChange(of: session.model?.id) { _, _ in
@@ -193,7 +201,8 @@ struct StudyWindow: View {
   }
 
   private var running: Bool {
-    phase == .active && session.assets != nil && !session.paused && session.walkIndex == nil
+    phase == .active && session.windowVisible && session.assets != nil && !session.paused
+      && session.walkIndex == nil
       && sheet == nil && session.error == nil && session.model?.id != "falcon6x"
   }
 }

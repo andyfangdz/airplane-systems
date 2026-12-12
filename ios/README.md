@@ -59,7 +59,9 @@ Choose a model in the sidebar and a system in the toolbar. Click a part to inspe
 
 `ios/Export/` assembles the repository's scenes in Node. It exports indexed meshes, paint atlases, part identities, camera positions, sampled transforms, walk poses and reference text. It also produces `engines.json` with the settled Rust engine states, controls and field offsets. The other studies use a local adapter in `solver.js`. After Rust changes, run `npm run sim:build` before exporting. Xcode checks the exported layout and builds the static library under DerivedData with `ios/build-rust.sh`. Regenerate the ignored `ios/Library/` after changing the catalogues, scenes, export code or solvers. Keep POH references and solver changes in their source modules.
 
-`StudySession` uses Swift and native Rust directly for the standalone engine, carburetor and injector studies. Other studies load JavaScriptCore on demand for the remaining TypeScript model code and call the linked Rust library through `Simulation.swift`. WebAssembly is excluded from the app bundle. The [migration guide](../simulation/README.md) lists the remaining TypeScript responsibilities. The active window advances the simulation at a nominal 20 Hz. Motion updates independently of unchanged inspector data. The clock stops while the scene is inactive, paused, in a walk or presenting a study sheet. Gesture redraws are independent of the simulation timer.
+`StudySession` uses Swift and native Rust directly for the standalone engine, carburetor and injector studies. Other studies load JavaScriptCore on demand for the remaining TypeScript model code and call the linked Rust library through `Simulation.swift`. WebAssembly is excluded from the app bundle. The [migration guide](../simulation/README.md) lists the remaining TypeScript responsibilities. The active window advances the simulation at a nominal 20 Hz. Each window sends motion directly to its Metal view. Keep live mesh updates independent of SwiftUI observation. The inspector samples changed values up to five times per second and refreshes immediately after a user command, on pause or when reopened.
+
+The clock stops while the scene is inactive, paused, in a walk or presenting a study sheet. It also stops when macOS reports that the window is fully covered. Each resumption starts a fresh clock without advancing through the hidden interval. Camera gestures can request frames between simulation updates.
 
 `StudyView` uploads only the current model, interpolates sampled poses, and draws on demand with three in-flight material buffers. A one-pixel ID pass resolves taps. A camera object owned by the study survives replacement of the Metal view during window or display changes.
 
@@ -117,5 +119,15 @@ xcrun xctrace record --template 'Time Profiler' --instrument SwiftUI \
   --launch -- com.andyfangdz.AirplaneSystems -model io390 -system.io390 overview
 open /tmp/Engine.trace
 ```
+
+For the Mac, launch the Release app, select IO-390 Overview and leave the inspector open. Keep the same window size and display scale across runs. Use the process ID from Activity Monitor to capture the live app.
+
+```sh
+xcrun xctrace record --template 'Time Profiler' --instrument SwiftUI \
+  --attach "$APP_PID" --time-limit 10s --output /tmp/StudyMac.trace
+open /tmp/StudyMac.trace
+```
+
+Compare equal time ranges in the SwiftUI update table. Then hide the inspector, pause and fully cover the window in separate trials. Check that the clock resumes without skipping when the window returns. [Mac measurements](VALIDATION.md#macos-window-performance) include a scripted camera orbit.
 
 The tested simulator produced CPU samples but no SwiftUI update records. Use Product → Profile on hardware to measure invalidations and frame pacing. Compare a moving study with the same study paused, then repeat while switching models and resizing. Inspect frame intervals and camera response separately from the 20 Hz simulation updates. Enable Metal API Validation in the scheme diagnostics for correctness checks and disable it when collecting performance numbers.

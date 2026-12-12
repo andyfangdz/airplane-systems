@@ -19,6 +19,68 @@ final class StudyTests: XCTestCase {
     return session
   }
 
+  private final class DisplayProbe: StudyDisplay {
+    var cycles: [Float] = []
+    func refresh(_ session: StudySession) {
+      if let cycle = session.motion["cycle"] { cycles.append(cycle) }
+    }
+  }
+
+  func testLiveMotionAndInspectorUseIndependentUpdates() throws {
+    let study = try session()
+    study.choose(try XCTUnwrap(study.models.first { $0.id == "io390" }))
+    let display = DisplayProbe()
+    study.display = display
+    let crank = try XCTUnwrap(study.panel.controls.first { $0.id == "cycle" })
+    let original = crank.control
+    for _ in 0..<3 { study.update(0.05) }
+    XCTAssertEqual(Set(display.cycles).count, 3)
+    XCTAssertEqual(display.cycles.last, study.motion["cycle"])
+    XCTAssertEqual(crank.control, original)
+    study.update(0.05)
+    XCTAssertNotEqual(crank.control, original)
+    XCTAssertTrue(study.panel.controls.first { $0.id == "cycle" } === crank)
+    XCTAssertEqual(study.panel.controls.map(\.control), study.snapshot.controls)
+    study.inspector = false
+    let hidden = crank.control
+    for _ in 0..<6 { study.update(0.05) }
+    XCTAssertEqual(display.cycles.count, 10)
+    XCTAssertEqual(crank.control, hidden)
+    study.inspector = true
+    XCTAssertEqual(study.panel.controls.map(\.control), study.snapshot.controls)
+    study.update(0.05)
+    study.update(key: "throttle", value: 0.85)
+    XCTAssertEqual(study.panel.controls.map(\.control), study.snapshot.controls)
+    study.update(0.05)
+    study.paused = true
+    XCTAssertEqual(study.panel.controls.map(\.control), study.snapshot.controls)
+    study.choose(try XCTUnwrap(study.models.first { $0.id == "sr20" }))
+    XCTAssertNil(study.display)
+    XCTAssertEqual(study.panel.readings, study.snapshot.readings)
+    XCTAssertFalse(study.panel.controls.contains { $0 === crank })
+  }
+
+  func testHiddenEngineMotionDoesNotRequestFrames() async throws {
+    let study = try session()
+    study.choose(try XCTUnwrap(study.models.first { $0.id == "io390" }))
+    await study.loadModel()
+    let assets = try XCTUnwrap(study.assets)
+    let view = StudyView(frame: .zero, device: MTLCreateSystemDefaultDevice())
+    try view.prepare(assets, engine: true)
+    for systemID in ["case", "drives"] {
+      let system = try XCTUnwrap(study.model?.systems.first { $0.id == systemID })
+      func changed() -> Bool {
+        view.updateAppearance(
+          assets.assembly.parts, system: system, xray: true, dark: false, selected: nil,
+          step: nil, motion: study.motion, walkIndex: nil, playing: true)
+      }
+      XCTAssertTrue(changed())
+      XCTAssertFalse(changed())
+      study.update(0.05)
+      XCTAssertEqual(changed(), systemID == "drives")
+    }
+  }
+
   // Frozen Apple panel values from 952a4cc after one second at throttle 0.9.
   func testRustEngineResponsesAndBeltContinuity() throws {
     let session = try session()
