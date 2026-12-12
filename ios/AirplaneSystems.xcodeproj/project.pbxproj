@@ -4,6 +4,28 @@
   classes = {};
   objectVersion = 77;
   objects = {
+    5C00000000000000000000F0 /* Compile Rust simulations */ = {
+      isa = PBXShellScriptBuildPhase;
+      buildActionMask = 2147483647;
+      files = ();
+      alwaysOutOfDate = 1;
+      name = "Compile Rust simulations";
+      outputPaths = ("$(DERIVED_FILE_DIR)/libairplane_sim.a");
+      runOnlyForDeploymentPostprocessing = 0;
+      shellPath = /bin/bash;
+      shellScript = "bash \"$SRCROOT/build-rust.sh\"";
+    };
+    5A00000000000000000000F0 /* Compile Rust simulations */ = {
+      isa = PBXShellScriptBuildPhase;
+      buildActionMask = 2147483647;
+      files = ();
+      alwaysOutOfDate = 1;
+      name = "Compile Rust simulations";
+      outputPaths = ("$(DERIVED_FILE_DIR)/libairplane_sim.a");
+      runOnlyForDeploymentPostprocessing = 0;
+      shellPath = /bin/bash;
+      shellScript = "bash \"$SRCROOT/build-rust.sh\"";
+    };
     5A0000000000000000000001 /* Project */ = {
       isa = PBXProject;
       attributes = { BuildIndependentTargetsInParallel = 1; LastSwiftUpdateCheck = 1600; LastUpgradeCheck = 1600; };
@@ -32,7 +54,7 @@
     5A0000000000000000000004 /* AirplaneSystems */ = {
       isa = PBXNativeTarget;
       buildConfigurationList = 5A0000000000000000000011;
-      buildPhases = (5A0000000000000000000008, 5A0000000000000000000009, 5A000000000000000000000A);
+      buildPhases = (5A00000000000000000000F0, 5A0000000000000000000008, 5A0000000000000000000009, 5A000000000000000000000A);
       buildRules = ();
       dependencies = ();
       fileSystemSynchronizedGroups = (5A0000000000000000000005);
@@ -130,6 +152,8 @@
         INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
         MARKETING_VERSION = 1.0;
+        SWIFT_OBJC_BRIDGING_HEADER = "Simulation.h";
+        OTHER_LDFLAGS = ("$(inherited)", "$(DERIVED_FILE_DIR)/libairplane_sim.a");
         PRODUCT_BUNDLE_IDENTIFIER = com.andyfangdz.AirplaneSystems;
         PRODUCT_NAME = "$(TARGET_NAME)";
         SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -152,6 +176,8 @@
         INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
         MARKETING_VERSION = 1.0;
+        SWIFT_OBJC_BRIDGING_HEADER = "Simulation.h";
+        OTHER_LDFLAGS = ("$(inherited)", "$(DERIVED_FILE_DIR)/libairplane_sim.a");
         PRODUCT_BUNDLE_IDENTIFIER = com.andyfangdz.AirplaneSystems;
         PRODUCT_NAME = "$(TARGET_NAME)";
         SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -250,7 +276,7 @@
     5C0000000000000000000004 /* AirplaneSystemsMac */ = {
       isa = PBXNativeTarget;
       buildConfigurationList = 5C0000000000000000000011;
-      buildPhases = (5C0000000000000000000008, 5C0000000000000000000009, 5C000000000000000000000A);
+      buildPhases = (5C00000000000000000000F0, 5C0000000000000000000008, 5C0000000000000000000009, 5C000000000000000000000A);
       buildRules = ();
       dependencies = ();
       fileSystemSynchronizedGroups = (5A0000000000000000000005);
@@ -299,6 +325,8 @@
         GENERATE_INFOPLIST_FILE = YES;
         INFOPLIST_KEY_CFBundleDisplayName = "Airplane Systems";
         MARKETING_VERSION = 1.0;
+        SWIFT_OBJC_BRIDGING_HEADER = "Simulation.h";
+        OTHER_LDFLAGS = ("$(inherited)", "$(DERIVED_FILE_DIR)/libairplane_sim.a");
         PRODUCT_BUNDLE_IDENTIFIER = com.andyfangdz.AirplaneSystemsMac;
         PRODUCT_MODULE_NAME = AirplaneSystemsMac;
         PRODUCT_NAME = "Airplane Systems";
@@ -320,6 +348,8 @@
         GENERATE_INFOPLIST_FILE = YES;
         INFOPLIST_KEY_CFBundleDisplayName = "Airplane Systems";
         MARKETING_VERSION = 1.0;
+        SWIFT_OBJC_BRIDGING_HEADER = "Simulation.h";
+        OTHER_LDFLAGS = ("$(inherited)", "$(DERIVED_FILE_DIR)/libairplane_sim.a");
         PRODUCT_BUNDLE_IDENTIFIER = com.andyfangdz.AirplaneSystemsMac;
         PRODUCT_MODULE_NAME = AirplaneSystemsMac;
         PRODUCT_NAME = "Airplane Systems";

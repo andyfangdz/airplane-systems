@@ -1,3 +1,6 @@
+import { Operation, Ignition } from "@/simulation/layout.generated";
+import { pack } from "@/simulation/records";
+import { invoke } from "@/simulation/wasm";
 /**
  * The SureFly SIM4P ignition module (a 4-cylinder impulse-coupled magneto replacement) as pure functions: the dip
  * switch table, the LED codes, the timing it fires at, the internal timing (sync) light and the spark events.
@@ -117,25 +120,30 @@ export interface Firing {
 export function firing(x: Inputs): Firing {
   const { mode, timing } = readDip(x.dip);
   const map = sensedMap(x);
-  const base = { mode, timing, map };
-  if (!powered(x.volts))
-    return {
-      ...base,
-      fires: false,
-      btdc: 0,
-      why: `No spark: the SIM needs ${SUPPLY.min}–${SUPPLY.max} V`,
-    };
-  if (!x.ignition) return { ...base, fires: false, btdc: 0, why: "No spark: the switch grounds the p-lead" };
-  if (x.rpm <= 0) return { ...base, fires: false, btdc: 0, why: "Ready: fires when the shaft turns" };
-  if (x.rpm < START_RPM) return { ...base, fires: true, btdc: 0, why: "Starting: spark retarded to TDC" };
-  if (mode === "fixed") return { ...base, fires: true, btdc: timing, why: "Fixed mode: data-plate timing" };
-  const extra = extraAdvance(timing, x.rpm, map);
-  return {
-    ...base,
-    fires: true,
-    btdc: timing + extra,
-    why: extra > 0.05 ? "Advance mode: advanced for rpm and MAP" : "Advance mode: at data-plate timing",
-  };
+  const data = new Float64Array(Ignition.length);
+  pack(data, 0, Ignition, {
+    ...x,
+    ...ADVANCE_SHAPE,
+    timing,
+    map,
+    advance: mode === "advance",
+    minV: SUPPLY.min,
+    maxV: SUPPLY.max,
+    startRpm: START_RPM,
+    maxAdvance: MAX_ADVANCE,
+  });
+  invoke(Operation.componentsIgnition, data);
+  const reason = data[Ignition.indexOf("reason")];
+  const why = [
+    `No spark: the SIM needs ${SUPPLY.min}–${SUPPLY.max} V`,
+    "No spark: the switch grounds the p-lead",
+    "Ready: fires when the shaft turns",
+    "Starting: spark retarded to TDC",
+    "Fixed mode: data-plate timing",
+    "Advance mode: advanced for rpm and MAP",
+    "Advance mode: at data-plate timing",
+  ][reason];
+  return { mode, timing, map, fires: reason >= 3, btdc: data[Ignition.indexOf("btdc")], why };
 }
 
 /**

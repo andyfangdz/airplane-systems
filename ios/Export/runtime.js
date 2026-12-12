@@ -14,9 +14,6 @@ import { annunciations as c182Alerts, BREAKERS as c182Breakers } from "@/aircraf
 import { annunciations as daAlerts, BUSES as daBuses } from "@/aircraft/da40/model";
 import { warnings as mooneyAlerts, SWITCH_CB, PUSH_CB } from "@/aircraft/m20c/model";
 import { cbKey, PULLABLE } from "@/aircraft/cessna/electrical";
-import { engineById } from "@/engines";
-import { step, noFailures } from "@/engines/model/engine";
-import { decodeCheckpoint } from "@/lib/checkpoint";
 import * as cylinder from "@/engines/components/piston-cylinder/model";
 import { GOVERNOR } from "@/engines/components/governor/spec";
 import * as gov from "@/engines/components/governor/model";
@@ -415,54 +412,6 @@ function aircraft(id) {
   };
 }
 
-function engine(spec, accessory) {
-  const study = { explode: false };
-  const scenarios = __ENGINE_PRESETS__[spec.id];
-  let failures = noFailures(spec);
-  let { s, c, env } = decodeCheckpoint(scenarios.find((x) => x.id === "idle").state);
-  let angle = 0,
-    cycles = 0;
-  return (dt, system, ui) => {
-    step(spec, s, c, env, failures, dt);
-    angle += Math.min(s.rpm, 12) * 6 * dt;
-    // A belt can make a fractional number of turns per four-stroke cycle.
-    // Keep the slider bounded without rewinding the drive at the end of it.
-    if (angle > 720) {
-      cycles += Math.floor(angle / 720);
-      angle %= 720;
-    }
-    if (spec.illustratedInstallation && !accessory) {
-      ui.field(study, "explode", "Explode assemblies");
-      ui.motion.explode = +study.explode;
-    }
-    if (accessory) Object.assign(ui.motion, { throttle: c.throttle, mixture: c.mixture, heat: c.carbHeat });
-    else ui.control("cycle", "Turn crank (°)", angle, (x) => (angle = x), { max: 720 });
-    ui.field(c, "throttle", "Throttle");
-    ui.field(c, "mixture", "Mixture");
-    if (!["fixed", "fixed-pitch"].includes(spec.propeller.control)) ui.field(c, "prop", "Propeller");
-    ui.field(c, "mags", "Magnetos", ignition);
-    if (spec.fuelSystem.kind === "carburetor") ui.field(c, "carbHeat", "Carburetor heat");
-    else ui.field(c, "boost", "Boost pump");
-    ui.field(failures, "magL", "Left magneto", undefined, "Failures");
-    ui.field(failures, "magR", "Right magneto", undefined, "Failures");
-    for (const scenario of scenarios)
-      ui.action(
-        scenario.id,
-        scenario.label,
-        () => {
-          failures = noFailures(spec);
-          ({ s, c, env } = decodeCheckpoint(scenario.state));
-        },
-        "Start from",
-      );
-    ui.motion.cycle = angle / 720;
-    if (!accessory) ui.motion.completedCycles = cycles;
-    ui.read("RPM", s.rpm);
-    ui.read("Manifold pressure", s.map, " inHg", 1);
-    ui.read("Power", s.hp, " hp", 1);
-    ui.read("Fuel flow", s.fuel, " lb/h", 1);
-  };
-}
 function component(id) {
   if (id === "piston-cylinder") {
     const s = cylinder.initialBench(),
@@ -532,8 +481,6 @@ function component(id) {
       ui.note = f.why;
     };
   }
-  if (id === "carburetor" || id === "fuel-injector")
-    return engine(engineById(id === "carburetor" ? "o360" : "io390"), true);
   throw Error("Unknown model " + id);
 }
 function flight(id) {
@@ -598,8 +545,7 @@ function start(id) {
     };
   }
   if (id === "c5-diego-garcia" || id === "eights-on-pylons") return flight(id);
-  const spec = engineById(id);
-  return spec ? engine(spec) : component(id);
+  return component(id);
 }
 
 const sessions = new Map();

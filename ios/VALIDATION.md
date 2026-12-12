@@ -2,7 +2,28 @@
 
 Tested December 11, 2026 on Apple silicon using Xcode 27.2 (27B52), the iOS 27.2 SDK, the Metal toolchain and iOS 27.2 simulators. The starting point was the Linux port at `2c73961` based on `c054393`. The [build and test instructions](README.md) include the screenshot comparison workflow.
 
-## Build and regression results
+## Shared Rust simulation
+
+The [Rust implementation](../simulation/README.md) was built with Rust 1.96.0 for WebAssembly, the iOS simulator, unsigned arm64 iOS Release and universal macOS. The Mac app ran on Apple silicon. Both macOS and iPhone 18 Pro passed six hosted tests each, including reading all five engines after a throttle change, checking rotation across the crank wrap, and rendering all 165 Metal views. The Mac release was also launched outside Xcode.
+
+- The engine regression tests use readings captured at `952a4cc`. Across six successive samples per engine, the largest absolute difference in the unrounded engine states was below 0.000000001 degrees of crank rotation.
+- During migration the 275 serialized live snapshots across 11 C172S, C182T, DA40 and M20C scenarios were unchanged by the servo and instrument port. Another comparison of 3,200 GFC 700 and 3,200 KAP 140 automatic transitions found no differences in state values. These were local differential checks. The repository keeps the engine checkpoints and existing aircraft and autopilot suites.
+- The Apple export checks exercised 1,220 control changes through the adapter and 1,328 directly from Swift. The Swift harness replayed 887 WebAssembly records through native Rust across all 23 operations used by the Apple apps. The largest absolute difference was 9.83 × 10⁻¹⁰ or less. CI checks each finite word against a tolerance of `1e-9 * max(1, abs(expected))` and compares nonfinite values separately.
+- A local timing run replayed 439 engine records with 50 ms of simulated time each, once to warm up and nine times for measurement. Across 3,951 calls the median and 95th percentile were 31 and 51 µs for optimized Swift calling native Rust, and 68 and 132 µs for Node 24 calling WebAssembly. The WebAssembly times include copying both ways through the shared buffer. Both measurements exclude building the input records, UI updates and rendering. They describe this Mac under development load.
+- The IO-390 offscreen orbit test at 1280 × 960 measured median and 95th percentile frame completion times of 3.44 and 8.17 ms on the Mac, and 4.31 and 10.24 ms in iPhone 18 Pro Simulator. These timings include synchronous GPU completion. They cannot establish hardware display pacing or battery cost.
+- Chromium reached Rust on all 19 animated study routes. The Falcon 6X is a static pose study. Eight engine UI workflows passed. After disconnecting the browser network, the IO-390 went from 671 RPM at warm idle to 2,699 RPM at takeoff and back to 671 RPM.
+
+The final `npm run check` passed 5,501 unit tests, 141 compiled React tests and 99 trusted-preview tests. Three tests hit their five-second timeouts during a concurrent simulator run. All passed with the simulators shut down and the original timeouts. All 33 deployment checks passed. The production build passed on retry and produced an 820-file, 37.5 MiB offline pack. The Next.js 16.4.2 security warning remains unresolved.
+
+The three iPhone 18 Pro UI tests passed. The library test explicitly opens the IO-390 overview, selects the starter and alternator view and verifies its live idle reading. The test previously depended on the last system saved for that engine.
+
+| C172S autopilot on iPhone Duo                                                                                                | IO-390 on 11-inch iPad Pro                                                                             | IO-390 drives on iPhone 18 Pro                                                                                       |
+| ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| [![Flight instruments and C172S on the outer display](Validation/duo-rust-autopilot.jpg)](Validation/duo-rust-autopilot.jpg) | [![Engine overview and instruments](Validation/ipad-rust-engine.jpg)](Validation/ipad-rust-engine.jpg) | [![Starter and alternator drive at warm idle](Validation/iphone-rust-drives.jpg)](Validation/iphone-rust-drives.jpg) |
+
+The earlier device captures, comparison sheets and Instruments samples below predate the Rust migration. See [the migration boundaries](../simulation/README.md#ownership-and-boundaries) for the remaining TypeScript and JavaScriptCore code.
+
+## Initial build and regression results
 
 The additional **AirplaneSystemsMac** scheme passed both Debug and Release builds on macOS 27.2.1 with Xcode 27.2. All five hosted Mac tests passed, including rendering the 165 views and checking picking with and without X-ray. The universal release executable contains arm64 and x86_64 slices. Only Apple silicon was exercised. Manual checks included selecting the SR20 cabin window, pausing with Space, switching to the IO-390, hiding the inspector, opening part search and toggling X-ray. With search focused, Escape first leaves the field and a second Escape dismisses the sheet. The iOS simulator target also rebuilt successfully after the Mac changes.
 

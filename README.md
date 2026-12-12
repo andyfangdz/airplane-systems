@@ -6,11 +6,13 @@ The Dassault Falcon 6X study at `/falcon6x` includes an opening airstair, a 14-s
 
 Built with **Next.js 16 (App Router)**, **React Three Fiber**, **drei** and **zustand**.
 
+The [shared simulation](simulation/README.md) runs Rust compiled to WebAssembly on the web and linked natively on Apple platforms. The browser module is checked in for offline use. After editing Rust, run `npm run sim:build` before testing or exporting the Apple library.
+
 > Unofficial study aid. Always use the POH/AFM and supplements for your serial number.
 
 ## Mac, iPhone and iPad
 
-The [native apps](ios/README.md) use SwiftUI and MetalKit. After `npm ci`, run `npm run ios:build` to generate the shared offline library. Open `ios/AirplaneSystems.xcodeproj` in Xcode 26 or later and choose the **AirplaneSystemsMac** scheme for macOS or **AirplaneSystems** for iPhone and iPad.
+The [native apps](ios/README.md) use SwiftUI and MetalKit. Install the Rust targets listed in the native build instructions. After `npm ci`, run `npm run ios:build` to generate the shared offline library. Open `ios/AirplaneSystems.xcodeproj` in Xcode 26 or later and choose the **AirplaneSystemsMac** scheme for macOS or **AirplaneSystems** for iPhone and iPad.
 
 ## Getting started
 
@@ -225,6 +227,7 @@ components/
   ui/wiring.tsx       Symbols for the live single-line electrical diagrams (breaker, switch, diode, bus box, key)
 aircraft/             One folder per airplane, plus cessna/ and cirrus/ shared models; fleet.json generates registries,
                       routes and CloudFront aircraft IDs from aircraft metadata — see aircraft/README.md
+simulation/           Shared Rust numerical models, browser module and host bindings
 engines/              Standalone engine simulations: EngineSpec per engine, shared model/ — see engines/README.md
 components/engine/    The /engines/<id> page: 3D engine (scene/: one file per part group), engine monitor, controls, pressure chart
 fdr/                  Flight data replays (/fdr/<id>): the recorded data, transcript and sources — see fdr/README.md

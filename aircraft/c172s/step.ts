@@ -4,42 +4,17 @@
  * battery state of charge (with time compression), latched annunciation timers, the GFC 700 and
  * the shared flight-state integrator. Continuous values go to `live`; discrete changes go through the store.
  */
-import { clamp, lerp } from "@/lib/math";
-import { navReceiverValid, pitchFor, stepFlight, yokeCmd, type FlightState } from "@/lib/avionics/flight";
+import { navReceiverValid, stepSurfaces, stepFlight, yokeCmd, type FlightState } from "@/lib/avionics/flight";
 import { gfc700Command, gfc700Engaged, gfc700Fail, gfc700Power, gfc700Tick } from "@/lib/avionics/gfc700";
 import { stepNav3Soc } from "../cessna/electrical";
-import { vacuumInHg } from "../cessna/tick";
-import {
-  AFCS_CFG,
-  C172_FLIGHT,
-  ELEC_CFG,
-  densityFactor,
-  enginePower,
-  fuelFlowGph,
-  fuelInd,
-  fuelEquivalenceRatio,
-  live as presentationLive,
-  rpmFor,
-  stallKias,
-  type Elec,
-  type Sim,
-} from "./model";
+import { AFCS_CFG, C172_FLIGHT, ELEC_CFG, live as presentationLive, stallKias, type Elec, type Sim } from "./model";
+import { exchange } from "@/simulation/records";
+import * as layout from "@/simulation/layout.generated";
 import type { SimulationContext } from "@/lib/simulation";
 
 /** Flap transit rate (°/s). The POH gives no transit time; ~10 s UP → FULL is assumed. */
 export const FLAP_RATE = 3;
 
-const magLive = (s: Sim) => {
-  const g = s.eng,
-    ok = (m: "L" | "R") => !(m === "L" ? g.fail.magL : g.fail.magR);
-  return g.mags === "BOTH" || g.mags === "START"
-    ? ok("L") || ok("R")
-    : g.mags === "L"
-      ? ok("L")
-      : g.mags === "R"
-        ? ok("R")
-        : false;
-};
 /** Trim position → pitch attitude the airplane settles at hands-off (teaching model). */
 export const trimPitch = (trim: number) => 2.8 + trim * 5;
 
@@ -49,146 +24,82 @@ export function stepModel(context: SimulationContext<Sim, Elec, typeof presentat
     up = store.update;
   const { s, E } = store;
   const g = s.eng;
-  const fs0 = live.fs,
-    ias = s.ground ? 0 : fs0.ias,
-    alt = fs0.alt;
-
-  /* ---------- starting: priming, flooding, starter ---------- */
-  const cranking = g.mags === "START" && E.starterPwr && !g.running;
-  const pumpPrime = E.fuelPumpOn && E.fuelOk && !g.running;
-  if (!g.running) {
-    // aux pump + mixture rich with the engine stopped primes through the injection system (POH 4-12, 7-43)
-    if (pumpPrime && g.mix > 0.5) live.wet += dt * 0.32 * g.mix;
-    if (cranking) {
-      live.crankT += dt;
-      live.crankTotal += dt;
-      if (E.fuelOk && g.mix > 0.3 && !g.fail.edp) live.wet += dt * 0.12 * g.mix; // engine-driven pump turning slowly
-      // cranking with the mixture at IDLE CUTOFF slowly airs out the cylinders; with the throttle ½–full it clears a flooded engine (POH 4-12)
-      if (g.mix < 0.08) live.wet -= dt * (0.03 + (g.throttle > 0.3 ? 0.55 * g.throttle : 0));
-    } else {
-      live.crankT = 0;
-      live.crankTotal = Math.max(0, live.crankTotal - dt * 0.5);
-    }
-    live.wet = Math.max(0, live.wet - dt * 0.004);
-    const flooded = live.wet > 1.9;
-    if (flooded !== g.flooded)
-      up((d) => {
-        d.eng.flooded = flooded;
-      });
-    // a hot engine starts without priming, mixture at IDLE CUTOFF, on the fuel left in the hot cylinders (POH 4-12 NOTE)
-    const warm = live.hot > 0.6 && E.fuelOk;
-    if (cranking && live.crankT > 0.9 && magLive(s) && live.wet < 1.9 && (live.wet > 0.3 || warm)) {
-      live.wet = 0.15;
-      live.primeRun = 0;
-      up((d) => {
-        d.eng.running = true;
-      });
-    }
-    // windmilling restart in flight (POH 3-7: "engine will restart automatically within a few seconds")
-    const l = fuelEquivalenceRatio(g.mix, alt);
-    if (
-      !s.ground &&
-      ias > 55 &&
-      magLive(s) &&
-      E.fuelOk &&
-      (!g.fail.edp || E.fuelPumpOn) &&
-      l > 0.6 &&
-      g.mags !== "START"
-    ) {
-      live.restartT += dt;
-      if (live.restartT > 2.5) {
-        live.restartT = 0;
-        up((d) => {
-          d.eng.running = true;
-        });
-      }
-    } else live.restartT = 0;
-  } else {
-    // running: stops on mags OFF, no fuel pressure, or a mixture too lean to burn (IDLE CUTOFF or over-leaned) once the
-    // fuel already in the cylinders has burned off (~2.5 s) — which is also the window to advance the mixture after a start
-    live.crankT = 0;
-    if (fuelEquivalenceRatio(g.mix, alt) < 0.5) live.primeRun += dt;
-    else live.primeRun = 0;
-    const fuelPress = E.fuelOk && (!g.fail.edp || E.fuelPumpOn);
-    if (!fuelPress) live.starve += dt;
-    else live.starve = 0;
-    if (!magLive(s) || live.primeRun > 2.5 || live.starve > (g.fail.edp ? 2 : 3.5)) {
-      live.starve = 0;
-      live.primeRun = 0;
-      up((d) => {
-        d.eng.running = false;
-      });
-    }
-  }
-
-  /* ---------- RPM (fixed-pitch: throttle, airspeed, altitude), engine indications ---------- */
-  const cur = sim.getState().s;
-  const run = cur.eng.running;
-  const P = run ? enginePower(cur, alt) : 0;
-  const target = run ? rpmFor(P, ias) : cranking ? 260 : s.ground ? 0 : Math.max(0, (ias - 45) * 11);
-  live.rpm = lerp(live.rpm, target, clamp(dt * (target > live.rpm ? 1.6 : 1.0), 0, 1));
-  if (live.rpm < 3) live.rpm = 0;
-  const l = fuelEquivalenceRatio(cur.eng.mix, alt),
-    air = Math.max(0.025, Math.pow(cur.eng.throttle, 0.85)) * densityFactor(alt);
-  // FFLOW needs pump pressure: an engine-driven pump failure drops it to ~0 before the engine quits (POH 3-34, 3-7 NOTE)
-  live.ff =
-    run && E.fuelOk && (!cur.eng.fail.edp || E.fuelPumpOn)
-      ? fuelFlowGph(cur, alt)
-      : pumpPrime && cur.eng.mix > 0.5
-        ? 4.6 * cur.eng.mix
-        : 0;
-  const ap = (v: number, tgt: number, tau: number) => v + (tgt - v) * clamp(dt / tau, 0, 1);
-  const oilPT =
-    run && !g.fail.oil ? clamp(28 + 50 * Math.min(1, live.rpm / 2300) + (live.oilT < 120 ? 18 : 0), 0, 112) : 0;
-  live.oilP = ap(live.oilP, oilPT, run && live.oilP < oilPT ? 9 : 2.5);
-  const oatF = cur.pitot.oat * 1.8 + 32;
-  // a stopped engine cools slowly (tens of minutes), so it stays "hot" for a restart for a few minutes
-  live.oilT = ap(live.oilT, run ? 118 + 72 * P + cur.pitot.oat * 0.7 + (g.fail.oil ? 90 : 0) : oatF, run ? 80 : 1800);
-  live.cht = ap(live.cht, run ? 230 + 190 * P * (1.15 - 0.5 * Math.abs(l - 1.05)) : oatF, run ? 35 : 1200);
-  live.egt = ap(live.egt, run ? 1200 + 200 * air - (l > 1 ? 1500 : 2500) * (l - 1) ** 2 : oatF, 3);
-  live.hot = clamp((live.cht - 120) / 220, 0, 1);
-  // Hobbs: oil pressure above 20 PSI, powered through the WARN breaker (POH 7-13, Fig 7-7); EIS ENG HRS: GEA 71 powered, engine running
-  if (live.oilP > 20 && E.on["XF:WARN"]) live.hobbs += dt / 3600;
-  if (run && E.engineData) live.engHrs += dt / 3600;
-  // the tach RPM (rounded) also sizes the alternator's low-RPM capacity in the electrical solver
-  const rpmQ = Math.round(live.rpm / 50) * 50;
-  if (rpmQ !== cur.eng.rpm)
+  const both = g.mags === "BOTH" || g.mags === "START";
+  const result = { running: g.running, flooded: g.flooded, rpm: g.rpm, power: 0, burnL: 0, burnR: 0, moving: false };
+  exchange(
+    layout.Operation.aircraftCessna,
+    [
+      [layout.Cessna, live],
+      [layout.Skylane, {}],
+      [layout.CessnaTimers, live.timers],
+      [layout.CessnaOutput, result],
+    ],
+    [
+      [
+        layout.CessnaInput,
+        {
+          dt,
+          skylane: false,
+          ground: s.ground,
+          alt: live.fs.alt,
+          ias: live.fs.ias,
+          oat: s.pitot.oat,
+          throttle: g.throttle,
+          mix: g.mix,
+          filter: g.filter,
+          oil: g.fail.oil,
+          edp: g.fail.edp,
+          start: g.mags === "START",
+          magL: (both || g.mags === "L") && !g.fail.magL,
+          magR: (both || g.mags === "R") && !g.fail.magR,
+          starterPwr: E.starterPwr,
+          fuelOk: E.fuelOk,
+          fuelPumpOn: E.fuelPumpOn,
+          prop: 0,
+          cowl: 1,
+          governor: false,
+          unportRisk: false,
+          warnPwr: !!E.on["XF:WARN"],
+          engineData: E.engineData,
+          vacFail: s.vac.fail || s.vac.filterBlocked,
+          jammed: s.flaps.jammed,
+          qL: s.fuel.qL,
+          qR: s.fuel.qR,
+          left: s.fuel.sel === "LEFT",
+          right: s.fuel.sel === "RIGHT",
+          sBatt: E.sBatt,
+          flapCmd: s.flaps.cmd,
+          flapsPwr: E.flapsPwr,
+          flapRate: FLAP_RATE,
+          test: s.elec.stby === "TEST",
+          coLeak: s.env.coLeak,
+          heat: s.env.heat,
+          air: s.env.air,
+          vents: s.env.vents,
+        } satisfies Record<(typeof layout.CessnaInput)[number], number | boolean>,
+      ],
+    ],
+  );
+  if (result.flooded !== g.flooded)
     up((d) => {
-      d.eng.rpm = rpmQ;
+      d.eng.flooded = result.flooded;
+    });
+  if (result.running !== g.running)
+    up((d) => {
+      d.eng.running = result.running;
+    });
+  const cur = sim.getState().s;
+  if (result.rpm !== cur.eng.rpm)
+    up((d) => {
+      d.eng.rpm = result.rpm;
     });
 
-  /* ---------- vacuum and the standby attitude gyro ---------- */
-  live.vac = vacuumInHg(live.rpm, cur.vac.fail || cur.vac.filterBlocked);
-  live.gyro = live.vac >= 4 ? ap(live.gyro, 1, 20) : Math.max(0, live.gyro - (live.gyro * dt) / 200);
-  live.drift = live.gyro > 0.7 ? ap(live.drift, 0, 10) : live.drift + dt * (1 - live.gyro) * 0.8;
-
-  /* ---------- fuel burn, starvation, LOW FUEL timers ---------- */
-  if (run && live.ff > 0) {
-    const gal = (live.ff / 3600) * dt,
-      f = cur.fuel;
-    const hasL = f.qL > 0.02,
-      hasR = f.qR > 0.02;
-    if (f.sel === "LEFT") live.burnL += gal;
-    else if (f.sel === "RIGHT") live.burnR += gal;
-    else if (hasL && hasR) {
-      live.burnL += gal / 2;
-      live.burnR += gal / 2;
-    } else if (hasL) live.burnL += gal;
-    else live.burnR += gal;
-    if (live.burnL + live.burnR > 0.05) {
-      const bl = live.burnL,
-        br = live.burnR;
-      live.burnL = live.burnR = 0;
-      up((d) => {
-        d.fuel.qL = Math.max(0, d.fuel.qL - bl);
-        d.fuel.qR = Math.max(0, d.fuel.qR - br);
-      });
-    }
-  }
+  if (result.burnL || result.burnR)
+    up((d) => {
+      d.fuel.qL = Math.max(0, d.fuel.qL - result.burnL);
+      d.fuel.qR = Math.max(0, d.fuel.qR - result.burnR);
+    });
   const t = live.timers;
-  t.lowL = fuelInd(cur.fuel.qL) < 5 ? t.lowL + dt : 0;
-  t.lowR = fuelInd(cur.fuel.qR) < 5 ? t.lowR + dt : 0;
-  t.stby = E.sBatt < -0.5 ? t.stby + dt : 0;
   const ann = { lowFuelL: t.lowL > 60, lowFuelR: t.lowR > 60, stbyBatt: t.stby > 10 };
   if (ann.lowFuelL !== cur.ann.lowFuelL || ann.lowFuelR !== cur.ann.lowFuelR || ann.stbyBatt !== cur.ann.stbyBatt)
     up((d) => {
@@ -196,10 +107,7 @@ export function stepModel(context: SimulationContext<Sim, Elec, typeof presentat
     });
 
   /* ---------- flap motor (FLAPS breaker, ELECTRICAL BUS 1) ---------- */
-  const ft = cur.flaps.cmd,
-    moving = E.flapsPwr && Math.abs(live.flapAng - ft) > 0.05;
-  if (moving && !cur.flaps.jammed)
-    live.flapAng += Math.sign(ft - live.flapAng) * Math.min(Math.abs(ft - live.flapAng), FLAP_RATE * dt);
+  const moving = result.moving;
   if (moving !== cur.flaps.moving)
     up((d) => {
       d.flaps.moving = moving;
@@ -231,19 +139,14 @@ export function stepModel(context: SimulationContext<Sim, Elec, typeof presentat
       d.elec.socStby = so.s;
     });
   }
-  live.testHeld = cur.elec.stby === "TEST" ? live.testHeld + dt : 0;
-
-  /* ---------- CO from a cracked muffler under the heater shroud (POH 3-39) ---------- */
   const env = cur.env;
-  const coT = env.coLeak && run ? Math.max(0, 170 * env.heat - 60 * env.air - (env.vents ? 25 : 0)) : 0;
-  live.coPpm = ap(live.coPpm, coT, 15);
   if (env.coAck && live.coPpm < 50)
     up((d) => {
       d.env.coAck = false;
     });
 
   /* ---------- flight state + GFC 700 ---------- */
-  stepAir(cur, sim.getState().E, P, dt, live);
+  stepAir(cur, sim.getState().E, result.power, dt, live);
 }
 
 function stepAir(s: Sim, E: Elec, P: number, dt: number, live: typeof presentationLive) {
@@ -273,29 +176,20 @@ function stepAir(s: Sim, E: Elec, P: number, dt: number, live: typeof presentati
   fs = stepFlight(fs, cmd, dt, C172_FLIGHT);
   if (s.ground) fs = { ...fs, ias: 0, vs: 0, pitch: 0, roll: 0, iasDot: 0 };
   live.afcs = gfc700Tick(live.afcs, fs, AFCS_CFG);
-  // autotrim relieves the pitch servo: trim follows the attitude the AP is holding
-  if (engaged && live.afcs.pft === "pass" && !live.afcs.fail.trim) {
-    const want = clamp((fs.pitch - 2.8) / 5, -1, 1);
-    live.afcs = { ...live.afcs, trim: live.afcs.trim + clamp(want - live.afcs.trim, -0.05 * dt, 0.05 * dt) };
-  }
-  // stall: pneumatic horn 5–10 kt above the stall (POH 7-67), break below Vs
-  const vs = stallKias(live.flapAng);
-  live.horn = !s.ground && !s.stall.inletBlocked && fs.ias <= vs + 7;
-  if (!s.ground && fs.ias < vs - 0.5) {
-    live.stallDemo = false;
-    fs = { ...fs, vs: Math.min(fs.vs, -900) };
-  }
-  live.fs = fs;
+  const servo = stepSurfaces(
+    "c172s",
+    dt,
+    fs,
+    s.ctrl,
+    live.ctl,
+    ac,
+    live.afcs.trim,
+    engaged && live.afcs.pft === "pass" && !live.afcs.fail.trim,
+    { stall: stallKias(live.flapAng), warn: !s.stall.inletBlocked, stallDemo: live.stallDemo },
+  );
+  if (servo.trim !== live.afcs.trim) live.afcs = { ...live.afcs, trim: servo.trim };
+  live.horn = servo.horn;
+  live.stallDemo = servo.stallDemo;
+  live.fs = servo.vs === fs.vs ? fs : { ...fs, vs: servo.vs };
   live.staticAlt = s.pitot.staticBlocked ? (live.staticAlt ?? fs.alt) : null;
-  // effective control positions: servos when the AP is engaged, else the pilot's
-  const tgt = { ...s.ctrl };
-  if (engaged && ac) {
-    tgt.roll = clamp((ac.bank - fs.roll) / 10, -1, 1) * 0.6;
-    const pt = ac.pitch ?? pitchFor(fs, ac.vs ?? fs.vs);
-    tgt.pitch = clamp((pt - fs.pitch) / 4, -1, 1) * 0.5;
-  } else if (live.stallDemo && !s.ground) tgt.pitch = clamp((60 - fs.ias) / -25, -0.2, 0.9);
-  const k = clamp(dt * 6, 0, 1);
-  live.ctl.roll = lerp(live.ctl.roll, tgt.roll, k);
-  live.ctl.pitch = lerp(live.ctl.pitch, tgt.pitch, k);
-  live.ctl.yaw = lerp(live.ctl.yaw, tgt.yaw, k);
 }

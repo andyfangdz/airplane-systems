@@ -6,7 +6,16 @@ The app runs offline on macOS 14 or later and iOS and iPadOS 17 or later. SwiftU
 
 ## Build and run
 
-Use Xcode 26 or later with the Metal toolchain installed. The [validation notes](VALIDATION.md) list tested versions and remaining gaps. If an archive already includes a complete `ios/Library/` folder, open `ios/AirplaneSystems.xcodeproj`, select **AirplaneSystemsMac** for My Mac or **AirplaneSystems** for an iOS simulator and press ⌘R.
+Use Xcode 26 or later with the Metal toolchain installed. Install Rust with rustup and add the targets for the platforms you build. Xcode compiles the [shared Rust models](../simulation/README.md) offline with Cargo. The web module is already checked in.
+
+```sh
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
+# Needed when editing the Rust sources
+rustup target add wasm32-unknown-unknown
+```
+
+The [validation notes](VALIDATION.md) list tested versions and remaining gaps. If an archive already includes the `simulation/` crate and a current `ios/Library/` folder, open `ios/AirplaneSystems.xcodeproj`, select **AirplaneSystemsMac** for My Mac or **AirplaneSystems** for an iOS simulator and press ⌘R.
 
 From a checkout, first generate the offline library with the Node and npm versions in the [root README](../README.md). Run from the repository root and wait for the export to finish before starting Xcode. Xcode copies the entire directory into the application.
 
@@ -23,7 +32,7 @@ The simulator build needs no development team. Device builds require the appropr
 
 ### Mac
 
-The Mac target uses SwiftUI and AppKit with the same Metal shaders, JavaScriptCore simulation and exported library as the mobile target. It runs directly on a Mac with Metal support. To run the hosted tests and open a local release build, use the repository root after generating the library.
+The Mac target uses SwiftUI and AppKit with the same Metal shaders, native Rust library and exported studies as the mobile target. It runs directly on a Mac with Metal support. To run the hosted tests and open a local release build, use the repository root after generating the library.
 
 ```sh
 xcodebuild -project ios/AirplaneSystems.xcodeproj -scheme AirplaneSystemsMac \
@@ -48,9 +57,9 @@ Choose a model in the sidebar and a system in the toolbar. Click a part to inspe
 
 ## Development
 
-`ios/Export/` assembles the repository's scenes in Node. It exports indexed meshes, paint atlases, part identities, camera positions, sampled transforms, walk poses and reference text. It also bundles headless simulation code and precomputes settled engine presets. Regenerate the ignored `ios/Library/` after changing the catalogues, scenes, export code or solvers. Keep POH references and solver changes in their source modules.
+`ios/Export/` assembles the repository's scenes in Node. It exports indexed meshes, paint atlases, part identities, camera positions, sampled transforms, walk poses and reference text. It also produces `engines.json` with the settled Rust engine states, controls and field offsets. The other studies use a local adapter in `solver.js`. After Rust changes, run `npm run sim:build` before exporting. Xcode checks the exported layout and builds the static library under DerivedData with `ios/build-rust.sh`. Regenerate the ignored `ios/Library/` after changing the catalogues, scenes, export code or solvers. Keep POH references and solver changes in their source modules.
 
-`StudySession` owns a local JavaScriptCore context. Commands update the same models used by the web app. The active window advances the simulation at a nominal 20 Hz. Motion updates independently of unchanged inspector data. The clock stops while the scene is inactive, paused, in a walk or presenting a study sheet. Gesture redraws are independent of the simulation timer.
+`StudySession` uses Swift and native Rust directly for the standalone engine, carburetor and injector studies. Other studies load JavaScriptCore on demand for the remaining TypeScript model code and call the linked Rust library through `Simulation.swift`. WebAssembly is excluded from the app bundle. The [migration guide](../simulation/README.md) lists the remaining TypeScript responsibilities. The active window advances the simulation at a nominal 20 Hz. Motion updates independently of unchanged inspector data. The clock stops while the scene is inactive, paused, in a walk or presenting a study sheet. Gesture redraws are independent of the simulation timer.
 
 `StudyView` uploads only the current model, interpolates sampled poses, and draws on demand with three in-flight material buffers. A one-pixel ID pass resolves taps. A camera object owned by the study survives replacement of the Metal view during window or display changes.
 
@@ -61,9 +70,11 @@ For engine parts that rotate at a constant ratio, the exporter checks a fixed sh
 Run the headless and generic simulator checks from the repository root after export.
 
 ```sh
-npm run ios:test
-swiftc ios/AirplaneSystems/{Library,Transforms}.swift ios/Tests/Verify.swift -o /tmp/verify-study
-/tmp/verify-study
+npm run ios:test -- --trace /tmp/wasm-frames.json
+(cd simulation && cargo test --locked && cargo rustc --locked --lib --release --crate-type staticlib)
+swiftc -import-objc-header ios/Simulation.h ios/AirplaneSystems/{Library,Transforms,Simulation}.swift \
+  ios/Tests/Verify.swift simulation/target/release/libairplane_sim.a -o /tmp/verify-study
+/tmp/verify-study /tmp/wasm-frames.json
 xcodebuild -project ios/AirplaneSystems.xcodeproj -scheme AirplaneSystems \
   -configuration Debug -destination 'generic/platform=iOS Simulator' \
   CODE_SIGNING_ALLOWED=NO build

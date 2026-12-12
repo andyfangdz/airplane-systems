@@ -21,7 +21,7 @@
     "test:ui:depth": "playwright test scripts/test-fleet-depth-ui.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "check": "npm run format:check && npm run fleet:check && npm run typecheck && npm run check:compiler && npm test && npm run test:react && npm run test:trusted-preview",
+    "check": "npm run sim:check && npm run format:check && npm run fleet:check && npm run typecheck && npm run check:compiler && npm test && npm run test:react && npm run test:trusted-preview",
     "shot": "node scripts/shot.mjs",
     "smoke": "node scripts/smoke.mjs",
     "test:deploy": "vitest run --config vitest.deploy.config.mts",
@@ -42,8 +42,10 @@
     "release:verify": "node scripts/release-manifest.mjs verify out",
     "fleet:generate": "node scripts/generate-fleet.mjs",
     "fleet:check": "node scripts/generate-fleet.mjs --check",
-    "ios:build": "node ios/Export/build.mjs",
-    "ios:test": "node ios/Tests/verify.mjs"
+    "ios:build": "npm run sim:check && node ios/Export/build.mjs",
+    "ios:test": "node ios/Tests/verify.mjs",
+    "sim:build": "node simulation/build.mjs",
+    "sim:check": "node simulation/build.mjs --check"
   },
   "dependencies": {
     "@floating-ui/react": "0.27.20",

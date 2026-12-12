@@ -1,13 +1,38 @@
 // Run against the final bundle, in a realm with the same lack of browser globals as JSContext.
+import { nodeSimulation } from "../../simulation/node.mjs";
 import assert from "node:assert/strict";
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { resolve } from "node:path";
 
 const file = (name) => resolve(import.meta.dirname, "../Library", name);
 const read = (name) => readFileSync(file(name), "utf8");
 const library = JSON.parse(read("library.json"));
-const program = runInNewContext(read("solver.js") + ";Study", {});
+// Optional differential test. Keep exact floating-point records, including
+// NaNs and infinities, for independent playback through the native C ABI.
+const traceFile = process.argv[2] === "--trace" ? process.argv[3] : undefined;
+const trace = [];
+const counts = new Map();
+const host = nodeSimulation();
+if (traceFile) {
+  const run = host.__airplaneSim;
+  const encode = (data) => Buffer.from(data.buffer, data.byteOffset, data.byteLength).toString("base64");
+  host.__airplaneSim = (op, data) => {
+    const n = (counts.get(op) ?? 0) + 1;
+    counts.set(op, n);
+    // Keep each engine preset and sample long sequences at powers of two.
+    if (n > 16 && op !== 1 && (n & (n - 1)) !== 0) return run(op, data);
+    const before = encode(data);
+    const result = run(op, data);
+    trace.push({ op, before, after: encode(data) });
+    return result;
+  };
+}
+const native = JSON.parse(read("engines.json"));
+const script = read("solver.js");
+assert.ok(!script.includes("WebAssembly") && !script.includes("AGFzbQ"));
+const program = runInNewContext(script + ";Study", host);
+assert.equal(Object.keys(native.models).length, 7);
 const frame = (id, sys, key = "", value = 0, dt = 0) => JSON.parse(program.frame(id, sys, dt, key, value));
 const input = (state, key) => state.controls.find((c) => c.id === key)?.value;
 const models = new Set(library.map((m) => m.id));
@@ -53,6 +78,23 @@ for (const model of library) {
   tracks[id] = new Set(parts.flatMap((p) => Object.keys(p.motion)));
   for (const step of walk) assert.ok(step.cam.flat().every(Number.isFinite));
   for (const system of model.systems) {
+    if (native.models[id]) {
+      const { presets, controls } = native.models[id];
+      assert.ok(presets.idle && Object.keys(presets).length > 1);
+      assert.equal(new Set(controls.map((c) => c.id)).size, controls.length);
+      for (const [name, encoded] of Object.entries(presets)) {
+        const bytes = Uint8Array.from(Buffer.from(encoded, "base64"));
+        const data = new Float64Array(bytes.buffer);
+        data[native.input.dt] = 0.05;
+        host.__airplaneSim(1, data);
+        for (const offset of Object.values(native.output)) assert.ok(Number.isFinite(data[offset]), id + "/" + name);
+      }
+      for (const control of controls)
+        if (!["cycle", "explode"].includes(control.id) && control.kind !== "button")
+          assert.ok(native.input[control.id] !== undefined, id + "/" + control.id);
+      views++;
+      continue;
+    }
     const f = frame(id, system.id, "", 0, 0.05);
     views++;
     assert.equal(new Set(f.controls.map((c) => c.id)).size, f.controls.length, id + "/" + system.id);
@@ -98,29 +140,7 @@ for (const model of library.filter((m) => m.category === "Airplanes" && m.id !==
 }
 for (const { id } of library.filter((m) => m.category === "Engines")) {
   assert.ok(tracks[id].has("cycle"));
-  const start = frame(id, "overview");
-  const presets = start.controls.filter((c) => c.section === "Start from");
-  assert.ok(presets.length > 1);
-  for (const preset of presets) {
-    const result = frame(id, "overview", preset.id, 0, 0.05);
-    assert.ok(
-      result.readings.every(([, value]) => Number.isFinite(parseFloat(value))),
-      id + "/" + preset.id,
-    );
-  }
-  // Each selection must start from a fresh copy of the settled state.
-  frame(id, "overview", "throttle", 1);
-  assert.equal(input(frame(id, "overview", "idle"), "throttle"), input(start, "throttle"));
-  // The slider can rest at 720°. A subsequent tick wraps the slider but
-  // preserves the extra fractional turn of a belt-driven accessory.
-  frame(id, "overview", "$reset");
-  const end = frame(id, "overview", "cycle", 720).motion;
-  assert.equal(end.cycle, 1);
-  assert.equal(end.completedCycles, 0);
-  const wrapped = frame(id, "overview", "", 0, 0.05).motion;
-  assert.equal(wrapped.completedCycles, 1);
-  assert.ok(wrapped.cycle > 0 && wrapped.cycle < 0.01);
-  assert.equal(frame(id, "overview", "$reset").motion.completedCycles, 0);
+  assert.ok(native.models[id]);
 }
 assert.ok(tracks.io390.has("explode"));
 assert.ok(tracks.da40.has("door:canopy"));
@@ -145,8 +165,6 @@ assert.equal(input(cessna(), "cb:ESS:PFD"), 1);
 assert.equal(input(cessna("$reset"), "cb:ESS:PFD"), 0);
 frame("falcon6x", "controls");
 assert.equal(frame("falcon6x", "controls", "pose", 1).motion.lift, 1);
-frame("io390", "overview");
-assert.equal(frame("io390", "overview", "cycle", 360).motion.cycle, 0.5);
 frame("eights-on-pylons", "overview");
 assert.equal(frame("eights-on-pylons", "overview", "wind", 0).motion.wind, 0);
 // The optional equipment must affect geometry, the board and the study text together.
@@ -211,3 +229,5 @@ console.log(
   changes,
   "control changes",
 );
+
+if (traceFile) writeFileSync(traceFile, JSON.stringify(trace));

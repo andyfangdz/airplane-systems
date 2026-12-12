@@ -21,6 +21,7 @@ import SwiftUI
   var xray = true
   var paused = false
   @ObservationIgnored private var program: JSValue?
+  @ObservationIgnored private var engines: EngineLibrary?
   // The scene owns the camera. UIKit may replace the Metal view while folding.
   @ObservationIgnored let viewState = CameraState()
   @ObservationIgnored private var savedView: (Orbit, Int?, Bool)?
@@ -41,12 +42,9 @@ import SwiftUI
     do {
       let data = try Data(contentsOf: StudyAssets.file("library.json"))
       let library = try JSONDecoder().decode([StudyModel].self, from: data)
-      let script = try String(contentsOf: StudyAssets.file("solver.js"), encoding: .utf8)
-      guard let context = JSContext(), let first = library.first else { throw StudyError.library }
-      guard let function = context.evaluateScript(script + "\n;Study.frame"),
-        context.exception == nil, !function.isUndefined
-      else { throw StudyError.simulation }
-      program = function
+      guard let first = library.first else { throw StudyError.library }
+      engines = try JSONDecoder().decode(
+        EngineLibrary.self, from: Data(contentsOf: StudyAssets.file("engines.json")))
       models = library
       choose(library.first { $0.id == defaults.string(forKey: "model") } ?? first)
     } catch { self.error = error.localizedDescription }
@@ -145,6 +143,20 @@ import SwiftUI
   func update(_ elapsed: Double = 0, key: String = "", value: Double = 0) {
     guard let model, let system, error == nil else { return }
     do {
+      if let next = try engines?.frame(model.id, elapsed, key, value) {
+        if motion != next.motion { motion = next.motion }
+        if snapshot != next.panel { snapshot = next.panel }
+        return
+      }
+      if program == nil {
+        let script = try String(contentsOf: StudyAssets.file("solver.js"), encoding: .utf8)
+        guard let context = JSContext() else { throw StudyError.library }
+        installSimulation(in: context)
+        guard let function = context.evaluateScript(script + "\n;Study.frame"),
+          context.exception == nil, !function.isUndefined
+        else { throw StudyError.simulation }
+        program = function
+      }
       guard
         let result = program?.call(withArguments: [model.id, system.id, elapsed, key, value, true]),
         result.isString, let json = result.toString()

@@ -5,6 +5,7 @@ on:
   pull_request:
     paths:
       - ios/**
+      - simulation/**
       - .github/workflows/ios.yml
       - aircraft/**
       - components/**
@@ -33,12 +34,19 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - run: npm ci --prefer-offline
-      - run: npm run ios:build
-      - run: npm run ios:test
-      - name: Check Swift decoding, JavaScriptCore and camera framing
+      - name: Build Rust kernels for Swift and check the WebAssembly layouts
         run: |
-          swiftc ios/AirplaneSystems/{Library,Transforms}.swift ios/Tests/Verify.swift -o "$RUNNER_TEMP/verify"
-          "$RUNNER_TEMP/verify"
+          rustup target add aarch64-apple-ios-sim x86_64-apple-ios
+          npm run sim:check
+          cd simulation
+          cargo test --locked
+          cargo rustc --locked --lib --release --crate-type staticlib
+      - run: npm run ios:build
+      - run: npm run ios:test -- --trace "$RUNNER_TEMP/wasm-frames.json"
+      - name: Check Swift decoding, native Rust and camera framing
+        run: |
+          swiftc -import-objc-header ios/Simulation.h ios/AirplaneSystems/{Library,Transforms,Simulation}.swift ios/Tests/Verify.swift simulation/target/release/libairplane_sim.a -o "$RUNNER_TEMP/verify"
+          "$RUNNER_TEMP/verify" "$RUNNER_TEMP/wasm-frames.json"
       - name: Build SwiftUI and Metal for Simulator
         run: |
           xcodebuild -project ios/AirplaneSystems.xcodeproj -scheme AirplaneSystems \

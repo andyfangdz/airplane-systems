@@ -1,3 +1,5 @@
+import { exchange } from "@/simulation/records";
+import { Operation, MooneySupply, MooneyMeters } from "@/simulation/layout.generated";
 /**
  * 1968 Mooney M20C simulation model: discrete state, the pure electrical solver, engine / fuel / vacuum helpers and the
  * warning-light and horn list. Sources: the Mark 21 (M20C) Owner's Manual, 1965 edition with the 1962–64 supplement
@@ -305,11 +307,30 @@ export function solve(s: Sim, prev?: ElectricalMemory): Elec {
 function solveWith(s: Sim, batCharge: boolean, excited: boolean, allowBatteryExcitation: boolean): Elec {
   const e = s.elec,
     cb = (n: string) => !s.cb[n];
-  const batOk = e.master && !e.fail.bat && batCharge;
-  const field = ((allowBatteryExcitation && batOk) || excited) && cb("ALT FIELD");
-  const genOn =
-    s.eng.running && s.eng.altSpinning && !e.fail.gen && !s.faults.overvoltage && cb("ALT") && field && e.master;
-  const bus = batOk || genOn;
+  const supply = {
+    bat: e.master && !e.fail.bat,
+    available: batCharge,
+    excitation: allowBatteryExcitation,
+    excited,
+    field: cb("ALT FIELD"),
+    enabled: s.eng.running && s.eng.altSpinning && !e.fail.gen && !s.faults.overvoltage && cb("ALT") && e.master,
+    minutes: e.tBat,
+    capacity: BAT_AH,
+    load: 0,
+  } satisfies Record<(typeof MooneySupply)[number], boolean | number>;
+  const meters = {
+    bus: 0,
+    genOn: false,
+    batOk: false,
+    batDead: false,
+    batFrac: 0,
+    amps: 0,
+    load: 0,
+    batLoad: 0,
+    endurance: 0,
+  };
+  exchange(Operation.networkMooney, [[MooneyMeters, meters]], [[MooneySupply, supply]]);
+  const bus = meters.batOk || meters.genOn;
   const pw = (name: string) => bus && cb(name);
   const sw = (k: keyof Sim["sw"], name: string) => pw(name) && s.sw[k];
   const fuelPump = sw("fuelPump", "FUEL PUMP") && !s.faults.boostPump,
@@ -349,25 +370,10 @@ function solveWith(s: Sim, batCharge: boolean, excited: boolean, allowBatteryExc
   add(gearWarn, LOAD.gearLts);
   add(bus && L.spot > 0, LOAD.spot * L.spot);
   add(bus && L.cabin, LOAD.cabin);
-  const onBattery = bus && !genOn;
-  const batLoad = onBattery ? load : 0;
-  const endurance = (BAT_AH / Math.max(batLoad, 1)) * 60;
-  const batFrac = onBattery ? e.tBat / endurance : 0;
-  const vBat = 12.6 - 1.8 * Math.min(batFrac, 1);
-  const r = (v: number) => Math.round(v * 10) / 10;
-  // ammeter in the battery line (Ranger 2-13): + charging after a start or a spell on the battery, − the loads when the alternator is off line
-  const charge = genOn && batOk ? (e.tBat > 0 ? 8 : 2) : 0;
-  const amps = genOn ? charge : onBattery ? -load : 0;
+  supply.load = load;
+  exchange(Operation.networkMooney, [[MooneyMeters, meters]], [[MooneySupply, supply]]);
   return {
-    bus: r(!bus ? 0 : genOn ? 14.0 : vBat),
-    genOn,
-    batOk,
-    batDead: e.master && !e.fail.bat && !batCharge,
-    batFrac: Math.min(batFrac, 1),
-    amps: Math.round(amps),
-    load: r(load),
-    batLoad: r(batLoad),
-    endurance: Math.round(endurance),
+    ...meters,
     starterPwr,
     starterOn,
     vibrator: starterOn,

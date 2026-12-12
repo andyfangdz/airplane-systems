@@ -1,3 +1,6 @@
+import { invoke } from "@/simulation/wasm";
+import { pack, unpack } from "@/simulation/records";
+import { Operation, Replay } from "@/simulation/layout.generated";
 /**
  * The replay: the flight data at any moment of the video, the states the animation shows as words (gear handle, slat
  * locks), the stick shaker the slat fault disabled, the track over the ground for the 3D view, and the moments the page's
@@ -32,8 +35,7 @@ export const SLAT_EXT_LOCKED: readonly (readonly [number, number])[] = [
 /** The animation's airspeed never reads below this; at it the airplane was this slow or slower. */
 export const IAS_FLOOR = 50;
 
-const FT = 0.3048,
-  KT = 1852 / 3600;
+const FT = 0.3048;
 
 export interface Frame {
   /** Seconds into the video. */
@@ -127,13 +129,6 @@ function at(t: number): [number, number] {
 }
 const lerpCh = (ch: readonly number[], i: number, f: number) => ch[i] + (ch[i + 1] - ch[i]) * f;
 /** Headings across north: the short way round. */
-function lerpHdg(i: number, f: number) {
-  const a = FDR.hdg[i],
-    d = ((((FDR.hdg[i + 1] - a) % 360) + 540) % 360) - 180;
-  return (a + d * f + 360) % 360;
-}
-
-/** A channel at `t`, linearly between samples. */
 export function channel(name: Exclude<keyof typeof FDR, "n1" | "hdg">, t: number): number {
   const [i, f] = at(t);
   return lerpCh(FDR[name], i, f);
@@ -177,38 +172,48 @@ const SLAT_COMMANDS: readonly (readonly [number, number])[] = [
 export const gearTravel = (t: number) => travel(GEAR_COMMANDS, GEAR_TRANSIT_S, t);
 export const slatTravel = (t: number) => travel(SLAT_COMMANDS, SLAT_TRANSIT_S, t);
 
+const channels = [FDR.ias, FDR.alt, VS, FDR.hdg, FDR.pitch, FDR.bank, FDR.aoa, FDR.flaps, ...FDR.n1];
+const commands = [...GEAR_COMMANDS.flat(), ...SLAT_COMMANDS.flat()];
+const outputs = Replay.slice(Replay.indexOf("data"));
+
 /** Fill `out` with the replay at `t` (seconds into the video). */
 export function sample(t: number, out: Frame = newFrame()): Frame {
-  const [i, f] = at(t);
+  const [i, fraction] = at(t);
+  const data = new Float64Array(Replay.length + channels.length * 2 + commands.length);
+  let j = pack(data, 0, Replay, {
+    t,
+    fraction,
+    start: T_START,
+    floor: IAS_FLOOR,
+    cloud: C5_DIEGO_GARCIA.cloudBaseFt,
+    gearDuration: GEAR_TRANSIT_S,
+    slatDuration: SLAT_TRANSIT_S,
+    gearWords: GEAR_COMMANDS.length * 2,
+  });
+  for (const channel of channels) {
+    data[j++] = channel[i];
+    data[j++] = channel[i + 1];
+  }
+  data.set(commands, j);
+  invoke(Operation.flightReplay, data);
   out.t = t;
-  out.data = t >= T_START;
-  out.ias = lerpCh(FDR.ias, i, f);
-  out.iasFloor = out.ias <= IAS_FLOOR + 0.05;
-  out.alt = lerpCh(FDR.alt, i, f);
-  out.vs = VS[i] + (VS[i + 1] - VS[i]) * f;
-  out.hdg = lerpHdg(i, f);
-  out.pitch = lerpCh(FDR.pitch, i, f);
-  out.bank = lerpCh(FDR.bank, i, f);
-  out.aoa = lerpCh(FDR.aoa, i, f);
-  out.aoaPegged = out.aoa >= 29.5;
-  for (let k = 0; k < 4; k++) out.n1[k] = lerpCh(FDR.n1[k], i, f);
-  out.flaps = lerpCh(FDR.flaps, i, f);
+  unpack(data, Replay.indexOf("data"), outputs, out);
+  const value = (index: number) => data[Replay.length + index * 2];
+  out.ias = value(0);
+  out.alt = value(1);
+  out.vs = value(2);
+  out.hdg = value(3);
+  out.pitch = value(4);
+  out.bank = value(5);
+  out.aoa = value(6);
+  out.flaps = value(7);
+  for (let k = 0; k < 4; k++) out.n1[k] = value(8 + k);
   out.gear = gearAt(t);
   out.slatExtLocked = slatExtLockedAt(t);
   out.slatRetLocked = t < SLAT_RET_LOCKED_UNTIL;
-  out.gearTravel = gearTravel(t);
-  out.slats = slatTravel(t);
-  out.path = (Math.atan2((out.vs / 60) * FT, tas(out.ias, out.alt)) * 180) / Math.PI;
-  out.inCloud = out.alt > C5_DIEGO_GARCIA.cloudBaseFt;
   return out;
 }
 
-// ---------------------------------------------------------------- the track over the ground
-
-/** ISA density ratio at a pressure altitude, ft. */
-const sigma = (ft: number) => Math.pow(1 - 6.8756e-6 * ft, 4.2559);
-/** True airspeed, m/s, from the indicated (kt) at a pressure altitude (ft), in the ISA. */
-const tas = (kias: number, ft: number) => (kias * KT) / Math.sqrt(sigma(ft));
 const D2R = Math.PI / 180;
 
 /**

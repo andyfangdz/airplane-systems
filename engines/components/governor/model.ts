@@ -16,12 +16,12 @@
  * The engine is a torque source set by the throttle (the IO-390's rated torque at full throttle), the propeller the
  * one in engines/model/propeller.ts. See the spec for which numbers are published and which are model constants.
  */
-import { propTorque } from "@/engines/model/propeller";
+import { Operation, Governor, GovernorInput } from "@/simulation/layout.generated";
+import { pack, unpack } from "@/simulation/records";
+import { invoke } from "@/simulation/wasm";
 import type { GovernorSpec } from "./spec";
 
 const HP_W = 745.7;
-const KT = 0.514444;
-const RHO = 1.225;
 
 export type Hub = "high" | "low";
 
@@ -178,97 +178,44 @@ export function initialState(spec: GovernorSpec, hub: Hub = "high", c: Controls 
 /** How fast the airspeed changes, knots per second: an airplane gains or loses speed gradually. */
 export const KT_PER_S = 6;
 
-/** Port opening (fraction) still counted as on speed. */
-const ON_SPEED = 0.1;
-
-/** Seconds of history kept for the chart, and how often it is sampled. */
+/** Seconds of history kept for the chart. */
 export const HIST_S = 30;
-const HIST_DT = 0.1;
 
-/** Advance the state by dt seconds (split into short steps). */
 export function step(spec: GovernorSpec, s: GovState, c: Controls, hub: Hub, f: Failures, dt: number) {
-  // a repeated frame time passes no time; a zero step would divide by it
-  if (!(dt > 0)) return;
-  const n = Math.max(1, Math.ceil(dt / 0.002));
-  for (let i = 0; i < n; i++) substep(spec, s, c, hub, f, dt / n);
-}
-
-function substep(spec: GovernorSpec, s: GovState, c: Controls, hub: Hub, f: Failures, dt: number) {
-  const m = spec.model;
-  s.t += dt;
-
-  // ---- flyweights against the speeder spring move the pilot valve
-  s.setRpm = setRpm(spec, c.lever);
-  const comp = springSet(spec, c.lever);
-  s.flyweightN = flyweightForce(spec, s.rpm);
-  // a broken spring leaves nothing to hold the flyweights in: they lift the valve to its stop
-  const xEq = f.brokenSpring ? m.valveTravel : clamp(s.flyweightN / m.springRate - comp, -m.valveTravel, m.valveTravel);
-  if (f.stickyValve) {
-    // it holds until the imbalance overcomes the sticking, then breaks free and jumps
-    if (Math.abs(xEq - s.x) > m.stickMm) s.x = xEq;
-  } else s.x += (xEq - s.x) * Math.min(1, dt / m.valveTau);
-  s.springN = f.brokenSpring ? 0 : m.springRate * (comp + s.x);
-  s.tilt = clamp(s.x / m.valveTravel, -1, 1);
-
-  // ---- metering port: + to the pump's oil, − to drain. Overspeed sends oil to a hub that oil drives to high pitch.
-  const open = Math.sign(s.x) * clamp((Math.abs(s.x) - m.lap) / m.portOpen, 0, 1);
-  // on speed the valve sits just off centre, metering the trickle that makes up the hub's leakage
-  s.mode = open > ON_SPEED ? "over" : open < -ON_SPEED ? "under" : "on";
-  s.port = hub === "high" ? open : -open;
-
-  // ---- engine oil in, the governor's gear pump, its relief valve
-  s.inletPsi = f.oilLoss ? 0 : spec.engine.oilPsi.max * clamp(s.rpm / 2200, 0, 1) ** 0.7;
-  const feed = clamp(s.inletPsi / 15, 0, 1);
-  const govRpm = s.rpm * spec.engine.driveRatio;
-  const pumpQ = ((m.pumpStrokesPerRev * govRpm) / 60) * feed * (f.wornPump ? m.wornPump : 1);
-  const maxPsi = feed > 0 ? Math.max(s.inletPsi, f.reliefStuck ? m.stuckReliefPsi : spec.handbook.reliefPsi.value) : 0;
-
-  const ret = returnPsi(spec, hub, s.rpm);
-  const hubPsi = s.p > 0 ? ret : 0;
-  const leak = s.p > 0 ? m.leakStrokesPerS * Math.sqrt(hubPsi / 100) : 0;
-  // the piston takes what fills it to its stop plus what leaks: on the stop, only the leakage
-  const room = (1 - s.p) / dt + leak;
-  let qIn = 0,
-    qOut = 0;
-  s.pumpPsi = maxPsi;
-  s.relief = pumpQ > 0;
-  if (s.port > 0 && maxPsi < ret) {
-    // the pump can't raise the pressure the blades put on the oil: it runs back out through the open port
-    qOut = s.port * m.portStrokesPerS * Math.sqrt((ret - maxPsi) / 100);
-  } else if (s.port > 0) {
-    // the port passes what the pressure across it allows, up to everything the pump delivers
-    const portQ = s.port * m.portStrokesPerS * Math.sqrt(Math.max(0, maxPsi - ret) / 100);
-    qIn = Math.min(pumpQ, portQ, room);
-    if (qIn >= pumpQ) {
-      // all the pump's oil goes to the hub: the relief valve closes and pressure falls to what the port needs
-      s.relief = false;
-      s.pumpPsi = pumpQ > 0 ? ret + 100 * (pumpQ / (s.port * m.portStrokesPerS)) ** 2 : 0;
-    }
-  } else if (s.port < 0) qOut = -s.port * m.portStrokesPerS * Math.sqrt(ret / 100);
-  const before = s.p;
-  s.p = clamp(s.p + (qIn - qOut - leak) * dt, 0, 1);
-  s.flow = (s.p - before) / dt;
-  // a piston held on its stop with the port open sees the pump's pressure behind it
-  s.hubPsi = s.p > 0 ? (qIn > 0 ? (qIn >= room ? s.pumpPsi : Math.min(s.pumpPsi, ret + 5)) : ret) : 0;
-  s.beta = bladeAngle(spec, hub, s.p);
-
-  // ---- engine and propeller
-  const qE = engineTorque(spec, c.throttle, s.rpm);
-  s.kt += clamp(c.kt - s.kt, -KT_PER_S * dt, KT_PER_S * dt);
-  const qP = propTorque(s.beta, s.kt * KT, s.rpm, propDiameter(spec), RHO);
-  s.rpm = Math.max(0, s.rpm + (((qE - qP) / spec.propeller.inertia) * dt * 60) / (2 * Math.PI));
-  s.engineHp = (qE * s.rpm * 2 * Math.PI) / 60 / HP_W;
-  s.crankRev = (s.crankRev + (s.rpm / 60) * dt) % 1;
-  s.govRev = (s.govRev + (govRpm / 60) * dt) % 1;
-
-  // ---- history for the chart
+  if (!(dt > 0) || !Number.isFinite(dt)) return;
   const h = s.hist;
-  if (!h.t.length || s.t - h.t[h.t.length - 1] >= HIST_DT) {
-    h.t.push(s.t);
-    h.rpm.push(s.rpm);
-    h.set.push(s.setRpm);
-    h.beta.push(s.beta);
-    while (h.t.length && s.t - h.t[0] > HIST_S) {
+  // Reserve room for all 10 Hz chart samples within the host's time step.
+  const offset = Governor.length + GovernorInput.length;
+  const data = new Float64Array(offset + 4 * (2 + Math.ceil(Math.min(dt, HIST_S) * 10)));
+  pack(data, 0, Governor, s);
+  pack(data, Governor.length, GovernorInput, {
+    ...spec.engine,
+    ...spec.propeller,
+    ...f,
+    ...spec.model,
+    ...c,
+    dt,
+    oilMax: spec.engine.oilPsi.max,
+    reliefPsi: spec.handbook.reliefPsi.value,
+    high: hub === "high",
+    worn: f.wornPump,
+    diameter: propDiameter(spec),
+    ktRate: KT_PER_S,
+    history: HIST_S,
+    lastSample: h.t.at(-1) ?? -Infinity,
+  });
+  invoke(Operation.componentsGovernor, data);
+  unpack(data, 0, Governor, s);
+  const mode = data[Governor.length + GovernorInput.indexOf("mode")];
+  s.mode = mode > 0 ? "over" : mode < 0 ? "under" : "on";
+  const samples = data[Governor.length + GovernorInput.indexOf("samples")];
+  for (let j = 0; j < samples; j++) {
+    const i = offset + j * 4;
+    h.t.push(data[i]);
+    h.rpm.push(data[i + 1]);
+    h.set.push(data[i + 2]);
+    h.beta.push(data[i + 3]);
+    while (h.t.length && data[i] - h.t[0] > HIST_S) {
       h.t.shift();
       h.rpm.shift();
       h.set.shift();

@@ -19,6 +19,37 @@ final class StudyTests: XCTestCase {
     return session
   }
 
+  // Frozen Apple panel values from 952a4cc after one second at throttle 0.9.
+  func testRustEngineResponsesAndBeltContinuity() throws {
+    let session = try session()
+    let expected = [
+      "io390": ["1608", "29.6 inHg", "125.4 hp", "59.6 lb/h"],
+      "o360": ["1899", "29.0 inHg", "131.4 hp", "67.0 lb/h"],
+      "tsio550k": ["1747", "30.0 inHg", "182.4 hp", "108.6 lb/h"],
+      "io360-l2a": ["1391", "29.5 inHg", "94.3 hp", "46.4 lb/h"],
+      "io360-m1a": ["1635", "29.5 inHg", "108.5 hp", "52.4 lb/h"],
+    ]
+    for (id, values) in expected {
+      session.choose(try XCTUnwrap(session.models.first { $0.id == id }))
+      session.update(key: "$reset")
+      let idle = session.snapshot
+      session.update(key: "throttle", value: 0.9)
+      for _ in 0..<20 { session.update(0.05) }
+      XCTAssertNil(session.error)
+      XCTAssertEqual(session.snapshot.readings.map { $0[1] }, values, id)
+      session.update(key: "idle")
+      XCTAssertEqual(session.snapshot.readings, idle.readings)
+      session.update(key: "cycle", value: 720)
+      XCTAssertEqual(session.motion["cycle"], 1)
+      session.update(0.05)
+      XCTAssertEqual(session.motion["completedCycles"], 1)
+      XCTAssertLessThan(try XCTUnwrap(session.motion["cycle"]), 0.01)
+      session.update(key: "$reset")
+      XCTAssertEqual(session.snapshot, idle)
+      XCTAssertEqual(session.motion["completedCycles"], 0)
+    }
+  }
+
   func testWalkAndResizingPreserveStudy() async throws {
     let study = try session()
     let model = try XCTUnwrap(study.models.first { $0.id == "c172s" })

@@ -16,20 +16,16 @@
  * `gfc700Key` on key presses; both return the same object when nothing changed. Every function takes the
  * airplane's `Gfc700Cfg` (built from GFC700_BASE in the airplane's model.ts).
  */
+import { Gfc, GfcInput, Operation } from "@/simulation/layout.generated";
+import { transition } from "@/simulation/records";
 import type { AfcsAnnunc } from "./g1000";
 import {
-  bankToHdg,
+  director,
   gsDots,
   isLoc,
   navDots,
-  pathVs,
   pitchFor,
-  stdRateBank,
-  trackHdg,
-  vsForIas,
-  vsForPitch,
   wrap180,
-  wrap360,
   type FlightCfg,
   type FlightCmd,
   type FlightState,
@@ -186,8 +182,6 @@ const isNav = (m: Gfc700Lat | null) => !!m && NAV_MODES.includes(m);
 const holdBank = (roll: number, max: number) => (Math.abs(roll) < 6 ? 0 : clamp(roll, -max, max));
 const withoutPath = (a: Gfc700Vert[]) => a.filter((m) => m !== "GS" && m !== "GP");
 const pathArm = (a: Gfc700Vert[]) => a.filter((m) => m === "GS" || m === "GP");
-/** The approach lateral mode a glideslope / glidepath needs: GS goes with LOC, GP with GPS (CRG p. 6-15). */
-const pathLat = (m: Gfc700Vert): Gfc700Lat => (m === "GS" ? "LOC" : "GPS");
 const ALTS_MODES: Gfc700Vert[] = ["PIT", "VS", "FLC", "GA", "VPTH"];
 
 /** Unpowered AFCS. */
@@ -276,28 +270,6 @@ function setLat(s: Gfc700State, m: Gfc700Lat, fs: FlightState, cfg: Gfc700Cfg) {
   s.lat = m;
   s.latFlash = null;
   if (m === "ROL") s.ref.rol = holdBank(fs.roll, cfg.maxBank);
-}
-
-/** A selected mode became unavailable (nav signal/source, or heading): flash it yellow 10 s and roll wings level in ROL. */
-function loseLat(s: Gfc700State, now: number, what: "nav" | "hdg") {
-  if (what === "nav") {
-    if (isNav(s.latArm)) {
-      s.latArm = null;
-      s.vertArm = withoutPath(s.vertArm);
-    }
-    s.apr = false;
-    s.src = null;
-  }
-  if (what === "nav" ? isNav(s.lat) : s.lat === "HDG") {
-    s.latFlash = { text: s.lat, c: "y", until: now + 10 };
-    s.lat = "ROL";
-    s.ref.rol = 0;
-  }
-}
-function loseVert(s: Gfc700State, fs: FlightState, now: number, cfg: Gfc700Cfg) {
-  const was = s.vert;
-  setVert(s, "PIT", fs, cfg);
-  s.vertFlash = { text: was, c: "y", until: now + 10 };
 }
 
 /** Without a BC key, NAV on a localizer is back course once the course is more than `bcAngle` from the heading. */
@@ -496,119 +468,91 @@ export function gfc700Key(st: Gfc700State, key: Gfc700Key, fs: FlightState, cfg:
   return s;
 }
 
-/** Per-frame logic: preflight test, sensor/nav losses, armed → active captures. Same object back when nothing changed. */
+// One-based tags match simulation/src/autopilot.rs. Zero means no mode.
+const laterals: Gfc700Lat[] = ["ROL", "HDG", "GPS", "VOR", "LOC", "BC", "VAPP", "GA", "TO"];
+const verticals: Gfc700Vert[] = ["PIT", "ALT", "ALTS", "VS", "FLC", "VPTH", "GS", "GP", "GA", "TO"];
+const tests: Gfc700State["pft"][] = ["off", "run", "pass", "fail"];
+const armedBit = (mode: Gfc700Vert) => 1 << (verticals.indexOf(mode) + 1);
+
+/** The automatic mode transitions run after the flight step. */
 export function gfc700Tick(st: Gfc700State, fs: FlightState, cfg: Gfc700Cfg): Gfc700State {
   if (!st.powered) return st;
-  const now = fs.t;
-  let s: Gfc700State | null = null;
-  const w = () => (s ??= { ...st, ref: { ...st.ref }, vertArm: [...st.vertArm] });
-
-  if (st.pft === "run" && now >= st.pftEnd) {
-    w().pft = st.fail.pft ? "fail" : "pass";
-    w().tone = now + 2;
-  }
-  if (st.ap && (st.fail.pitch || st.fail.roll || st.fail.sys || fs.fail.att || fs.fail.air))
-    disconnect(w(), now, "abnormal");
-  if (st.fd && fs.fail.att) {
-    const x = w();
-    x.fd = false;
-    x.lat = "ROL";
-    x.latArm = null;
-    x.vert = "PIT";
-    x.vertArm = [];
-  }
-  const c = s ?? st;
-  if (!c.fd) return s ?? st;
-
-  // sensor and navigation losses
-  if (!fs.vpath) {
-    if (c.vert === "VPTH") loseVert(w(), fs, now, cfg);
-    if ((s ?? st).vertArm.includes("VPTH")) w().vertArm = (s ?? st).vertArm.filter((m) => m !== "VPTH");
-    if ((s ?? st).vpthRe) w().vpthRe = null;
-  }
-  if (fs.fail.air && ["ALT", "ALTS", "VS", "FLC", "VPTH"].includes((s ?? st).vert)) loseVert(w(), fs, now, cfg);
-  if (fs.fail.hdg && c.lat === "HDG") loseLat(w(), now, "hdg");
-  const navLost = !fs.navValid || fs.navSrc !== c.src;
-  if ((isNav(c.lat) || isNav(c.latArm)) && navLost) loseLat(w(), now, "nav");
-  // a glideslope / glidepath needs its approach lateral mode: an active one is lost (yellow, PIT) when that mode goes,
-  // an armed one is dropped unless the mode is active or armed (CRG p. 6-15; AFMS: no glideslope capture before the localizer)
-  const c2 = s ?? st;
-  if ((c2.vert === "GS" || c2.vert === "GP") && (fs.gsErr == null || c2.lat !== pathLat(c2.vert) || !c2.apr))
-    loseVert(w(), fs, now, cfg);
-  const c2b = s ?? st;
-  if (pathArm(c2b.vertArm).some((m) => c2b.lat !== pathLat(m) && c2b.latArm !== pathLat(m)))
-    w().vertArm = withoutPath(c2b.vertArm);
-
-  // no BC key: NAV on a localizer shows LOC until the course is bcAngle from the heading, then BC (DA40 AFMS back-course note)
-  const b = s ?? st;
-  if (!cfg.bcKey && !b.apr) {
-    const m = navLocMode(fs, cfg);
-    if ((b.lat === "LOC" || b.lat === "BC") && b.lat !== m) w().lat = m;
-    if ((b.latArm === "LOC" || b.latArm === "BC") && b.latArm !== m) w().latArm = m;
-  }
-
-  // lateral capture
-  const c3 = s ?? st;
-  if (c3.latArm && isNav(c3.latArm)) {
-    const d = navDots(fs);
-    if (d != null && Math.abs(d) <= 1) {
-      const x = w();
-      x.lat = c3.latArm;
-      x.latArm = null;
-      x.latFlash = { text: x.lat, c: "g", until: now + 10 };
-    }
-  }
-
-  // vertical captures
-  const v = s ?? st;
-  const err = fs.selAlt - fs.alt;
-  if (
-    v.vertArm.includes("ALTS") &&
-    ALTS_MODES.includes(v.vert) &&
-    Math.sign(fs.vs) === Math.sign(err) &&
-    Math.abs(err) <= Math.max(50, Math.abs(fs.vs) / 5)
-  ) {
-    const x = w();
-    x.vert = "ALTS";
-    x.ref.alt = fs.selAlt;
-    x.vertArm = ["ALT", ...pathArm(x.vertArm)];
-    x.vertFlash = { text: "ALTS", c: "g", until: now + 10 };
-  } else if (v.vert === "ALTS") {
-    if (fs.selAlt !== v.ref.alt) {
-      const x = w();
-      setVert(x, "PIT", fs, cfg);
-    } // ALT knob turned during capture
-    else if (Math.abs(fs.alt - v.ref.alt) < 50) {
-      const x = w();
-      x.vert = "ALT";
-      x.vertArm = pathArm(x.vertArm);
-      x.vertFlash = { text: "ALT", c: "g", until: now + 10 };
-    }
-  }
-  const p = s ?? st;
-  const path: Gfc700Vert | null = p.vertArm.includes("GS") ? "GS" : p.vertArm.includes("GP") ? "GP" : null;
-  const latOk = path === "GS" ? p.lat === "LOC" : p.lat === "GPS";
-  const g = gsDots(fs);
-  if (path && latOk && p.apr && g != null && g >= -0.15 && g <= 0.3) {
-    const x = w();
-    x.vert = path;
-    x.vertArm = [];
-    x.vertFlash = { text: path, c: "g", until: now + 10 };
-  }
-  const q = s ?? st;
-  if (q.vertArm.includes("VPTH") && q.vpthRe && !q.vpthRe.away && fs.vpath && Math.abs(fs.vpath.err) > 250)
-    w().vpthRe = { ...q.vpthRe, away: true };
-  const q2 = s ?? st,
-    re = q2.vpthRe;
-  const reOk = !re || (now >= re.until && re.away && !!fs.vpath && Math.abs(fs.vpath.err) < 200);
-  if (q2.vertArm.includes("VPTH") && reOk && fs.vpath && Math.abs(fs.vpath.err) < 40 && fs.selAlt < fs.alt - 75) {
-    const x = w();
-    x.vert = "VPTH";
-    x.vertArm = ["ALTS", ...pathArm(x.vertArm)];
-    x.vertFlash = { text: "VPTH", c: "g", until: now + 10 };
-    x.vpthRe = null;
-  }
-  return s ?? st;
+  const armed = st.vertArm.reduce((bits, m) => bits | armedBit(m), 0);
+  const state = {
+    lat: laterals.indexOf(st.lat) + 1,
+    latArm: st.latArm ? laterals.indexOf(st.latArm) + 1 : 0,
+    vert: verticals.indexOf(st.vert) + 1,
+    armed,
+    fd: st.fd,
+    ap: st.ap,
+    cws: st.cws,
+    apr: st.apr,
+    clearSrc: false,
+    pft: tests.indexOf(st.pft),
+    tone: st.tone,
+    disconnect: false,
+    rol: st.ref.rol,
+    pit: st.ref.pit,
+    alt: st.ref.alt,
+    rearm: st.vpthRe?.until ?? NaN,
+    away: !!st.vpthRe?.away,
+    latFlash: 0,
+    vertFlash: 0,
+    resetFlash: false,
+    until: 0,
+  };
+  const input = {
+    now: fs.t,
+    pftEnd: st.pftEnd,
+    failTest: !!st.fail.pft,
+    servoFail: !!(st.fail.pitch || st.fail.roll || st.fail.sys),
+    att: !!fs.fail.att,
+    air: !!fs.fail.air,
+    hdgFail: !!fs.fail.hdg,
+    navLost: !fs.navValid || fs.navSrc !== st.src,
+    dots: navDots(fs) ?? NaN,
+    gs: gsDots(fs) ?? NaN,
+    pathErr: fs.vpath?.err ?? NaN,
+    heading: fs.hdg,
+    course: fs.crs,
+    bcKey: cfg.bcKey,
+    bcAngle: cfg.bcAngle,
+    pitch: fs.pitch,
+    pitMin: cfg.pitMin,
+    pitMax: cfg.pitMax,
+    selected: fs.selAlt,
+    altitude: fs.alt,
+    vs: fs.vs,
+  };
+  if (!transition(Operation.autopilotGfc, Gfc, state, GfcInput, input)) return st;
+  const flash = (code: number, modes: string[]): Gfc700Flash => ({
+    text: modes[Math.abs(code) - 1],
+    c: code < 0 ? "y" : "g",
+    until: state.until,
+  });
+  // Retain the order the pilot armed the modes. A new altitude mode precedes the path.
+  const retained = st.vertArm.filter((m) => state.armed & armedBit(m));
+  const added = verticals.filter((m) => state.armed & armedBit(m) && !(armed & armedBit(m)));
+  const next: Gfc700State = {
+    ...st,
+    fd: state.fd,
+    ap: state.ap,
+    cws: state.cws,
+    apr: state.apr,
+    src: state.clearSrc ? null : st.src,
+    lat: laterals[state.lat - 1],
+    latArm: laterals[state.latArm - 1] ?? null,
+    vert: verticals[state.vert - 1],
+    vertArm: [...added, ...retained],
+    tone: state.tone,
+    pft: tests[state.pft],
+    ref: { ...st.ref, rol: state.rol, pit: state.pit, alt: state.alt },
+    latFlash: state.latFlash ? flash(state.latFlash, laterals) : st.latFlash,
+    vertFlash: state.vertFlash ? flash(state.vertFlash, verticals) : state.resetFlash ? null : st.vertFlash,
+    apFlash: state.disconnect ? { kind: "abnormal", until: Infinity } : st.apFlash,
+  };
+  if (st.vpthRe) next.vpthRe = Number.isNaN(state.rearm) ? null : { until: state.rearm, away: state.away };
+  return next;
 }
 
 /** Overspeed protection active (MAXSPD). */
@@ -618,66 +562,7 @@ const overspeed = (st: Gfc700State, fs: FlightState, cfg: Gfc700Cfg) =>
 /** Flight director command (what the command bars show and the servos fly when engaged); null with the FD off. */
 export function gfc700Command(st: Gfc700State, fs: FlightState, cfg: Gfc700Cfg): FlightCmd | null {
   if (!st.powered || !st.fd) return null;
-  const maxB = Math.min(cfg.maxBank, Math.max(stdRateBank(fs), 12));
-  let bank = 0;
-  switch (st.lat) {
-    case "ROL":
-      bank = st.ref.rol;
-      break;
-    case "HDG": {
-      // turns the way the bug was turned, even past 180° (CRG p. 6-18); fs.hdgTurn must still point at the bug
-      const t = fs.hdgTurn,
-        long = t != null && Math.abs(wrap180(wrap360(fs.hdg + t) - fs.hdgBug)) < 1;
-      bank = long ? clamp(t * 2, -maxB, maxB) : bankToHdg(fs, fs.hdgBug, maxB);
-      break;
-    }
-    case "BC":
-      bank = bankToHdg(fs, trackHdg(fs, true), maxB);
-      break;
-    case "GPS":
-    case "VOR":
-    case "LOC":
-    case "VAPP":
-      bank = bankToHdg(fs, trackHdg(fs), maxB);
-      break;
-    default:
-      bank = 0; // GA / TO: wings level
-  }
-  let vs: number | undefined, pitch: number | undefined;
-  switch (st.vert) {
-    case "PIT":
-      pitch = st.ref.pit;
-      break;
-    case "VS":
-      vs = st.ref.vs;
-      break;
-    case "FLC": {
-      const up = fs.selAlt > fs.alt;
-      vs = vsForIas(fs, st.ref.ias, cfg.flight) + (fs.ias - st.ref.ias) * 40;
-      vs = up ? Math.max(0, vs) : Math.min(0, vs); // never away from the Selected Altitude
-      break;
-    }
-    case "ALT":
-    case "ALTS":
-      vs = clamp((st.ref.alt - fs.alt) * 5, -1500, 1500);
-      break;
-    case "GS":
-    case "GP":
-      vs = pathVs(fs) - clamp((fs.gsErr ?? 0) * 6, -600, 600);
-      break;
-    case "VPTH":
-      vs = fs.vpath ? fs.vpath.vs - clamp(fs.vpath.err * 4, -500, 500) : 0;
-      break;
-    default:
-      pitch = cfg.gaPitch; // GA / TO
-  }
-  if (overspeed(st, fs, cfg)) {
-    const lim = vsForIas(fs, cfg.vmo, cfg.flight) + (fs.ias - cfg.vmo) * 60;
-    vs = Math.max(vs ?? vsForPitch(fs, pitch ?? 0), lim);
-    pitch = undefined;
-  }
-  if (pitch != null) pitch = clamp(pitch, cfg.pitMin, cfg.pitMax);
-  return { bank, vs, pitch };
+  return director(fs, st.lat, st.vert, st.ref, { ...cfg, overspeed: overspeed(st, fs, cfg) });
 }
 
 const blank = (f: Gfc700Flash | null, now: number) => (f && f.until > now ? f : null);

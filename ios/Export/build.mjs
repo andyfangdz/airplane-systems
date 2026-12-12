@@ -3,7 +3,7 @@ import { solver } from "./solver.mjs";
 import { flights } from "./flights.mjs";
 import { engines } from "./engines.mjs";
 import { createServer } from "vite";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, writeFile, copyFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { airplane } from "./aircraft.mjs";
 
@@ -46,7 +46,7 @@ const server = await createServer({
 const load = (path) => server.ssrLoadModule("/" + path);
 try {
   const flightModels = await flights(load, output);
-  const program = await solver(root, output, load);
+  const { program, engines: nativeEngines } = await solver(root, output, load);
   const library = [];
   const { FLEET_META } = await load("aircraft/metas.ts");
   const refs = await references(load);
@@ -57,7 +57,10 @@ try {
   }
   library.push(...(await engines(load, output)));
   library.push(...flightModels);
-  for (const model of library) for (const system of model.systems) JSON.parse(program.frame(model.id, system.id, 0.01));
+  for (const model of library)
+    if (!nativeEngines.models[model.id])
+      for (const system of model.systems) JSON.parse(program.frame(model.id, system.id, 0.01));
+  await copyFile(resolve(root, "simulation/layout.generated.ts"), resolve(output, "simulation.layout"));
   await writeFile(resolve(output, "library.json"), JSON.stringify(library));
 } finally {
   await server.close();

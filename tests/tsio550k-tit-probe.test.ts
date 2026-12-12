@@ -1,14 +1,15 @@
 // vitest: isolate
 /** Failed TIT probes contribute neither readings nor transient dwell (POH 3-31; M-18 Table 2-1). */
-import { afterEach, expect, test, vi } from "vitest";
-import { TSIO550K as K } from "@/engines/tsio550k/spec";
+import { expect, test } from "vitest";
+import { TSIO550K } from "@/engines/tsio550k/spec";
 import { defaultControls, defaultEnvironment, initialState, noFailures, step } from "@/engines/model/engine";
 import { limitFlags } from "@/engines/model/alerts";
 import { encodeCheckpoint } from "@/lib/checkpoint";
 import { createEngineSimulation, replaceState } from "@/components/engine/store";
-import * as turbo from "@/engines/model/turbo";
+// Infinite probe response time freezes the selected readings while the real
+// integrator advances both dwell timers. The published calibration is untouched.
+const K = { ...TSIO550K, calibration: { ...TSIO550K.calibration, titTauS: Infinity } };
 
-afterEach(() => vi.restoreAllMocks());
 test.each([0, 1])(
   "a failed TIT probe on side %i cannot supply the working side transient dwell (POH 3-31)",
   (failed) => {
@@ -19,7 +20,6 @@ test.each([0, 1])(
     f.titProbe = [failed === 0, failed === 1];
     const target: [number, number] = [1700, 1700];
     target[failed] = 1800;
-    vi.spyOn(turbo, "titTargets").mockImplementation(() => target);
     const advance = (seconds: number) => {
       s.tit = [...target];
       for (let t = 0; t < seconds; t += 0.25) step(K, s, c, env, f, 0.25);
@@ -51,7 +51,6 @@ test.each([0, 1])(
       s = initialState(K, env);
     const target: [number, number] = [1700, 1700];
     target[healthy] = 1760;
-    vi.spyOn(turbo, "titTargets").mockImplementation(() => target);
     const advance = (seconds: number) => {
       s.tit = [...target];
       for (let t = 0; t < seconds; t += 0.25) step(K, s, c, env, f, 0.25);
@@ -78,7 +77,6 @@ test.each([0, 1])("repairing side %i cannot borrow the other side's old transien
   f.titProbe = [repaired === 0, repaired === 1];
   const target: [number, number] = [1800, 1800];
   target[repaired] = 1700;
-  vi.spyOn(turbo, "titTargets").mockImplementation(() => target);
   const advance = (seconds: number) => {
     s.tit = [...target];
     for (let t = 0; t < seconds; t += 0.25) step(K, s, c, env, f, 0.25);
@@ -107,7 +105,6 @@ test.each([0, 1])("repairing side %i reveals its own tracked over-temperature dw
   f.titProbe = [repaired === 0, repaired === 1];
   const target: [number, number] = [1700, 1700];
   target[repaired] = 1760;
-  vi.spyOn(turbo, "titTargets").mockImplementation(() => target);
   s.tit = [...target];
   for (let t = 0; t < 35; t += 0.25) step(K, s, c, env, f, 0.25);
   const transient = () =>
@@ -128,7 +125,6 @@ test.each([undefined, 0, 1])(
       saved.s.titOverS = 35;
       delete saved.s.titProbeOverS;
       saved.ui.failures.titProbe = [failed === 0, failed === 1];
-      vi.spyOn(turbo, "titTargets").mockReturnValue([1760, 1760]);
       sim.restore(saved);
       const transient = () => {
         const ui = sim.useUi.getState();
@@ -145,7 +141,6 @@ test.each([undefined, 0, 1])(
         const target: [number, number] = [1700, 1700];
         target[failed] = 1760;
         sim.s.tit = [...target];
-        vi.mocked(turbo.titTargets).mockReturnValue(target);
         sim.advance(0.25);
         expect(sim.s.titProbeOverS?.[1 - failed]).toBe(0);
         expect(transient()).toEqual([]);
@@ -165,7 +160,6 @@ test.each([0, 1])("legacy checkpoint resets cooled side %i without inventing dwe
     saved.s.tit = [...target];
     saved.s.titOverS = 35;
     delete saved.s.titProbeOverS;
-    vi.spyOn(turbo, "titTargets").mockReturnValue(target);
     sim.restore(saved);
     sim.advance(0.25);
     expect(sim.s.titProbeOverS?.[cooled]).toBe(0);

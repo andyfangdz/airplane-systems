@@ -66,7 +66,8 @@ struct StudyControl: Decodable, Identifiable, Equatable {
   let id, label, section: String
   let kind: Kind
   let options: [String]?
-  let min, max, value: Double?
+  let min, max: Double?
+  var value: Double?
 }
 
 struct BusReading: Decodable, Equatable {

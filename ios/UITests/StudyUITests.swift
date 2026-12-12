@@ -2,10 +2,11 @@ import XCTest
 
 @MainActor
 final class StudyUITests: XCTestCase {
-  private func start(_ model: String, _ system: String) -> XCUIApplication {
+  private func start(_ model: String, _ system: String, arguments: [String] = []) -> XCUIApplication
+  {
     continueAfterFailure = false
     let app = XCUIApplication()
-    app.launchArguments = ["-model", model, "-system." + model, system]
+    app.launchArguments = ["-model", model, "-system." + model, system] + arguments
     app.launch()
     XCTAssertTrue(app.buttons["Inspect parts"].waitForExistence(timeout: 40))
     return app
@@ -49,7 +50,9 @@ final class StudyUITests: XCTestCase {
 
   func testPhoneStudyLibrary() throws {
     try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "Uses the phone library sheet")
-    let app = start("sr20", "overview")
+    // The model subtitle belongs to Overview. A previous run may have
+    // left this engine on any one of its individual systems.
+    let app = start("sr20", "overview", arguments: ["-system.io390", "overview"])
     let library = app.buttons["studyLibrary"]
     XCTAssertTrue(library.waitForExistence(timeout: 10))
     library.tap()
@@ -62,6 +65,16 @@ final class StudyUITests: XCTestCase {
     engine.tap()
     XCTAssertTrue(app.staticTexts["Lycoming IO-390-C3B6 · 215 hp"].waitForExistence(timeout: 20))
     XCTAssertTrue(library.isHittable)
+    app.buttons["systemMenu"].tap()
+    let drives = app.buttons["Starter, alternator and governor"].firstMatch
+    XCTAssertTrue(drives.waitForExistence(timeout: 10))
+    drives.tap()
+    let idle = app.descendants(matching: .any).matching(
+      NSPredicate(
+        format:
+          "label == '671' OR (label BEGINSWITH 'RPM' AND (value == '671' OR label CONTAINS '671'))")
+    ).firstMatch
+    XCTAssertTrue(idle.waitForExistence(timeout: 10))
   }
 
   func testIPadWindowResize() async throws {
