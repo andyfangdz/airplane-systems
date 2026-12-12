@@ -1,0 +1,167 @@
+import Foundation
+import simd
+
+typealias Point3 = SIMD3<Float>
+typealias Matrix = simd_float4x4
+let identity = matrix_identity_float4x4
+
+extension SIMD3 where Scalar == Float {
+  init(point: [Float]) { self.init(point[0], point[1], point[2]) }
+}
+func translate(_ offset: Point3) -> Matrix {
+  var matrix = identity
+  matrix.columns.3 = SIMD4(offset, 1)
+  return matrix
+}
+func rotate(_ angle: Float, _ axis: Point3) -> Matrix {
+  Matrix(simd_quatf(angle: angle, axis: axis))
+}
+
+enum CameraMode: String, CaseIterable, Identifiable {
+  case original = "Reset view"
+  case front = "Front"
+  case side = "Side"
+  case top = "Top"
+  case below = "Below"
+  case iso = "Isometric"
+  var id: String { rawValue }
+}
+
+struct Orbit {
+  var target = Point3.zero
+  var yaw: Float = 0
+  var pitch: Float = 0
+  var radius: Float = 1
+  private var zoomScale: Float = 1
+  private var projectedBounds: [Point3] = []
+  private var fitted: Float?
+  var aspect: Float = 1 { didSet { if aspect != oldValue { fit() } } }
+  private let tangent = tan(Float.pi * 19 / 180)
+  var direction: Point3 { [sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)] }
+  var right: Point3 { [cos(yaw), 0, -sin(yaw)] }
+  var up: Point3 { simd_cross(direction, right) }
+  var distance: Float { (fitted ?? (radius * max(1, 0.94 / aspect))) * zoomScale }
+  var eye: Point3 { target + direction * distance }
+
+  mutating func zoom(by factor: Float) {
+    zoomScale = min(20, max(0.005, zoomScale / factor))
+  }
+
+  // Compute the distance that puts every corner inside a 6% margin on each side.
+  // Refit when resizing a window, preserving the user's pan, orbit and pinch.
+  private mutating func fit() {
+    guard !projectedBounds.isEmpty else {
+      fitted = nil
+      return
+    }
+    var required: Float = 0
+    for corner in projectedBounds {
+      required = max(required, corner.z + max(corner.x / aspect, corner.y) / (0.88 * tangent))
+    }
+    fitted = max(required, 0.06)
+  }
+
+  mutating func reset(_ positions: [[Float]], mode: CameraMode, focus: Part?, overview: [Part]) {
+    zoomScale = 1
+    target = Point3(point: positions[1])
+    var offset = Point3(point: positions[0]) - target
+    radius = simd_length(offset)
+    switch mode {
+    case .original: break
+    case .side: offset = [0, 0, 1]
+    case .front: offset = [1, 0, 0]
+    case .iso: offset = [1, 0.65, 1]
+    case .top: offset = [-0.001, 1, 0]
+    case .below: offset = [0.001, -1, 0]
+    }
+    if let focus {
+      target = Point3(point: focus.center)
+      radius = max(0.06, focus.size * 2)
+    }
+    yaw = atan2(offset.x, offset.z)
+    pitch = asin(max(-1, min(1, simd_normalize(offset).y)))
+    projectedBounds.removeAll(keepingCapacity: true)
+    if focus == nil {
+      let x = right
+      let y = up
+      let z = direction
+      for part in overview {
+        let center = Point3(point: part.center) - target
+        let e = Point3(point: part.extent)
+        for i in 0..<8 {
+          let corner =
+            center
+            + Point3(i & 1 == 0 ? e.x : -e.x, i & 2 == 0 ? e.y : -e.y, i & 4 == 0 ? e.z : -e.z)
+          projectedBounds.append([
+            abs(simd_dot(corner, x)), abs(simd_dot(corner, y)), simd_dot(corner, z),
+          ])
+        }
+      }
+    }
+    fit()
+  }
+
+  mutating func pan(_ x: Float, _ y: Float, height: Float) {
+    target += (up * y - right * x) * (2 * distance * tangent / height)
+  }
+
+  var projection: Matrix {
+    let near = max(0.0005, min(0.05, distance * 0.002))
+    let far = distance + 300
+    let y = 1 / tangent
+    let z = far / (near - far)
+    let perspective = Matrix(
+      columns: (
+        SIMD4<Float>(y / aspect, 0, 0, 0), [0, y, 0, 0], [0, 0, z, -1], [0, 0, z * near, 0]
+      ))
+    let basis = Matrix(columns: (SIMD4(right, 0), SIMD4(up, 0), SIMD4(direction, 0), [0, 0, 0, 1]))
+    return perspective * basis.transpose * translate(-eye)
+  }
+}
+
+private struct Pose {
+  var offset = Point3.zero
+  var scale = Point3(repeating: 1)
+  var rotation = simd_quatf(real: 1, imag: .zero)
+  init(_ values: [Float]? = nil) {
+    guard let v = values else { return }
+    offset = Point3(point: v)
+    rotation = simd_quatf(ix: v[3], iy: v[4], iz: v[5], r: v[6])
+    scale = [v[7], v[8], v[9]]
+  }
+  func interpolated(to other: Pose, fraction t: Float) -> Matrix {
+    let rotationMatrix = Matrix(simd_slerp(rotation, other.rotation, t))
+    let stretch = scale + (other.scale - scale) * t
+    return translate(offset + (other.offset - offset) * t) * rotationMatrix
+      * Matrix(diagonal: SIMD4(stretch, 1))
+  }
+}
+
+extension Part {
+  func transform(_ motion: [String: Float], spin: Float) -> Matrix {
+    var result = identity
+    for key in self.motion.keys.sorted() {
+      guard let fraction = motion[key], fraction > 0, let track = self.motion[key] else { continue }
+      let index = min(1, fraction) * Float(track.count)
+      let i = min(Int(index), track.count - 1)
+      let start = Pose(i == 0 ? nil : track[i - 1])
+      result = start.interpolated(to: Pose(track[i]), fraction: index - Float(i)) * result
+    }
+    if let prop {
+      let hub = Point3(point: prop)
+      result = translate(hub) * rotate(spin, [1, 0, 0]) * translate(-hub) * result
+    }
+    if role == "c5" {
+      let degrees = Float.pi / 180
+      let bank = (motion["bank"] ?? 0) * degrees
+      let pitch = (motion["pitch"] ?? 0) * degrees
+      result = rotate(pitch, [0, 0, 1]) * rotate(bank, [1, 0, 0]) * result
+    } else if role == "trainer" {
+      let p: Point3 = [motion["x"] ?? 0, motion["height"] ?? 0, motion["z"] ?? 0]
+      result =
+        translate(p) * rotate(motion["yaw"] ?? 0, [0, 1, 0])
+        * rotate(motion["roll"] ?? 0, [0, 0, 1])
+    }
+    return result
+  }
+}

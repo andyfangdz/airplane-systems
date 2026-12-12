@@ -294,7 +294,7 @@ function Morph({
 const slatsOut = () => replay.f.slats;
 const flapsOut = () => replay.f.flaps / 100;
 
-function Airplane() {
+export function Airplane() {
   const g = useMemo(airframeGeos, []);
   const m = useMemo(
     () => ({

@@ -1,0 +1,328 @@
+import MetalKit
+import SwiftUI
+import simd
+
+struct MetalScene: UIViewRepresentable {
+  let session: StudySession
+  let assets: StudyAssets
+  @Environment(\.colorScheme) private var colors
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  func makeUIView(context: Context) -> StudyView {
+    let view = StudyView(frame: .zero, device: MTLCreateSystemDefaultDevice())
+    do {
+      try view.prepare(assets)
+    } catch {
+      Task { @MainActor in session.error = error.localizedDescription }
+    }
+    return view
+  }
+
+  func updateUIView(_ view: StudyView, context: Context) {
+    guard let system = session.system else { return }
+    if view.cameraRevision != session.cameraRevision {
+      var overview: [Part] = []
+      if session.step == nil && (system.id == "overview" || session.model?.category == "Engines") {
+        overview = assets.assembly.parts
+        if assets.id == "eights-on-pylons" {
+          // Fit the maneuver paths, excluding the surrounding farmland.
+          overview = overview.filter { $0.role == "wind0" || $0.role == "wind15" }
+        }
+      }
+      view.orbit.reset(
+        session.step?.cam ?? system.cam, mode: session.camera,
+        focus: session.focused.map { assets.assembly.parts[$0] }, overview: overview)
+      view.cameraRevision = session.cameraRevision
+    }
+    let step = session.step
+    let motion = session.motion
+    let dark = colors == .dark
+    view.clearColor =
+      dark ? MTLClearColorMake(0.06, 0.095, 0.14, 1) : MTLClearColorMake(0.87, 0.91, 0.95, 1)
+    view.updateAppearance(
+      assets.assembly.parts, system: system, xray: session.xray, dark: dark,
+      selected: session.selected, step: step, motion: motion,
+      playing: !session.paused && !reduceMotion && step == nil)
+    view.onPick = { index in if session.assets?.id == assets.id { session.inspect(index) } }
+    view.onReset = { session.orient(.original) }
+    view.setNeedsDisplay()
+  }
+}
+
+private struct Appearance {
+  var transform: Matrix
+  var color, flags: SIMD4<Float>
+}
+private struct Uniforms {
+  var projection: Matrix
+  var eye, pass: SIMD4<Float>
+}
+
+private func rgba(_ rgb: Int, alpha: Float = 1) -> SIMD4<Float> {
+  SIMD4(
+    Float((rgb >> 16) & 255) / 255, Float((rgb >> 8) & 255) / 255, Float(rgb & 255) / 255, alpha)
+}
+
+final class StudyView: MTKView, UIGestureRecognizerDelegate {
+  var orbit = Orbit()
+  var cameraRevision = -1
+  var onPick: ((Int?) -> Void)?
+  var onReset: (() -> Void)?
+  private var queue: MTLCommandQueue?
+  private var pipeline: MTLRenderPipelineState?
+  private var opaqueDepth, transparentDepth: MTLDepthStencilState?
+  private var vertices, indices, morph: MTLBuffer?
+  private var materials = [Appearance]()
+  private var paint: MTLTexture?
+  private var pickAt: CGPoint?
+  private var spin: Float = 0
+
+  func prepare(_ assets: StudyAssets) throws {
+    guard let device, let library = device.makeDefaultLibrary(),
+      let queue = device.makeCommandQueue()
+    else { throw StudyError.gpu }
+    self.queue = queue
+    isPaused = true
+    enableSetNeedsDisplay = true
+    depthStencilPixelFormat = .depth32Float
+    colorPixelFormat = .bgra8Unorm
+    isMultipleTouchEnabled = true
+    let descriptor = MTLRenderPipelineDescriptor()
+    descriptor.vertexFunction = library.makeFunction(name: "studyVertex")
+    descriptor.fragmentFunction = library.makeFunction(name: "studyFragment")
+    descriptor.depthAttachmentPixelFormat = depthStencilPixelFormat
+    let attachment = descriptor.colorAttachments[0]!
+    attachment.pixelFormat = colorPixelFormat
+    attachment.isBlendingEnabled = true
+    attachment.sourceAlphaBlendFactor = .one
+    attachment.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+    attachment.sourceRGBBlendFactor = .sourceAlpha
+    attachment.destinationRGBBlendFactor = .oneMinusSourceAlpha
+    pipeline = try device.makeRenderPipelineState(descriptor: descriptor)
+    let depth = MTLDepthStencilDescriptor()
+    depth.depthCompareFunction = .lessEqual
+    depth.isDepthWriteEnabled = true
+    opaqueDepth = device.makeDepthStencilState(descriptor: depth)
+    depth.isDepthWriteEnabled = false
+    transparentDepth = device.makeDepthStencilState(descriptor: depth)
+    func upload(_ data: Data) throws -> MTLBuffer {
+      try data.withUnsafeBytes { bytes in
+        guard let address = bytes.baseAddress,
+          let buffer = device.makeBuffer(
+            bytes: address, length: bytes.count, options: .storageModeShared)
+        else { throw StudyError.gpu }
+        return buffer
+      }
+    }
+    vertices = try upload(assets.vertices)
+    indices = try upload(assets.indices)
+    morph = try assets.morph.map(upload)
+    if let data = assets.paint {
+      paint = try MTKTextureLoader(device: device).newTexture(
+        data: data, options: [.SRGB: false, .generateMipmaps: true])
+    } else {
+      // Metal requires a bound texture even for models whose parts never sample it.
+      let blank = MTLTextureDescriptor.texture2DDescriptor(
+        pixelFormat: .rgba8Unorm, width: 1, height: 1, mipmapped: false)
+      blank.usage = .shaderRead
+      paint = device.makeTexture(descriptor: blank)
+    }
+    guard paint != nil else { throw StudyError.gpu }
+    let tap = UITapGestureRecognizer(target: self, action: #selector(pick))
+    let reset = UITapGestureRecognizer(target: self, action: #selector(resetView))
+    reset.numberOfTapsRequired = 2
+    tap.require(toFail: reset)
+    addGestureRecognizer(tap)
+    addGestureRecognizer(reset)
+    let orbitGesture = UIPanGestureRecognizer(target: self, action: #selector(drag))
+    orbitGesture.maximumNumberOfTouches = 1
+    addGestureRecognizer(orbitGesture)
+    let move = UIPanGestureRecognizer(target: self, action: #selector(drag))
+    move.minimumNumberOfTouches = 2
+    addGestureRecognizer(move)
+    let pinch = UIPinchGestureRecognizer(target: self, action: #selector(zoom))
+    pinch.delegate = self
+    addGestureRecognizer(pinch)
+    isAccessibilityElement = true
+    accessibilityLabel = "3D model"
+    accessibilityHint = "Adjust to zoom. Use the camera and parts menus to change the view."
+    accessibilityTraits = .adjustable
+  }
+
+  func gestureRecognizer(
+    _ gestureRecognizer: UIGestureRecognizer,
+    shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+  ) -> Bool {
+    (otherGestureRecognizer as? UIPanGestureRecognizer)?.minimumNumberOfTouches == 2
+  }
+
+  override func accessibilityIncrement() { zoomBy(1.2) }
+  override func accessibilityDecrement() { zoomBy(1 / 1.2) }
+  @objc private func resetView() { onReset?() }
+  @objc private func pick(_ gesture: UITapGestureRecognizer) {
+    pickAt = gesture.location(in: self)
+    setNeedsDisplay()
+  }
+  @objc private func zoom(_ gesture: UIPinchGestureRecognizer) {
+    zoomBy(Float(gesture.scale))
+    gesture.scale = 1
+  }
+  private func zoomBy(_ factor: Float) {
+    orbit.zoom(by: factor)
+    setNeedsDisplay()
+  }
+  @objc private func drag(_ gesture: UIPanGestureRecognizer) {
+    let delta = gesture.translation(in: self)
+    gesture.setTranslation(.zero, in: self)
+    if gesture.minimumNumberOfTouches == 2 {
+      orbit.pan(Float(delta.x), Float(delta.y), height: Float(max(1, bounds.height)))
+    } else {
+      orbit.yaw -= Float(delta.x) * 0.009
+      orbit.pitch = min(1.569, max(-1.569, orbit.pitch + Float(delta.y) * 0.009))
+    }
+    setNeedsDisplay()
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    // Keep the full native display scale for all SwiftUI labels, cap only the 3D surface.
+    let scale = min(1.5, traitCollection.displayScale)
+    let size = CGSize(
+      width: (bounds.width * scale).rounded(), height: (bounds.height * scale).rounded())
+    if size.width > 0 && size.height > 0 {
+      autoResizeDrawable = false
+      if drawableSize != size { drawableSize = size }
+      orbit.aspect = Float(size.width / size.height)
+      setNeedsDisplay()
+    }
+  }
+
+  func updateAppearance(
+    _ parts: [Part], system: StudySystem, xray: Bool, dark: Bool, selected: Int?,
+    step: WalkStep?, motion: [String: Float], playing: Bool
+  ) {
+    if playing { spin = motion["spin"] ?? 0 }
+    let name = selected.map { parts[$0].name }
+    let hasTarget = step.map { !$0.ids.isEmpty || !$0.names.isEmpty } ?? false
+    let showAll =
+      step != nil || system.id == "overview" || !parts.contains { $0.sys.contains(system.id) }
+    materials.removeAll(keepingCapacity: true)
+    for (index, part) in parts.enumerated() {
+      let chosen = selected == index || (name == part.name && !part.name.isEmpty)
+      let lit = chosen || (step.map { part.matches($0) } ?? false)
+      let active = showAll || part.sys.contains(system.id)
+      let faded = (hasTarget || (xray && !active)) && !lit
+      let ghost = xray && part.skin && !lit
+      let hidden =
+        (part.role == "wind0" && motion["wind"] != 0)
+        || (part.role == "wind15" && motion["wind"] != 15)
+      let morph: Float =
+        part.role == "c5"
+        ? (part.name == "Flap"
+          ? motion["flap"] ?? 0 : part.name == "Slat" ? motion["slat"] ?? 0 : 0) : 0
+      let transparent = faded || ghost
+      let pickable =
+        !part.name.isEmpty && !hidden
+        && (!transparent || (ghost && active && !showAll))
+      let painted = part.painted == true && !xray && !lit && !transparent
+      let flags = SIMD4<Float>(
+        hidden ? -1 : transparent ? 1 : 0, pickable ? 1 : 0, lit ? 1 : 0, painted ? -1 : morph)
+      var color = rgba(xray ? part.color : part.solid ?? (part.skin ? 0xE5EBF0 : part.color))
+      if lit {
+        color = rgba(0xFF8120)
+      } else if ghost && active && !showAll {
+        color = rgba(system.color, alpha: 0.44)
+      } else if ghost {
+        color = rgba(dark ? 0xB5D3EA : 0x355573, alpha: 0.19)
+      } else if faded {
+        color = rgba(dark ? 0x829AB1 : 0x547089, alpha: 0.046)
+      } else if dark {
+        color += [0.08, 0.08, 0.08, 0]
+      }
+      let transform =
+        part.motion.isEmpty && part.prop == nil && part.role == nil
+        ? identity : part.transform(motion, spin: spin)
+      materials.append(Appearance(transform: transform, color: color, flags: flags))
+    }
+  }
+
+  override func draw(_ rect: CGRect) {
+    guard !materials.isEmpty, let device, let command = queue?.makeCommandBuffer(),
+      let descriptor = currentRenderPassDescriptor, let drawable = currentDrawable,
+      let pipeline, let vertices, let indices,
+      let table = materials.withUnsafeBytes({ bytes in
+        device.makeBuffer(
+          bytes: bytes.baseAddress!, length: bytes.count, options: .storageModeShared)
+      })
+    else { return }
+    func encode(_ descriptor: MTLRenderPassDescriptor, passes: [SIMD4<Float>]) {
+      guard let encoder = command.makeRenderCommandEncoder(descriptor: descriptor) else { return }
+      encoder.setRenderPipelineState(pipeline)
+      encoder.setFragmentTexture(paint, index: 0)
+      encoder.setVertexBuffer(vertices, offset: 0, index: 0)
+      encoder.setVertexBuffer(table, offset: 0, index: 1)
+      encoder.setVertexBuffer(morph ?? vertices, offset: 0, index: 3)
+      for pass in passes {
+        var frame = Uniforms(projection: orbit.projection, eye: SIMD4(orbit.eye, 1), pass: pass)
+        encoder.setVertexBytes(&frame, length: MemoryLayout<Uniforms>.stride, index: 2)
+        encoder.setDepthStencilState(pass.x == 1 ? transparentDepth : opaqueDepth)
+        encoder.drawIndexedPrimitives(
+          type: .triangle, indexCount: indices.length / 4, indexType: .uint32, indexBuffer: indices,
+          indexBufferOffset: 0)
+      }
+      encoder.endEncoding()
+    }
+    if let point = pickAt {
+      pickAt = nil
+      // Render exactly the tapped ray to a 1×1 ID target, without reading the screen back.
+      let x = Float(2 * point.x / bounds.width - 1)
+      let y = Float(1 - 2 * point.y / bounds.height)
+      if let target = pickTarget(device) {
+        encode(target, passes: [[2, x, y, Float(drawableSize.width)]])
+        readPick(target, command: command, device: device)
+      }
+    }
+    encode(descriptor, passes: [[0, 0, 0, 0], [1, 0, 0, 0]])
+    command.present(drawable)
+    command.commit()
+  }
+
+  private func pickTarget(_ device: MTLDevice) -> MTLRenderPassDescriptor? {
+    let target = MTLRenderPassDescriptor()
+    let spec = MTLTextureDescriptor.texture2DDescriptor(
+      pixelFormat: colorPixelFormat, width: 1, height: 1, mipmapped: false)
+    spec.usage = .renderTarget
+    spec.storageMode = .private
+    guard let color = device.makeTexture(descriptor: spec) else { return nil }
+    spec.pixelFormat = depthStencilPixelFormat
+    guard let depth = device.makeTexture(descriptor: spec) else { return nil }
+    target.colorAttachments[0].texture = color
+    target.colorAttachments[0].loadAction = .clear
+    target.colorAttachments[0].storeAction = .store
+    target.depthAttachment.texture = depth
+    target.depthAttachment.loadAction = .clear
+    return target
+  }
+
+  private func readPick(
+    _ target: MTLRenderPassDescriptor, command: MTLCommandBuffer, device: MTLDevice
+  ) {
+    guard let texture = target.colorAttachments[0].texture,
+      let buffer = device.makeBuffer(length: 256, options: .storageModeShared),
+      let blit = command.makeBlitCommandEncoder()
+    else { return }
+    blit.copy(
+      from: texture, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0),
+      sourceSize: MTLSize(width: 1, height: 1, depth: 1), to: buffer, destinationOffset: 0,
+      destinationBytesPerRow: 256, destinationBytesPerImage: 256)
+    blit.endEncoding()
+    command.addCompletedHandler { [weak self] _ in
+      let bgra = buffer.contents().assumingMemoryBound(to: UInt8.self)
+      let index = Int(bgra[2]) + 256 * Int(bgra[1]) - 1
+      DispatchQueue.main.async { [weak self] in
+        guard let self, self.window != nil else { return }
+        self.onPick?(self.materials.indices.contains(index) ? index : nil)
+      }
+    }
+  }
+}

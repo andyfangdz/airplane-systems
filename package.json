@@ -41,7 +41,9 @@
     "release:seal": "node scripts/release-manifest.mjs seal out",
     "release:verify": "node scripts/release-manifest.mjs verify out",
     "fleet:generate": "node scripts/generate-fleet.mjs",
-    "fleet:check": "node scripts/generate-fleet.mjs --check"
+    "fleet:check": "node scripts/generate-fleet.mjs --check",
+    "ios:build": "node ios/Export/build.mjs",
+    "ios:test": "node ios/Tests/verify.mjs"
   },
   "dependencies": {
     "@floating-ui/react": "0.27.20",
@@ -62,6 +64,7 @@
   },
   "devDependencies": {
     "@babel/core": "7.29.7",
+    "@napi-rs/canvas": "0.1.100",
     "@playwright/test": "1.56.1",
     "@testing-library/dom": "10.4.2",
     "@testing-library/react": "16.3.3",

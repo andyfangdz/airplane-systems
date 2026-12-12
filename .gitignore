@@ -19,3 +19,7 @@ public/offline-manifest.json
 .ci/browser-shards/
 test-results/
 playwright-report/
+# Native study assets are compiled from the same source catalogues as the web edition.
+/ios/Library/
+xcuserdata/
+DerivedData/
