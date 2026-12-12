@@ -85,7 +85,8 @@ import SwiftUI
   @ObservationIgnored private var engines: EngineLibrary?
   // The scene owns the camera. UIKit may replace the Metal view while folding.
   @ObservationIgnored let viewState = CameraState()
-  @ObservationIgnored private var savedView: (Orbit, Int?, Bool)?
+  @ObservationIgnored private var savedView:
+    (orbit: Orbit, selected: Int?, focused: Int?, xray: Bool, camera: CameraMode)?
   private(set) var equipped = true
   private(set) var walkSteps: [WalkStep] = []
   private var progressKey: String {
@@ -151,6 +152,7 @@ import SwiftUI
 
   func inspect(_ index: Int?, focus: Bool = false) {
     if let index, assets?.assembly.parts.indices.contains(index) != true { return }
+    if index != selected { focused = nil }
     selected = index
     if index != nil { inspector = true }
     if focus { orient(.original, focus: index) }
@@ -171,7 +173,7 @@ import SwiftUI
   func walk(to index: Int?) {
     guard assets != nil else { return }
     if let index, walkSteps.indices.contains(index) {
-      if walkIndex == nil { savedView = (viewState.orbit, selected, xray) }
+      if walkIndex == nil { savedView = (viewState.orbit, selected, focused, xray, camera) }
       defaults.set(index, forKey: progressKey)
       selected = nil
       walkIndex = index
@@ -183,11 +185,13 @@ import SwiftUI
       walkIndex = nil
       if let savedView {
         let aspect = viewState.orbit.aspect
-        viewState.orbit = savedView.0
+        viewState.orbit = savedView.orbit
         viewState.orbit.aspect = aspect
         viewState.revision = cameraRevision
-        selected = savedView.1
-        xray = savedView.2
+        selected = savedView.selected
+        focused = savedView.focused
+        xray = savedView.xray
+        camera = savedView.camera
         self.savedView = nil
       }
     }
@@ -228,6 +232,13 @@ import SwiftUI
     guard let model, let system, error == nil else { return }
     do {
       if let next = try engines?.frame(model.id, elapsed, key, value) {
+        // An exploded assembly can move beyond the entire close-up. Reframe
+        // only when the user changes that switch, keeping an active part focus.
+        if key == "explode", model.category == "Engines", system.id != "overview",
+          next.motion["explode"] != motion["explode"]
+        {
+          orient(camera, focus: focused == selected ? focused : nil)
+        }
         publish(
           next.panel, motion: next.motion, elapsed: elapsed, immediate: elapsed == 0 || !key.isEmpty
         )

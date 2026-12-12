@@ -47,11 +47,12 @@ Choose a model in the sidebar and a system in the toolbar. Click a part to inspe
 
 ## Study a system
 
-- Open the library with the books button on iPhone or the sidebar on iPad. Search for an aircraft, engine, component, replay or maneuver. Tap the toolbar title to change systems.
-- Drag to orbit, pinch to zoom, pan with two fingers or double-tap to reset. A trackpad can orbit the model. Tap a part to inspect it. **Find a part**, **Focus on part** and camera presets give alternatives to gestures. VoiceOver users can adjust zoom on the 3D model.
-- An airplane overview starts with its painted exterior. Use X-ray to study internal parts. Selecting an engine group isolates it. Toggle the layers button to see the complete assembly.
+- Open the library with the books button on iPhone or the sidebar on iPad. Search by model, description or category. Tap the toolbar title to change systems. The menu shows full names for systems with short toolbar titles.
+- Drag to orbit, pinch to zoom, pan with two fingers or double-tap to reset. A trackpad can orbit the model. Tap a part to inspect it. VoiceOver users can adjust zoom on the 3D model.
+- Use **Find a part** or **Focus on part** to bring a component into view. Nearby surfaces fade so you can see the component through the airframe. Deselect it to restore those surfaces or use **Reset view** to return to the system framing.
+- An airplane overview starts with its painted exterior. Use X-ray to study internal parts. Selecting an engine group isolates and frames it. The layers button changes visibility while keeping your camera position. Reset the view to fit the complete assembly or the isolated group. The magnifying glass opens **Find a part**.
 - Open **Start from** to try a preset where available. A switch in **Pulled breakers** is on when the breaker is pulled. Equipment and failure controls depend on the current aircraft and system.
-- Start **Preflight walk-around** from an overview or the options menu. The walk uses exported ramp poses and pauses the current simulation. Ending the walk restores the previous camera, selection and X-ray setting. Finishing clears the saved step. The two SR22T equipment configurations have separate progress.
+- Start **Preflight** from an overview or **Preflight walk-around** from the options menu. Previous, progress and Next stay on the model while you scroll the notes. The camera menu includes X-ray during a walk. Use the close button to leave the walk. The walk uses exported ramp poses and pauses the current simulation. Ending the walk restores the previous camera, selection and X-ray setting. Finishing clears the saved step. The two SR22T equipment configurations have separate progress.
 - Space toggles playback, ⌘0 resets the camera, ⌘F opens part search, and ⌥⌘I toggles the inspector. Reduce Motion starts studies paused. Explicit playback is still available.
 - The inspector moves below the stage on tall or compact windows. In wide windows it sits alongside the stage. Hide it for a full-size view. Each window owns its simulation and camera. The last model, system and walk progress persist across launches. Live switch settings and camera adjustments last for the session.
 
@@ -99,6 +100,19 @@ The Metal test renders each system to a readable texture and keeps named attachm
 The iOS test `testMetalDrawableMatchesActiveDisplay` checks the Metal texture against the current screen in two viewport sizes. Run it on each display when testing a change to rendering resolution.
 
 For display changes, pause a study, select a part, change a switch and zoom. Use Device Hub to open, partially fold, rotate and close an iPhone Duo, or resize an iPad window. Confirm that the model, selection, switch, orbit and zoom persist. Capture the active display with `xcrun simctl io "$SIMULATOR_UDID" screenshot --display=ID output.png`. The tested Duo exposed display 1 outside and 3 inside.
+
+### Refresh library previews
+
+The library and Mac sidebar use transparent previews in the shared asset catalog. Browsing does not load an extra aircraft. After changing a model’s geometry, paint or overview camera, regenerate the offline library, then run the Mac render test from the repository root.
+
+```sh
+xcodebuild -project ios/AirplaneSystems.xcodeproj -scheme AirplaneSystemsMac \
+  -configuration Debug -destination 'platform=macOS' \
+  -only-testing:AirplaneSystemsMacTests/StudyTests/testEveryBundledViewRendersInMetal \
+  'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) EXPORT_LIBRARY_PREVIEWS' test
+```
+
+Open the temporary directory printed after `Library previews` in the test log. Review the transparent PNGs and copy the updated `preview-*.imageset` directories into `ios/AirplaneSystems/Assets.xcassets/`. This opt-in export uses the solid overview at 840 × 640 pixels. It crops transparent margins and scales to fit 192 × 144 pixels.
 
 ## Compare with the web application
 

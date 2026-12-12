@@ -21,55 +21,76 @@ extension FlightInstruments {
 /// unavailable channels, from the same aircraft runtime driving the scene.
 struct FlightPanel: View {
   let flight: FlightInstruments
+  @ScaledMetric(relativeTo: .callout) private var readoutWidth = 240.0
 
   var body: some View {
     if flight.powered {
-      if let bank = flight.bank, let pitch = flight.pitch {
-        Canvas { context, size in
-          let half = CGPoint(x: size.width / 2, y: size.height / 2)
-          context.translateBy(x: half.x, y: half.y)
-          var horizon = context
-          horizon.rotate(by: .degrees(-bank))
-          horizon.translateBy(x: 0, y: pitch * size.height / 45)
-          let span = max(size.width, size.height) * 3
-          horizon.fill(
-            Path(CGRect(x: -span, y: -span, width: span * 2, height: span)),
-            with: .color(Color(red: 0.06, green: 0.38, blue: 0.72)))
-          horizon.fill(
-            Path(CGRect(x: -span, y: 0, width: span * 2, height: span)),
-            with: .color(Color(red: 0.47, green: 0.29, blue: 0.14)))
-          for level in stride(from: -30, through: 30, by: 5) {
-            let width: CGFloat = level == 0 ? span : level.isMultiple(of: 10) ? 28 : 14
-            let y = CGFloat(level) * size.height / 45
-            horizon.fill(
-              Path(CGRect(x: -width, y: y - 1, width: width * 2, height: 2)), with: .color(.white))
-          }
-          var marker = Path()
-          marker.move(to: CGPoint(x: -48, y: 0))
-          marker.addLine(to: CGPoint(x: -14, y: 0))
-          marker.addLine(to: CGPoint(x: 0, y: 7))
-          marker.addLine(to: CGPoint(x: 14, y: 0))
-          marker.addLine(to: CGPoint(x: 48, y: 0))
-          context.stroke(marker, with: .color(.black), lineWidth: 6)
-          context.stroke(marker, with: .color(.yellow), lineWidth: 3)
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: 24) {
+          attitude.frame(minWidth: 200, maxWidth: 360)
+          readouts.frame(minWidth: readoutWidth)
         }
-        .frame(height: 132)
-        .clipShape(.rect(cornerRadius: 10))
-        .accessibilityElement()
-        .accessibilityLabel("Attitude")
-        .accessibilityValue(
-          "Pitch \(pitch, specifier: "%.1f") degrees, bank \(bank, specifier: "%.1f") degrees")
-      } else {
-        Label("Attitude unavailable", systemImage: "exclamationmark.triangle")
+        VStack(spacing: 16) {
+          attitude
+          readouts
+        }
       }
+      .padding(.vertical, 4)
+    } else {
+      Label("Displays off", systemImage: "power")
+    }
+  }
+
+  @ViewBuilder private var attitude: some View {
+    if let bank = flight.bank, let pitch = flight.pitch {
+      Canvas { context, size in
+        let half = CGPoint(x: size.width / 2, y: size.height / 2)
+        context.translateBy(x: half.x, y: half.y)
+        var horizon = context
+        horizon.rotate(by: .degrees(-bank))
+        horizon.translateBy(x: 0, y: pitch * size.height / 45)
+        let span = max(size.width, size.height) * 3
+        horizon.fill(
+          Path(CGRect(x: -span, y: -span, width: span * 2, height: span)),
+          with: .color(Color(red: 0.06, green: 0.38, blue: 0.72)))
+        horizon.fill(
+          Path(CGRect(x: -span, y: 0, width: span * 2, height: span)),
+          with: .color(Color(red: 0.47, green: 0.29, blue: 0.14)))
+        for level in stride(from: -30, through: 30, by: 5) {
+          let width: CGFloat = level == 0 ? span : level.isMultiple(of: 10) ? 28 : 14
+          let y = CGFloat(level) * size.height / 45
+          horizon.fill(
+            Path(CGRect(x: -width, y: y - 1, width: width * 2, height: 2)), with: .color(.white))
+        }
+        var marker = Path()
+        marker.move(to: CGPoint(x: -48, y: 0))
+        marker.addLine(to: CGPoint(x: -14, y: 0))
+        marker.addLine(to: CGPoint(x: 0, y: 7))
+        marker.addLine(to: CGPoint(x: 14, y: 0))
+        marker.addLine(to: CGPoint(x: 48, y: 0))
+        context.stroke(marker, with: .color(.black), lineWidth: 6)
+        context.stroke(marker, with: .color(.yellow), lineWidth: 3)
+      }
+      .frame(height: 132)
+      .clipShape(.rect(cornerRadius: 12))
+      .accessibilityElement()
+      .accessibilityLabel("Attitude")
+      .accessibilityValue(
+        "Pitch \(pitch, specifier: "%.1f") degrees, bank \(bank, specifier: "%.1f") degrees")
+    } else {
+      Label("Attitude unavailable", systemImage: "exclamationmark.triangle")
+    }
+  }
+
+  private var readouts: some View {
+    VStack(spacing: 12) {
       LabeledContent("Heading", value: flight.headingText.map { $0 + "°" } ?? "Unavailable")
         .monospacedDigit()
       instrument("Airspeed", flight.airspeed, " kt")
       instrument("Altitude", flight.altitude, " ft")
       instrument("Vertical speed", flight.verticalSpeed, " ft/min")
-    } else {
-      Label("Displays off", systemImage: "power")
     }
+    .font(.callout)
   }
 
   private func instrument(_ name: String, _ value: Double?, _ unit: String) -> some View {

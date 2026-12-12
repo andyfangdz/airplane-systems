@@ -66,6 +66,51 @@ final class StudyTests: XCTestCase {
     XCTAssertFalse(study.panel.controls.contains { $0 === crank })
   }
 
+  func testEngineCameraFramesTheIsolatedAndExplodedGroup() async throws {
+    let study = try session()
+    let engine = try XCTUnwrap(study.models.first { $0.id == "io390" })
+    study.choose(engine)
+    await study.loadModel()
+    let assets = try XCTUnwrap(study.assets)
+    let drives = try XCTUnwrap(engine.systems.first { $0.id == "drives" })
+    study.select(drives)
+    let parts = assets.assembly.parts
+    let index = try XCTUnwrap(parts.firstIndex { $0.sys.contains(drives.id) })
+    let shift = Point3(point: try XCTUnwrap(parts[index].motion["explode"]?.last))
+    var orbit = Orbit()
+    orbit.aspect = 1.4
+    orbit.reset(for: study, system: drives, assets: assets)
+    let isolated = orbit
+    let revision = study.cameraRevision
+    orbit.zoom(by: 2)
+    orbit.pan(8, 5, height: 300)
+    let panned = orbit.target
+    orbit.aspect = 0.65
+    XCTAssertEqual(orbit.target, panned)
+    XCTAssertEqual(orbit.zoomScale, 0.5)
+    study.xray = false
+    study.update(0.05)
+    XCTAssertEqual(study.cameraRevision, revision)
+    orbit.aspect = isolated.aspect
+    orbit.reset(for: study, system: drives, assets: assets)
+    XCTAssertEqual(orbit.target, Point3(point: drives.cam[1]))
+    XCTAssertGreaterThan(orbit.distance, 1.5 * isolated.distance)
+
+    study.xray = true
+    study.update(key: "explode", value: 1)
+    XCTAssertEqual(study.cameraRevision, revision + 1)
+    orbit.reset(for: study, system: drives, assets: assets)
+    XCTAssertLessThan(simd_length(orbit.target - isolated.target - shift), 0.0001)
+    XCTAssertEqual(orbit.distance, isolated.distance, accuracy: 0.0001)
+    study.inspect(index, focus: true)
+    orbit.reset(for: study, system: drives, assets: assets)
+    XCTAssertEqual(orbit.target, Point3(point: parts[index].center) + shift)
+    study.update(key: "explode", value: 0)
+    XCTAssertEqual(study.focused, index)
+    orbit.reset(for: study, system: drives, assets: assets)
+    XCTAssertEqual(orbit.target, Point3(point: parts[index].center))
+  }
+
   func testDisplaySamplesThreeDistinctCrankPosesPerTickAcrossWrap() throws {
     let study = try session()
     study.choose(try XCTUnwrap(study.models.first { $0.id == "io390" }))
@@ -220,9 +265,9 @@ final class StudyTests: XCTestCase {
     study.update(key: "cb:AV1:PFD", value: 1)
     XCTAssertEqual(study.snapshot.readings.first { $0[0] == "PFD" }?.last, "Off")
     let part = try XCTUnwrap(assets.assembly.parts.firstIndex { !$0.name.isEmpty })
-    study.inspect(part)
+    study.inspect(part, focus: true)
     let state = study.viewState
-    state.orbit.reset(electrical.cam, mode: .original, focus: nil, overview: [])
+    state.orbit.reset(for: study, system: electrical, assets: assets)
     state.orbit.zoom(by: 2)
     state.orbit.yaw += 0.3
     state.orbit.pan(12, -8, height: 400)
@@ -252,6 +297,10 @@ final class StudyTests: XCTestCase {
     study.walk(to: nil)
     XCTAssertEqual(state.orbit.zoomScale, before.zoomScale)
     XCTAssertEqual(study.selected, part)
+    XCTAssertEqual(study.focused, part)
+    XCTAssertEqual(state.orbit.target, before.target)
+    study.inspect(nil)
+    XCTAssertNil(study.focused)
     study.resumeWalk()
     XCTAssertEqual(study.walkIndex, 3)
     study.walk(to: nil)
@@ -368,6 +417,55 @@ final class StudyTests: XCTestCase {
     XCTAssertNil(study.error)
   }
 
+  #if os(macOS) && EXPORT_LIBRARY_PREVIEWS
+    // Write a new catalog fragment in the test sandbox. Never modify the checkout
+    // while Xcode is using it, or load additional meshes while browsing the app.
+    private func writePreview(
+      _ id: String, image: CGImage, pixels: [UInt32], to directory: URL
+    ) throws {
+      // The offscreen pass is premultiplied BGRA on a transparent background.
+      var left = image.width
+      var right = -1
+      var top = image.height
+      var bottom = -1
+      for index in pixels.indices where pixels[index] >> 24 != 0 {
+        let x = index % image.width
+        let y = index / image.width
+        left = min(left, x)
+        right = max(right, x)
+        top = min(top, y)
+        bottom = max(bottom, y)
+      }
+      let crop = CGRect(x: left, y: top, width: right - left + 1, height: bottom - top + 1)
+      let subject = try XCTUnwrap(image.cropping(to: crop))
+      let scale = min(192 / crop.width, 144 / crop.height, 1)
+      let width = Int((crop.width * scale).rounded())
+      let height = Int((crop.height * scale).rounded())
+      let context = try XCTUnwrap(
+        CGContext(
+          data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+          space: CGColorSpaceCreateDeviceRGB(),
+          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+      context.interpolationQuality = .high
+      context.draw(subject, in: CGRect(x: 0, y: 0, width: width, height: height))
+      let preview = try XCTUnwrap(context.makeImage())
+      let png = try XCTUnwrap(
+        NSBitmapImageRep(cgImage: preview).representation(using: .png, properties: [:]))
+      let set = directory.appending(path: "preview-\(id).imageset")
+      try FileManager.default.createDirectory(at: set, withIntermediateDirectories: true)
+      try png.write(to: set.appending(path: "preview.png"))
+      let metadata = """
+        {
+          "images": [{ "filename": "preview.png", "idiom": "universal", "scale": "1x" }],
+          "info": { "author": "xcode", "version": 1 }
+        }
+
+        """
+      try metadata.write(
+        to: set.appending(path: "Contents.json"), atomically: true, encoding: .utf8)
+    }
+  #endif
+
   func testEveryBundledViewRendersInMetal() async throws {
     let study = try session()
     let device = try XCTUnwrap(MTLCreateSystemDefaultDevice())
@@ -383,15 +481,49 @@ final class StudyTests: XCTestCase {
       target.colorAttachments[0].texture = color
       target.colorAttachments[0].loadAction = .clear
       target.colorAttachments[0].storeAction = .store
-      target.colorAttachments[0].clearColor = MTLClearColorMake(0.95, 0.95, 0.97, 1)
+      target.colorAttachments[0].clearColor = StudyBackdrop(.light).clear
       spec.pixelFormat = .depth32Float
       spec.storageMode = .private
       target.depthAttachment.texture = try XCTUnwrap(device.makeTexture(descriptor: spec))
       target.depthAttachment.loadAction = .clear
       return target
     }
+    func capture(_ view: StudyView, in target: MTLRenderPassDescriptor, name: String) async throws
+      -> (CGImage, [UInt32])
+    {
+      let color = try XCTUnwrap(target.colorAttachments[0].texture)
+      let width = color.width
+      let height = color.height
+      let command = try XCTUnwrap(view.render(target))
+      command.commit()
+      await command.completed()
+      XCTAssertEqual(command.status, .completed, name)
+      var pixels = [UInt32](repeating: 0, count: width * height)
+      pixels.withUnsafeMutableBytes {
+        color.getBytes(
+          $0.baseAddress!, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height),
+          mipmapLevel: 0)
+      }
+      XCTAssertTrue(pixels.contains { $0 != pixels[0] }, name)
+      let data = pixels.withUnsafeBytes { Data($0) }
+      let provider = try XCTUnwrap(CGDataProvider(data: data as CFData))
+      let image = try XCTUnwrap(
+        CGImage(
+          width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
+          bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+          bitmapInfo: [
+            .byteOrder32Little,
+            CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue),
+          ], provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent))
+      return (image, pixels)
+    }
     let target = try makeTarget(width: width, height: height)
-    let color = try XCTUnwrap(target.colorAttachments[0].texture)
+    #if os(macOS) && EXPORT_LIBRARY_PREVIEWS
+      let previews = URL.temporaryDirectory.appending(path: "LibraryPreviews-\(UUID().uuidString)")
+      print("Library previews: \(previews.path)")
+      let previewTarget = try makeTarget(width: width * 2, height: height * 2)
+      previewTarget.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 0)
+    #endif
     let large = try makeTarget(width: 1280, height: 960)
     let rect = CGRect(x: 0, y: 0, width: width, height: height)
     var count = 0
@@ -413,16 +545,20 @@ final class StudyTests: XCTestCase {
         let name = model.id + "-" + system.id
         XCTAssertNil(study.error, name)
         let parts = assets.assembly.parts
-        let overview =
-          model.id == "eights-on-pylons"
-          ? parts.filter { $0.role?.hasPrefix("wind") == true } : parts
-        view.orbit.reset(
-          system.cam, mode: .original, focus: nil,
-          overview: system.id == "overview" || model.category == "Engines" ? overview : [])
+        view.orbit.reset(for: study, system: system, assets: assets)
         if system.id == "avionics" {
           if model.id == "sr20" { XCTAssertEqual(study.snapshot.flight?.headingText, "360") }
           view.updateDisplays(study.snapshot.flight)
         }
+        #if os(macOS) && EXPORT_LIBRARY_PREVIEWS
+          if system.id == "overview" {
+            view.updateAppearance(
+              parts, system: system, xray: false, dark: false, selected: nil, step: nil,
+              motion: study.motion, walkIndex: nil, playing: true)
+            let (image, pixels) = try await capture(view, in: previewTarget, name: name)
+            try writePreview(model.id, image: image, pixels: pixels, to: previews)
+          }
+        #endif
         view.updateAppearance(
           parts, system: system, xray: study.xray, dark: false, selected: nil, step: nil,
           motion: study.motion, walkIndex: nil, playing: true)
@@ -446,28 +582,8 @@ final class StudyTests: XCTestCase {
           await fulfillment(of: [picked], timeout: 5)
           view.onPick = nil
         }
-        let command = try XCTUnwrap(view.render(target))
-        command.commit()
-        await command.completed()
-        XCTAssertEqual(command.status, .completed, name)
-        var pixels = [UInt32](repeating: 0, count: width * height)
-        pixels.withUnsafeMutableBytes {
-          color.getBytes(
-            $0.baseAddress!, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height),
-            mipmapLevel: 0)
-        }
-        XCTAssertTrue(pixels.contains { $0 != pixels[0] }, name)
-        try autoreleasepool {
-          let data = pixels.withUnsafeBytes { Data($0) }
-          let provider = try XCTUnwrap(CGDataProvider(data: data as CFData))
-          let image = try XCTUnwrap(
-            CGImage(
-              width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
-              bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
-              bitmapInfo: [
-                .byteOrder32Little,
-                CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue),
-              ], provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent))
+        let (image, _) = try await capture(view, in: target, name: name)
+        autoreleasepool {
           #if os(macOS)
             let attachment = XCTAttachment(image: NSImage(cgImage: image, size: rect.size))
           #else
@@ -476,6 +592,23 @@ final class StudyTests: XCTestCase {
           attachment.name = name
           attachment.lifetime = .keepAlways
           add(attachment)
+        }
+        if model.id == "sr20" && system.id == "overview" {
+          // The unit sits behind the PFD. A focus operation must show and
+          // pick the unit even with the normal exterior view selected.
+          let unit = try XCTUnwrap(parts.firstIndex { $0.name == "GSU 75 ADAHRS 1" })
+          study.inspect(unit, focus: true)
+          view.orbit.reset(for: study, system: system, assets: assets)
+          view.refresh(study)
+          let focus = expectation(description: "Pick the focused ADAHRS")
+          view.onPick = { index in
+            XCTAssertEqual(index, unit)
+            focus.fulfill()
+          }
+          let hit = try XCTUnwrap(view.render(target, pick: CGPoint(x: rect.midX, y: rect.midY)))
+          hit.commit()
+          await fulfillment(of: [focus], timeout: 5)
+          view.onPick = nil
         }
         if system.id == "overview" && ["sr22t", "io390"].contains(model.id) {
           // Serialized offscreen times include CPU and GPU completion, not display FPS.

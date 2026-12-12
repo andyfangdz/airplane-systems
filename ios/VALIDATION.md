@@ -2,6 +2,22 @@
 
 Tested December 11, 2026 on Apple silicon using Xcode 27.2 (27B52), the iOS 27.2 SDK, the Metal toolchain and iOS 27.2 simulators. The starting point was the Linux port at `2c73961` based on `c054393`. The [build and test instructions](README.md) include the screenshot comparison workflow.
 
+## Native design review
+
+On December 12, 2026, the [SR20 overview](Validation/design-iphone-overview.jpg) and [dark study library](Validation/design-library-dark.jpg) were reviewed on iPhone 18 Pro Simulator. The library uses 20 transparent previews rendered from the bundled models. A second export produced identical PNGs. The [IO-390 accessory drives](Validation/design-duo-drives.jpg) were checked on the outer iPhone Duo display at standard and accessibility text sizes. The toolbar switches to “Drives” at larger sizes while the inspector retains the complete system name.
+
+The four phone UI tests passed. They covered changing models, recovering from an empty search without restarting a paused engine, rotating with a selected part, and navigating preflight with the inspector hidden. Reviewing the recording revealed that the instrument panel could hide the [focused GSU 75](Validation/design-iphone-focus.jpg). The Metal test now checks which part a tap at the center of that close-up selects.
+
+The 11-inch iPad Pro simulator passed the window resize UI test. After a pinch and part selection, shrinking the window preserved the selection, zoom and paused state. The [13-inch iPad Pro](Validation/design-ipad.jpg) showed the attitude indicator beside the flight readouts. In a narrow window, the readouts moved below the indicator. The [iPad mini](Validation/design-ipad-mini.jpg) showed all ten SR22T readings in portrait.
+
+All 12 iPhone hosted tests passed, including the 165-view Metal sweep, native drawable resolution and the new IO-390 camera test. The resize test checks the camera, model and circuit breaker state through a walk-around and back. It now verifies that leaving the walk restores the focused part.
+
+All 11 macOS hosted tests passed. The installed [Mac Release build](Validation/design-mac.png) opened with the SR20 overview, library sidebar and inspector visible. The Mac Debug test measured median and 95th percentile offscreen completion times of 2.99 and 6.92 ms for an IO-390 orbit at 1280 × 960. These timings include waiting for GPU completion and do not measure display frame pacing.
+
+`npm run ios:test` covered 20 models, 165 views and 1,220 control changes. Two engine tests exceeded their time limits while Simulator was running. With Simulator shut down, `npm run check` passed all 5,501 unit, 141 compiled React and 99 trusted-preview tests using the same time limits.
+
+The iPhone and iPad captures are from simulators. The physical Duo was unavailable for this design review. The earlier device and performance measurements below refer to their respective builds.
+
 ## Native display resolution
 
 On December 12, 2026, all 11 hosted tests passed on the iPhone Duo simulator. The [IO-390 screenshot](Validation/duo-retina-io390.png) shows the outer display at 1398 × 2034 pixels. The new test renders the engine, resizes the same Metal view and checks both the color and depth textures. A 320 × 180 point viewport produced 960 × 540 pixels at 3× and 540 × 960 pixels after resizing to 180 × 320 points. The old 1.5× cap produced 480 × 270 pixels in the first viewport.

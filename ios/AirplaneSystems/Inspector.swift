@@ -4,7 +4,6 @@ struct Inspector: View {
   let session: StudySession
   let model: StudyModel
   let system: StudySystem
-  @Binding var sheet: StudySheet?
   @State private var breakersOpen = false
   private var panel: InspectorValues { session.panel }
   private var sections: [String] {
@@ -16,28 +15,38 @@ struct Inspector: View {
   var body: some View {
     ScrollViewReader { proxy in
       Form {
-        if let step = session.step, let index = session.walkIndex {
-          WalkPanel(session: session, steps: session.walkSteps, index: index, step: step)
+        if let step = session.step {
+          WalkPanel(session: session, steps: session.walkSteps, step: step)
         } else {
           if let part = session.part {
             Section {
-              HStack(alignment: .firstTextBaseline) {
-                Text(part.name).font(.headline)
-                Spacer()
-                Button("Deselect", systemImage: "xmark.circle.fill") { session.inspect(nil) }
-                  .labelStyle(.iconOnly).buttonStyle(.borderless)
-                  .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+              VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                  Text(part.name).font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                  Spacer(minLength: 4)
+                  Button {
+                    session.inspect(nil)
+                  } label: {
+                    Label("Deselect", systemImage: "xmark.circle.fill")
+                      .labelStyle(.iconOnly).symbolRenderingMode(.hierarchical)
+                      .font(.title2).frame(width: 44, height: 44).contentShape(Rectangle())
+                  }.buttonStyle(.plain).help("Deselect")
+                }
+                if !part.note.isEmpty { Text(part.note).textSelection(.enabled) }
               }
-              if !part.note.isEmpty { Text(part.note) }
+              .id("part")
               Button("Focus on part", systemImage: "scope") {
                 session.orient(.original, focus: session.selected)
               }
-            } header: {
-              Text("Selected part").id("part")
             }
           }
+          if system.id == "overview" {
+            modelHeader
+          } else if model.category == "Engines" {
+            Text(system.name).font(.title3.bold()).accessibilityAddTraits(.isHeader)
+              .listRowBackground(Color.clear)
+          }
           FlightSections(panel: panel)
-          if system.id == "overview" { summary }
           if !panel.alerts.isEmpty {
             Section("Alerts") {
               ForEach(Array(panel.alerts.enumerated()), id: \.offset) { _, alert in
@@ -52,6 +61,7 @@ struct Inspector: View {
             }
           }
           ReadingSection(panel: panel)
+          if system.id == "overview" { summary }
           ForEach(sections, id: \.self) { title in
             Section {
               if title == "Start from" {
@@ -89,11 +99,16 @@ struct Inspector: View {
             }
           }
           Section {
+            EmptyView()
+          } footer: {
             Text("Unofficial study aid. Use the POH or AFM and supplements for your aircraft.")
-              .font(.footnote).foregroundStyle(.secondary)
           }
         }
       }
+      #if os(iOS)
+        .contentMargins(.top, 12, for: .scrollContent)
+        .listSectionSpacing(16)
+      #endif
       .onChange(of: session.selected) { _, index in
         if index != nil { proxy.scrollTo("part", anchor: .top) }
       }
@@ -101,26 +116,63 @@ struct Inspector: View {
     }
   }
 
+  private var modelHeader: some View {
+    let identity = VStack(alignment: .leading, spacing: 4) {
+      Text(model.name).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+      Text(model.sub).font(.subheadline).foregroundStyle(.secondary)
+    }
+    .fixedSize(horizontal: false, vertical: true)
+    let walk = Button {
+      session.resumeWalk()
+    } label: {
+      HStack(spacing: 4) {
+        Image(systemName: "figure.walk")
+        Text("Preflight")
+      }
+      #if os(iOS)
+        .frame(minHeight: 32)
+      #endif
+    }
+    .accessibilityLabel("Preflight walk-around")
+    .font(.subheadline.weight(.semibold))
+    .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+    .fixedSize()
+
+    return Group {
+      if !session.walkSteps.isEmpty {
+        ViewThatFits(in: .horizontal) {
+          HStack(spacing: 8) {
+            identity.fixedSize()
+            Spacer(minLength: 0)
+            walk
+          }
+          VStack(alignment: .leading, spacing: 12) {
+            identity
+            walk
+          }
+        }
+      } else {
+        identity
+      }
+    }
+    .listRowBackground(Color.clear)
+    #if os(iOS)
+      .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 4, trailing: 8))
+    #endif
+  }
+
   private var summary: some View {
     Section {
-      if system.id == "overview" {
-        Text(model.name).font(.title2.bold())
-        Text(model.sub).foregroundStyle(.secondary)
+      if let blurb = system.lead ?? system.blurb, !blurb.isEmpty {
+        Text(blurb).textSelection(.enabled)
       }
-      if let blurb = system.lead ?? system.blurb, !blurb.isEmpty { Text(blurb) }
-      if let note = panel.note { Text(note) }
+      if let note = panel.note { Text(note).textSelection(.enabled) }
       if model.id == "c182t" && system.id == "brs" && !session.equipped {
         Label("The optional BRS is not fitted to this model.", systemImage: "info.circle")
           .font(.callout)
       }
-      if let assets = session.assets, !assets.assembly.walk.isEmpty && system.id == "overview" {
-        Button("Preflight walk-around", systemImage: "figure.walk") {
-          session.resumeWalk()
-        }
-      }
-      Button("Find a part", systemImage: "magnifyingglass") { sheet = .parts }
     } header: {
-      if system.id != "overview" { Text(system.name) }
+      if system.id != "overview" && model.category != "Engines" { Text(system.name) }
     } footer: {
       if let ref = system.ref {
         Text(ref)
@@ -154,14 +206,42 @@ private struct FlightSections: View {
 private struct ReadingSection: View {
   let panel: InspectorValues
   @State private var showReadings = true
+  @State private var capacity = 2
+  @ScaledMetric(relativeTo: .subheadline) private var columnWidth = 124.0
+
+  // Balance short rows on wide inspectors. Only a change of width or type
+  // size should alter the column count as live readings change.
+  private var columns: [GridItem] {
+    let count = panel.readings.count
+    let rows = max(1, (count + capacity - 1) / capacity)
+    return Array(
+      repeating: GridItem(.flexible(), spacing: 12, alignment: .topLeading),
+      count: max(1, (count + rows - 1) / rows))
+  }
+
   var body: some View {
     if !panel.readings.isEmpty {
       Section {
-        DisclosureGroup("Instruments", isExpanded: $showReadings) {
-          // A recycled row can outlive the snapshot that supplied its index.
-          ForEach(Array(panel.readings.enumerated()), id: \.offset) { _, pair in
-            LabeledContent(pair[0]) { Text(pair[1]).monospacedDigit() }
+        DisclosureGroup(isExpanded: $showReadings) {
+          LazyVGrid(columns: columns, alignment: .leading, spacing: 16) {
+            // A recycled row can outlive the snapshot that supplied its index.
+            ForEach(Array(panel.readings.enumerated()), id: \.offset) { _, pair in
+              VStack(alignment: .leading, spacing: 4) {
+                Text(pair[0]).font(.subheadline).foregroundStyle(.secondary)
+                Text(pair[1]).font(.headline).monospacedDigit()
+              }
+              .fixedSize(horizontal: false, vertical: true)
+              .accessibilityElement(children: .combine)
+            }
           }
+          .padding(.vertical, 8)
+          .onGeometryChange(for: Int.self) { geometry in
+            max(1, Int((geometry.size.width + 12) / (columnWidth + 12)))
+          } action: {
+            capacity = $0
+          }
+        } label: {
+          Text("Instruments").font(.headline)
         }
       }
     }
@@ -284,7 +364,6 @@ private struct ControlRow: View {
 private struct WalkPanel: View {
   let session: StudySession
   let steps: [WalkStep]
-  let index: Int
   let step: WalkStep
   var body: some View {
     Section {
@@ -302,37 +381,27 @@ private struct WalkPanel: View {
           Text(steps[i].title).tag(steps[i].title)
         }
       }
-      ProgressView(value: Double(index + 1), total: Double(steps.count))
-      Text(step.text).font(.headline)
-      Text(step.standard)
+      VStack(alignment: .leading, spacing: 8) {
+        Text(step.text).font(.title3.bold()).accessibilityAddTraits(.isHeader)
+        Text(step.standard)
+      }
+      .padding(.vertical, 4)
+      .textSelection(.enabled)
       if let warning = step.warning { Label(warning, systemImage: "exclamationmark.triangle") }
       if let note = step.stationNote { Text(note) }
       if let detail = step.steps { ForEach(detail.indices, id: \.self) { Text(detail[$0]) } }
       if let note = step.note { Text(note) }
       if let why = step.why { Text(why).foregroundStyle(.secondary) }
-      ViewThatFits(in: .horizontal) {
-        HStack { walkButtons }
-        VStack { walkButtons }
-      }.buttonStyle(.borderless)
     } header: {
-      Text("\(step.technique == true ? "Technique" : "Study walk") · \(index+1) of \(steps.count)")
+      Text(step.technique == true ? "Technique" : "Study walk")
     } footer: {
-      Text(step.ref)
+      VStack(alignment: .leading, spacing: 8) {
+        Text(step.ref)
+        Text(
+          "For study only. The walk uses a separate ramp pose. Your simulation resumes when you leave."
+        )
+      }
     }
-    Section {
-      Button("End walk") { session.walk(to: nil) }
-    } footer: {
-      Text(
-        "For study only. The walk uses a separate ramp pose. Your simulation resumes when you leave."
-      )
-    }
-  }
-  @ViewBuilder private var walkButtons: some View {
-    Button("Previous") { session.walk(to: index - 1) }.disabled(index == 0)
-    Spacer()
-    Button(index + 1 == steps.count ? "Finish" : "Next") {
-      session.walk(to: index + 1)
-    }.buttonStyle(.borderedProminent)
   }
 }
 
@@ -368,6 +437,8 @@ struct PartIndex: View {
               Text(part.note).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
             }
           }
+          .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+          .contentShape(Rectangle())
         }.buttonStyle(.plain)
       }
     }
@@ -397,7 +468,8 @@ struct Guide: View {
             "Drag to orbit. Shift-drag or scroll with two fingers to pan. Pinch or use the mouse wheel to zoom. Double-click to reset.",
             systemImage: "hand.draw")
           Label(
-            "Click a part for its note. Press ⌘F to search parts and notes.", systemImage: "scope")
+            "Click a part for its note. Press ⌘F to search parts and notes.",
+            systemImage: "magnifyingglass")
         #else
           Label(
             "Choose a model in the library. Tap its title to switch systems.",
@@ -407,14 +479,15 @@ struct Guide: View {
             "Drag to orbit, pinch to zoom and use two fingers to pan. Double-tap to reset.",
             systemImage: "hand.draw")
           Label(
-            "Tap a part for its note. Find a part also searches the notes.", systemImage: "scope")
+            "Tap a part for its note. Find a part also searches the notes.",
+            systemImage: "magnifyingglass")
         #endif
         Label(
           "X-ray reveals internal parts. The selected system stays in color.",
           systemImage: "square.stack.3d.up")
         Label(
           "Hide the inspector for a larger view. Switch positions are retained while the window is open.",
-          systemImage: "sidebar.right")
+          systemImage: "arrow.up.left.and.arrow.down.right")
       }
       Section("About the models") {
         Text(

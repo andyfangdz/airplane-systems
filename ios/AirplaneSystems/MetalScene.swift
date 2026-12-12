@@ -2,6 +2,20 @@ import MetalKit
 import SwiftUI
 import simd
 
+// A cool field separates white paint from the background. Use the same
+// sRGB components for the opaque drawable, its margins and the loading view.
+struct StudyBackdrop {
+  let clear: MTLClearColor
+  var color: Color { Color(.sRGB, red: clear.red, green: clear.green, blue: clear.blue) }
+
+  init(_ scheme: ColorScheme) {
+    clear =
+      scheme == .dark
+      ? MTLClearColorMake(0.075, 0.135, 0.19, 1)
+      : MTLClearColorMake(0.855, 0.915, 0.965, 1)
+  }
+}
+
 #if os(macOS)
   extension MetalScene: NSViewRepresentable {
     static func dismantleNSView(_ view: StudyView, coordinator: ()) { view.stopPlayback() }
@@ -16,6 +30,28 @@ import simd
   }
   extension StudyView: UIGestureRecognizerDelegate {}
 #endif
+
+extension Orbit {
+  @MainActor mutating func reset(for study: StudySession, system: StudySystem, assets: StudyAssets)
+  {
+    let parts = assets.assembly.parts
+    let engine = study.model?.category == "Engines"
+    let group = engine && system.id != "overview" && study.step == nil
+    let isolated = group && study.xray ? parts.filter { $0.sys.contains(system.id) } : []
+    var overview: [Part] = []
+    if study.step == nil && (system.id == "overview" || engine) {
+      overview = isolated.isEmpty ? parts : isolated
+      if assets.id == "eights-on-pylons" {
+        // Fit the maneuver paths, excluding the surrounding farmland.
+        overview = parts.filter { $0.role == "wind0" || $0.role == "wind15" }
+      }
+    }
+    reset(
+      study.step?.cam ?? system.cam, mode: study.camera,
+      focus: study.focused.map { parts[$0] }, overview: overview,
+      centerGroup: !isolated.isEmpty, exploded: group && study.motion["explode"] == 1)
+  }
+}
 
 @MainActor struct MetalScene {
   let session: StudySession
@@ -38,25 +74,14 @@ import simd
   private func update(_ view: StudyView) {
     guard let system = session.system, assets.id == session.assets?.id else { return }
     if view.cameraState.revision != session.cameraRevision {
-      var overview: [Part] = []
-      if session.step == nil && (system.id == "overview" || session.model?.category == "Engines") {
-        overview = assets.assembly.parts
-        if assets.id == "eights-on-pylons" {
-          // Fit the maneuver paths, excluding the surrounding farmland.
-          overview = overview.filter { $0.role == "wind0" || $0.role == "wind15" }
-        }
-      }
-      view.orbit.reset(
-        session.step?.cam ?? system.cam, mode: session.camera,
-        focus: session.focused.map { assets.assembly.parts[$0] }, overview: overview)
+      view.orbit.reset(for: session, system: system, assets: assets)
       view.cameraState.revision = session.cameraRevision
     }
     view.describeZoom(
       "\(session.part?.name ?? system.name), \(Int((100 / view.orbit.zoomScale).rounded())) percent"
     )
     let dark = colors == .dark
-    view.clearColor =
-      dark ? MTLClearColorMake(0.11, 0.11, 0.12, 1) : MTLClearColorMake(0.95, 0.95, 0.97, 1)
+    view.clearColor = StudyBackdrop(colors).clear
     view.dark = dark
     view.reduceMotion = reduceMotion
     session.display = view
@@ -168,7 +193,8 @@ final class StudyView: MTKView, StudyDisplay {
     let moved = updateAppearance(
       assets.assembly.parts, system: system, xray: session.xray, dark: dark,
       selected: session.selected, step: step, motion: motion,
-      walkIndex: session.walkIndex, playing: !reduceMotion && step == nil)
+      walkIndex: session.walkIndex, playing: !reduceMotion && step == nil,
+      focusing: session.focused != nil && session.focused == session.selected)
     if screenChanged || moved { requestFrame() }
   }
 
@@ -179,7 +205,7 @@ final class StudyView: MTKView, StudyDisplay {
   }
   private struct Style: Equatable {
     let system: String
-    let xray, dark: Bool
+    let xray, dark, focusing: Bool
     let selected, step: Int?
     let equipment, wind: Float?
   }
@@ -507,10 +533,12 @@ final class StudyView: MTKView, StudyDisplay {
 
   @discardableResult func updateAppearance(
     _ parts: [Part], system: StudySystem, xray: Bool, dark: Bool, selected: Int?,
-    step: WalkStep?, motion: [String: Float], walkIndex: Int?, playing: Bool
+    step: WalkStep?, motion: [String: Float], walkIndex: Int?, playing: Bool,
+    focusing: Bool = false
   ) -> Bool {
     let next = Style(
-      system: system.id, xray: xray, dark: dark, selected: selected, step: walkIndex,
+      system: system.id, xray: xray, dark: dark, focusing: focusing, selected: selected,
+      step: walkIndex,
       equipment: motion["equipment"], wind: motion["wind"])
     // Reuse colors, pick masks and every static transform between simulation samples.
     if style == next { return updateTransforms(parts, motion: motion, playing: playing) }
@@ -528,11 +556,13 @@ final class StudyView: MTKView, StudyDisplay {
       let chosen = selected == index || (name == part.name && !part.name.isEmpty)
       let lit = chosen || (step.map { part.matches($0) } ?? false)
       let active = showAll || part.sys.contains(system.id)
-      let faded = (hasTarget || (xray && !active)) && !lit
+      // A close-up can put the camera behind another component. Keep the
+      // surroundings as context without obscuring the focused part or its ID.
+      let faded = (focusing || hasTarget || (xray && !active)) && !lit
       // A group is an isolation study. Hundreds of translucent engine meshes
       // would otherwise accumulate enough opacity to conceal the crankshaft.
       let isolated = engine && xray && !showAll
-      let ghost = xray && part.skin && !lit && !isolated
+      let ghost = xray && part.skin && !lit && !isolated && !focusing
       let hidden =
         (part.screen != nil && (system.id != "avionics" || step != nil) && !lit)
         || (part.spotlightOnly == true && !lit)
@@ -549,7 +579,8 @@ final class StudyView: MTKView, StudyDisplay {
       let pickable = !part.name.isEmpty && !hidden && (!transparent || ghost)
       let painted = part.painted == true && !xray && !lit && !transparent
       let display: Float = part.screen == "pfd" ? -2 : -3
-      let surface = part.screen != nil && !lit && cockpit != nil ? display : painted ? -1 : morph
+      let surface =
+        part.screen != nil && !lit && !faded && cockpit != nil ? display : painted ? -1 : morph
       let flags = SIMD4<Float>(
         hidden ? -1 : transparent ? 1 : 0, pickable ? 1 : 0, lit ? 1 : 0, surface)
       // Engine covers have authored metal finishes even when they also ghost in X-ray.

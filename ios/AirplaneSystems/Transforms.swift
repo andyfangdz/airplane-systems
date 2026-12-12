@@ -42,6 +42,7 @@ struct Orbit {
   private var fitted: Float?
   var aspect: Float = 1 { didSet { if aspect != oldValue { fit() } } }
   private let tangent = tan(Float.pi * 19 / 180)
+  private var fitTangent: Float { 0.88 * tangent }
   var direction: Point3 { [sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)] }
   var right: Point3 { [cos(yaw), 0, -sin(yaw)] }
   var up: Point3 { simd_cross(direction, right) }
@@ -61,12 +62,38 @@ struct Orbit {
     }
     var required: Float = 0
     for corner in projectedBounds {
-      required = max(required, corner.z + max(corner.x / aspect, corner.y) / (0.88 * tangent))
+      required = max(required, corner.z + max(abs(corner.x) / aspect, abs(corner.y)) / fitTangent)
     }
     fitted = max(required, 0.06)
   }
 
-  mutating func reset(_ positions: [[Float]], mode: CameraMode, focus: Part?, overview: [Part]) {
+  // Center the isolated assembly between the four sides of the view frustum.
+  // Nearer corners need more room than far ones. Keep this pivot until the next
+  // camera command so resizing the view never undoes a pan or pinch.
+  private mutating func centerAssembly() {
+    guard !projectedBounds.isEmpty else { return }
+    let slope = Point3(aspect, 1, 0) * fitTangent
+    var low = Point3(repeating: .infinity)
+    var high = -low
+    for corner in projectedBounds {
+      low = simd_min(low, corner - slope * corner.z)
+      high = simd_max(high, corner + slope * corner.z)
+    }
+    let shift = (low + high) * 0.5
+    target += right * shift.x + up * shift.y + direction * shift.z
+    for i in projectedBounds.indices { projectedBounds[i] -= shift }
+  }
+
+  mutating func reset(
+    _ positions: [[Float]], mode: CameraMode, focus: Part?, overview: [Part],
+    centerGroup: Bool = false, exploded: Bool = false
+  ) {
+    func center(of part: Part) -> Point3 {
+      // The exported exploded pose is a translation of the entire assembly.
+      var point = Point3(point: part.center)
+      if exploded, let pose = part.motion["explode"]?.last { point += Point3(point: pose) }
+      return point
+    }
     zoomScale = 1
     target = Point3(point: positions[1])
     var offset = Point3(point: positions[0]) - target
@@ -80,7 +107,7 @@ struct Orbit {
     case .below: offset = [0.001, -1, 0]
     }
     if let focus {
-      target = Point3(point: focus.center)
+      target = center(of: focus)
       radius = max(0.06, focus.size * 2)
     }
     yaw = atan2(offset.x, offset.z)
@@ -91,18 +118,19 @@ struct Orbit {
       let y = up
       let z = direction
       for part in overview {
-        let center = Point3(point: part.center) - target
+        let origin = center(of: part) - target
         let e = Point3(point: part.extent)
         for i in 0..<8 {
           let corner =
-            center
+            origin
             + Point3(i & 1 == 0 ? e.x : -e.x, i & 2 == 0 ? e.y : -e.y, i & 4 == 0 ? e.z : -e.z)
           projectedBounds.append([
-            abs(simd_dot(corner, x)), abs(simd_dot(corner, y)), simd_dot(corner, z),
+            simd_dot(corner, x), simd_dot(corner, y), simd_dot(corner, z),
           ])
         }
       }
     }
+    if centerGroup { centerAssembly() }
     fit()
   }
 
