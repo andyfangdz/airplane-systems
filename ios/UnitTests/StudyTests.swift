@@ -1,0 +1,262 @@
+import MetalKit
+import XCTest
+
+@testable import AirplaneSystems
+
+@MainActor
+final class StudyTests: XCTestCase {
+  private func session() throws -> StudySession {
+    let suite = UUID().uuidString
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suite) }
+    let session = StudySession(defaults: defaults)
+    session.openLibrary()
+    XCTAssertNil(session.error)
+    return session
+  }
+
+  func testWalkAndResizingPreserveStudy() async throws {
+    let study = try session()
+    let model = try XCTUnwrap(study.models.first { $0.id == "c172s" })
+    study.choose(model)
+    await study.loadModel()
+    let assets = try XCTUnwrap(study.assets)
+    let electrical = try XCTUnwrap(model.systems.first { $0.id == "electrical" })
+    study.select(electrical)
+    // C172S POH Fig. 7-7. The alternate feed keeps the PFD on.
+    study.update(key: "cb:ESS:PFD", value: 1)
+    XCTAssertEqual(study.snapshot.readings.first { $0[0] == "PFD" }?.last, "On")
+    study.update(key: "cb:AV1:PFD", value: 1)
+    XCTAssertEqual(study.snapshot.readings.first { $0[0] == "PFD" }?.last, "Off")
+    let part = try XCTUnwrap(assets.assembly.parts.firstIndex { !$0.name.isEmpty })
+    study.inspect(part)
+    let state = study.viewState
+    state.orbit.reset(electrical.cam, mode: .original, focus: nil, overview: [])
+    state.orbit.zoom(by: 2)
+    state.orbit.yaw += 0.3
+    state.orbit.pan(12, -8, height: 400)
+    let before = state.orbit
+    let view = StudyView(frame: .zero, device: MTLCreateSystemDefaultDevice())
+    view.cameraState = state
+    let readings = study.snapshot
+    for (w, h) in [(382, 580), (669, 900), (951, 585), (385, 609), (1366, 1024), (480, 320)] {
+      let layout = PanelLayout(
+        width: CGFloat(w), height: CGFloat(h), accessibility: false, visible: true)
+      view.frame = CGRect(x: 0, y: 0, width: layout.stageWidth, height: layout.stageHeight)
+      view.layoutIfNeeded()
+      XCTAssertEqual(state.orbit.target, before.target)
+      XCTAssertEqual(state.orbit.zoomScale, before.zoomScale)
+      XCTAssertEqual(state.orbit.yaw, before.yaw)
+      XCTAssertEqual(study.selected, part)
+      XCTAssertEqual(study.model?.id, model.id)
+      XCTAssertEqual(study.snapshot, readings)
+    }
+    study.resumeWalk()
+    study.walk(to: 3)
+    state.orbit.zoom(by: 3)
+    study.walk(to: nil)
+    XCTAssertEqual(state.orbit.zoomScale, before.zoomScale)
+    XCTAssertEqual(study.selected, part)
+    study.resumeWalk()
+    XCTAssertEqual(study.walkIndex, 3)
+    study.walk(to: nil)
+    study.choose(try XCTUnwrap(study.models.first))
+    study.choose(model)
+    XCTAssertEqual(study.snapshot.controls.first { $0.id == "cb:ESS:PFD" }?.value, 1)
+    study.update(key: "$reset")
+    XCTAssertEqual(study.snapshot.controls.first { $0.id == "cb:ESS:PFD" }?.value, 0)
+  }
+
+  func testEquipmentAndAnimationTracks() async throws {
+    let study = try session()
+    study.choose(try XCTUnwrap(study.models.first { $0.id == "sr22t" }))
+    await study.loadModel()
+    let assembly = try XCTUnwrap(study.assets?.assembly)
+    let ice = try XCTUnwrap(assembly.parts.firstIndex { $0.equipment == true })
+    study.inspect(ice)
+    // Both configurations have 95 checks. The instructions differ in place.
+    let equippedSteps = study.walkSteps.map(\.standard)
+    XCTAssertTrue(equippedSteps.contains { $0.contains("FIKI") })
+    study.update(key: "equip.fiki", value: 0)
+    XCTAssertNil(study.selected)
+    XCTAssertFalse(study.equipped)
+    XCTAssertFalse(study.walkSteps.contains { $0.standard.contains("FIKI") })
+    XCTAssertEqual(study.walkSteps.map(\.standard), assembly.standardWalk?.map(\.standard))
+    study.update(key: "equip.fiki", value: 1)
+    XCTAssertEqual(study.walkSteps.map(\.standard), equippedSteps)
+
+    study.choose(try XCTUnwrap(study.models.first { $0.id == "io390" }))
+    await study.loadModel()
+    let parts = try XCTUnwrap(study.assets?.assembly.parts)
+    study.update(key: "cycle", value: 140)
+    XCTAssertTrue(parts.contains { $0.transform(study.motion, spin: 0) != identity })
+    study.update(key: "explode", value: 1)
+    XCTAssertEqual(study.motion["explode"], 1)
+    study.update(key: "takeoff")
+    let throttle = study.snapshot.controls.first { $0.id == "throttle" }?.value
+    study.update(key: "idle")
+    XCTAssertNotEqual(throttle, study.snapshot.controls.first { $0.id == "throttle" }?.value)
+    XCTAssertNil(study.error)
+  }
+
+  func testPlaybackScrubEndRestartAndWind() throws {
+    let study = try session()
+    study.choose(try XCTUnwrap(study.models.first { $0.id == "c5-diego-garcia" }))
+    func time() throws -> StudyControl {
+      try XCTUnwrap(study.snapshot.controls.first { $0.id == "time" })
+    }
+    XCTAssertTrue(study.paused)
+    study.togglePlayback()
+    let end = try XCTUnwrap(time().max)
+    study.update(key: "time", value: end)
+    XCTAssertTrue(study.paused)
+    study.togglePlayback()
+    XCTAssertFalse(study.paused)
+    XCTAssertEqual(try time().value, try time().min)
+    study.choose(try XCTUnwrap(study.models.first { $0.id == "eights-on-pylons" }))
+    study.update(key: "phase2")
+    XCTAssertGreaterThan(try XCTUnwrap(time().value), 0)
+    study.update(key: "wind", value: 0)
+    XCTAssertEqual(try time().value, 0)
+    XCTAssertEqual(study.motion["wind"], 0)
+    XCTAssertNil(study.error)
+  }
+
+  func testEveryBundledViewRendersInMetal() async throws {
+    let study = try session()
+    let device = try XCTUnwrap(MTLCreateSystemDefaultDevice())
+    let width = 420
+    let height = 320
+    func makeTarget(width: Int, height: Int) throws -> MTLRenderPassDescriptor {
+      let target = MTLRenderPassDescriptor()
+      let spec = MTLTextureDescriptor.texture2DDescriptor(
+        pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
+      spec.usage = .renderTarget
+      spec.storageMode = .shared
+      let color = try XCTUnwrap(device.makeTexture(descriptor: spec))
+      target.colorAttachments[0].texture = color
+      target.colorAttachments[0].loadAction = .clear
+      target.colorAttachments[0].storeAction = .store
+      target.colorAttachments[0].clearColor = MTLClearColorMake(0.95, 0.95, 0.97, 1)
+      spec.pixelFormat = .depth32Float
+      spec.storageMode = .private
+      target.depthAttachment.texture = try XCTUnwrap(device.makeTexture(descriptor: spec))
+      target.depthAttachment.loadAction = .clear
+      return target
+    }
+    let target = try makeTarget(width: width, height: height)
+    let color = try XCTUnwrap(target.colorAttachments[0].texture)
+    let large = try makeTarget(width: 1280, height: 960)
+    let rect = CGRect(x: 0, y: 0, width: width, height: height)
+    var count = 0
+    var steps = 0
+    for model in study.models {
+      let start = CACurrentMediaTime()
+      study.choose(model)
+      await study.loadModel()
+      let assets = try XCTUnwrap(study.assets, model.id)
+      steps += assets.assembly.walk.count
+      let view = StudyView(frame: rect, device: device)
+      try view.prepare(assets, engine: model.category == "Engines")
+      view.orbit.aspect = Float(width) / Float(height)
+      print(
+        "Study load \(model.id) \(Int((CACurrentMediaTime()-start)*1000)) ms including GPU setup")
+      for system in model.systems {
+        study.select(system)
+        study.update(0.05)
+        let name = model.id + "-" + system.id
+        XCTAssertNil(study.error, name)
+        let parts = assets.assembly.parts
+        let overview =
+          model.id == "eights-on-pylons"
+          ? parts.filter { $0.role?.hasPrefix("wind") == true } : parts
+        view.orbit.reset(
+          system.cam, mode: .original, focus: nil,
+          overview: system.id == "overview" || model.category == "Engines" ? overview : [])
+        if system.id == "avionics" {
+          if model.id == "sr20" { XCTAssertEqual(study.snapshot.flight?.headingText, "360") }
+          view.updateDisplays(study.snapshot.flight)
+        }
+        view.updateAppearance(
+          parts, system: system, xray: study.xray, dark: false, selected: nil, step: nil,
+          motion: study.motion, walkIndex: nil, playing: true)
+        if model.id == "sr20" && ["overview", "engine"].contains(system.id) {
+          let picked = expectation(description: "The ID pass picks a named part in " + name)
+          view.onPick = { index in
+            if let index {
+              XCTAssertFalse(parts[index].name.isEmpty)
+              XCTAssertNotEqual(parts[index].spotlightOnly, true)
+              if system.id == "engine" {
+                XCTAssertTrue(parts[index].sys.contains("engine"), parts[index].name)
+                XCTAssertFalse(parts[index].skin, "The X-ray shell hid the engine")
+              }
+            } else {
+              XCTFail("Expected a pick")
+            }
+            picked.fulfill()
+          }
+          let pick = try XCTUnwrap(view.render(target, pick: CGPoint(x: rect.midX, y: rect.midY)))
+          pick.commit()
+          await fulfillment(of: [picked], timeout: 5)
+          view.onPick = nil
+        }
+        let command = try XCTUnwrap(view.render(target))
+        command.commit()
+        await command.completed()
+        XCTAssertEqual(command.status, .completed, name)
+        var pixels = [UInt32](repeating: 0, count: width * height)
+        pixels.withUnsafeMutableBytes {
+          color.getBytes(
+            $0.baseAddress!, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height),
+            mipmapLevel: 0)
+        }
+        XCTAssertTrue(pixels.contains { $0 != pixels[0] }, name)
+        try autoreleasepool {
+          let data = pixels.withUnsafeBytes { Data($0) }
+          let provider = try XCTUnwrap(CGDataProvider(data: data as CFData))
+          let image = try XCTUnwrap(
+            CGImage(
+              width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
+              bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+              bitmapInfo: [
+                .byteOrder32Little,
+                CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue),
+              ], provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent))
+          let attachment = XCTAttachment(image: UIImage(cgImage: image))
+          attachment.name = name
+          attachment.lifetime = .keepAlways
+          add(attachment)
+        }
+        if system.id == "overview" && ["sr22t", "io390"].contains(model.id) {
+          // Serialized offscreen times include CPU and GPU completion, not display FPS.
+          view.orbit.aspect = 1280.0 / 960
+          var intervals = [Double]()
+          var gpu = [Double]()
+          for _ in 0..<50 {
+            let start = CACurrentMediaTime()
+            view.orbit.yaw += 0.02
+            let frame = try XCTUnwrap(view.render(large))
+            frame.commit()
+            await frame.completed()
+            XCTAssertEqual(frame.status, .completed)
+            intervals.append((CACurrentMediaTime() - start) * 1000)
+            if frame.gpuEndTime > frame.gpuStartTime && frame.gpuStartTime > 0 {
+              gpu.append((frame.gpuEndTime - frame.gpuStartTime) * 1000)
+            }
+          }
+          view.orbit.aspect = Float(width) / Float(height)
+          intervals.sort()
+          print("Study orbit \(model.id) 1280x960 ms p50 \(intervals[25]) p95 \(intervals[47])")
+          if gpu.count == 50 {
+            gpu.sort()
+            print("Study GPU \(model.id) ms p50 \(gpu[25]) p95 \(gpu[47])")
+          }
+        }
+        count += 1
+      }
+    }
+    XCTAssertEqual(study.models.count, 20)
+    XCTAssertEqual(count, 165)
+    XCTAssertEqual(steps, 453)
+  }
+}

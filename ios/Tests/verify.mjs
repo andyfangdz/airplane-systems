@@ -36,6 +36,14 @@ for (const model of library) {
     assert.ok(parts.some((p) => p.name === "Left cabin door" && p.painted));
     assert.ok(parts.some((p) => p.name === "Door window" && p.solid === p.color));
   }
+  if (["sr20", "c172s", "c182t", "da40", "m20c"].includes(id)) {
+    const cowling = parts.filter((p) => p.name === "Cowling inspection region");
+    assert.ok(cowling.length && cowling.every((p) => p.spotlightOnly), id + " inspection overlay");
+    assert.ok(
+      parts.some((p) => !p.spotlightOnly && p.sys.includes("engine")),
+      id + " engine",
+    );
+  }
   if (parts.some((p) => p.painted)) {
     const png = readFileSync(file(id + ".png"));
     assert.equal(png.toString("ascii", 1, 4), "PNG");
@@ -131,6 +139,59 @@ frame("io390", "overview");
 assert.equal(frame("io390", "overview", "cycle", 360).motion.cycle, 0.5);
 frame("eights-on-pylons", "overview");
 assert.equal(frame("eights-on-pylons", "overview", "wind", 0).motion.wind, 0);
+// The optional equipment must affect geometry, the board and the study text together.
+const sr22 = JSON.parse(read("sr22t.json"));
+assert.ok(sr22.parts.some((p) => p.equipment === false) && sr22.parts.some((p) => p.equipment === true));
+assert.ok(sr22.walk.some((step) => step.standard.includes("FIKI")));
+assert.ok(sr22.standardWalk.every((step) => !step.standard.includes("FIKI")));
+assert.ok(sr22.walk.some((step) => step.motion.flaps > 0));
+frame("sr22t", "overview", "$reset");
+assert.equal(frame("sr22t", "overview", "equip.fiki", 0).motion.equipment, 0);
+assert.equal(input(frame("sr22t", "electrical"), "cb:ICE PROTECT 1"), undefined);
+assert.equal(input(frame("sr22t", "electrical"), "cb:ICE LIGHTS"), 0);
+assert.ok(tracks.falcon6x.has("entry"));
+frame("falcon6x", "cabin");
+assert.equal(frame("falcon6x", "cabin", "entry", 0.5).motion.entry, 0.5);
+for (const id of ["c172s", "c182t", "da40"]) {
+  const set = (key = "", value = 0, dt = 0.05) => frame(id, "autopilot", key, value, dt);
+  set("$reset");
+  set("cruise");
+  for (let i = 0; i < 150; i++) set("", 0, 0.1);
+  const readout = (key) => Object.fromEntries(set(key).readings);
+  assert.equal(readout("ap:AP").Autopilot, "On", id);
+  assert.match(readout("ap:HDG").Active, /HDG/, id);
+  set(id === "c182t" ? "apFail:p" : "apFail:pitch", 1);
+  assert.equal(readout().Autopilot, "Off", id);
+  assert.ok(set().flight.powered);
+  const bus = frame(id, "electrical");
+  assert.ok(bus.buses.every((b) => Number.isFinite(b.volts) && b.source.length));
+  assert.ok(frame(id, "electrical", "avx.ahrsFail", 1));
+  assert.equal(set().flight.bank, null);
+}
+
+for (const id of ["sr20", "sr22t", "c172s", "c182t", "da40"]) {
+  const { parts } = JSON.parse(read(id + ".json"));
+  assert.deepEqual(
+    parts
+      .filter((p) => p.screen)
+      .map((p) => p.screen)
+      .sort(),
+    ["mfd", "pfd"],
+    id,
+  );
+  const { flight } = frame(id, "avionics", "$reset");
+  assert.ok(flight.pfd && flight.mfd && flight.distribution.length, id);
+  assert.ok(Number.isFinite(flight.altitude), id);
+}
+frame("sr20", "avionics");
+frame("sr20", "avionics", "avx.dualAdahrs", 0);
+assert.equal(frame("sr20", "avionics", "avx.ahrs1Fail", 1).flight.bank, null);
+const tick = (elapsed, key = "") => JSON.parse(program.frame("falcon6x", "cabin", elapsed, key, 1, true));
+assert.ok(tick(0).controls.length);
+assert.equal(tick(0.05).controls, undefined);
+assert.equal(tick(0.05).motion.entry, 0.5);
+assert.equal(input(tick(0, "entry"), "entry"), 1);
+assert.ok(tick(0).controls.length);
 console.log(
   "Native geometry and simulation checks passed for",
   library.length,

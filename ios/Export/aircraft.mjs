@@ -1,5 +1,7 @@
+import { act } from "@react-three/fiber";
 import { paint } from "./paint.mjs";
 import { createElement } from "react";
+import { Mesh } from "three";
 import { row, sample, writeMesh } from "./mesh.mjs";
 
 export async function airplane(meta, load, output) {
@@ -14,12 +16,35 @@ export async function airplane(meta, load, output) {
   // The SR22T sets the cabin skin and glass in a frame callback, after mounting.
   const doorPaint = id === "sr22t" ? (await source("geometry.ts")).paintSkin : undefined;
   useView.setState({ ac: id, xray: true, labels: false, sys: "overview" });
+  const runtime =
+    id === "falcon6x"
+      ? null
+      : Object.values(await source("store.ts")).find((value) => value?.current && value?.activate);
+  const state = runtime?.current().store.getState().s;
+  const defaultEquipment =
+    state?.equip?.fiki ?? state?.avx?.dualAdahrs ?? state?.brs?.installed ?? state?.env?.extraVents;
   const mounted = await mountScene(createElement(Model));
   try {
+    // Inspection patches coincide with the real skin. Ask the authored
+    // visibility callback whether the patch needs a walk spotlight.
+    function spotlightOnly(p, mesh) {
+      if (!p.fairing || !p.anim || !p.name) return;
+      const probe = new Mesh(mesh.geometry, mesh.material);
+      p.anim(probe);
+      if (probe.visible) return;
+      const { spot } = useView.getState();
+      try {
+        useView.setState({ spot: { names: [p.name], side: 0 } });
+        p.anim(probe);
+        return probe.visible || undefined;
+      } finally {
+        useView.setState({ spot });
+      }
+    }
     const specs = new Map([...CAT.shells, ...TAIL_SHELLS, ...CAT.surfaces].map((p) => [specGeo(p), p]));
     const rows = [],
       found = new Set();
-    mounted.scene.traverseVisible((mesh) => {
+    const collect = (mesh) => {
       if (!mesh.isMesh || !mesh.geometry.attributes.position.count) return;
       const part = mesh.userData.spec ?? specs.get(mesh.geometry);
       const p = part ?? mesh.userData.pick;
@@ -28,7 +53,10 @@ export async function airplane(meta, load, output) {
       if (part) found.add(part);
       const sys = p.sys ?? ["airframe"];
       const entry = row(mesh, {
-        id: part?.id ?? (part?.key ? "surface:" + part.key : undefined),
+        equipment: p.fitted ? p.fitted() === defaultEquipment : undefined,
+        spotlightOnly: spotlightOnly(p, mesh),
+        screen: p.screen,
+        id: p.screen ? "screen:" + p.screen : (part?.id ?? (part?.key ? "surface:" + part.key : undefined)),
         name: p.name ?? "",
         note: p.note ?? "",
         sys,
@@ -43,12 +71,20 @@ export async function airplane(meta, load, output) {
         else entry.source = { ...part, skin: doorPaint };
       }
       rows.push(entry);
-    });
+    };
+    await act(async () => mounted.scene.traverseVisible(collect));
     for (const p of [...CAT.visibleSnapshot(), ...CAT.shells, ...TAIL_SHELLS, ...CAT.surfaces]) {
       if (!found.has(p) && specGeo(p).attributes.position.count) throw Error(id + ": missing " + p.id);
     }
-    let walk = [];
+    const walk = [],
+      standardWalk = [];
     if (id === "falcon6x") {
+      const { setFraction } = await source("entry-study.ts");
+      sample(rows, "entry", 16, (t) => {
+        setFraction(t);
+        for (const { mesh, source } of rows) if (source?.anim) source.anim(mesh);
+        mounted.scene.updateMatrixWorld(true);
+      });
       const { useFlaperonStudy } = await source("flaperons.ts");
       for (const pose of ["left", "right", "lift"])
         sample(rows, pose, 1, (t) => {
@@ -56,16 +92,60 @@ export async function airplane(meta, load, output) {
           mounted.frame();
         });
     } else {
-      const binding = Object.values(await source("store.ts")).find((value) => value?.current && value?.activate);
-      const sim = binding.current(),
-        { live, store } = sim;
-      const { walk: tour } = await source("walk.ts");
-      walk = tour.walkSteps(store.getState().s).map((step) => {
-        const { p, t } = tour.stepPose(step),
-          spot = tour.stepSpot(step);
-        const { text, standard, steps, note, why, ref, technique } = step.item;
-        const { title, warning, note: stationNote } = step.station;
-        return { title, warning, stationNote, text, standard, steps, note, why, ref, technique, cam: [p, t], ...spot };
+      const { live, store } = runtime.current();
+      // Capture each step on the web walk's own temporary ramp fork. Visit in
+      // reverse to sample settled positions even when a motor would animate.
+      const { walkController: controller } = await source("walk-store.ts");
+      const tour = controller.logic;
+      function studySteps(destination) {
+        controller.open(1);
+        try {
+          controller.begin();
+          const steps = controller.session().steps;
+          for (let i = steps.length - 1; i >= 0; --i) {
+            controller.goStep(i);
+            const step = steps[i],
+              current = runtime.current();
+            const { p, t } = tour.stepPose(step),
+              spot = tour.stepSpot(step);
+            const { text, standard, steps: detail, note, why, ref, technique } = step.item;
+            const { title, warning, note: stationNote } = step.station;
+            const motion = { flaps: current.live.flapAng / 45 };
+            if (id === "m20c") motion.gear = 1 - current.live.gearFrac;
+            destination[i] = {
+              title,
+              warning,
+              stationNote,
+              text,
+              standard,
+              steps: detail,
+              note,
+              why,
+              ref,
+              technique,
+              cam: [p, t],
+              ...spot,
+              motion,
+            };
+          }
+        } finally {
+          controller.close();
+        }
+      }
+      await act(async () => {
+        studySteps(walk);
+        if (id === "sr22t") {
+          const setFiki = (value) =>
+            store.getState().update((s) => {
+              s.equip.fiki = value;
+            });
+          setFiki(false);
+          try {
+            studySteps(standardWalk);
+          } finally {
+            setFiki(state.equip.fiki);
+          }
+        }
       });
       for (const axis of ["pitch", "roll", "yaw"]) {
         for (const sign of [1, -1]) {
@@ -122,7 +202,7 @@ export async function airplane(meta, load, output) {
       }
     }
     await paint(id, rows, output);
-    await writeMesh(output, id, rows, walk);
+    await writeMesh(output, id, rows, walk, standardWalk);
     return {
       ...meta,
       category: "Airplanes",

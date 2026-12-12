@@ -21,7 +21,9 @@ struct Part: Decodable, Sendable {
   let color: Int
   let solid: Int?
   let skin: Bool
-  let painted: Bool?
+  let painted, equipment, spotlightOnly: Bool?
+  let screen: String?
+  func visible(equipped: Bool) -> Bool { equipment == nil || equipment == equipped }
   let center, extent: [Float]
   let size: Float
   let prop: [Float]?
@@ -40,6 +42,7 @@ struct WalkStep: Decodable, Sendable {
   let steps: [String]?
   let note, why, warning, stationNote: String?
   let technique: Bool?
+  let motion: [String: Float]?
   let names, ids: [String]
   let side: Float
   let cam: [[Float]]
@@ -48,6 +51,7 @@ struct WalkStep: Decodable, Sendable {
 struct Assembly: Decodable, Sendable {
   let parts: [Part]
   let walk: [WalkStep]
+  let standardWalk: [WalkStep]?
 }
 
 struct StudyControl: Decodable, Identifiable, Equatable {
@@ -58,12 +62,36 @@ struct StudyControl: Decodable, Identifiable, Equatable {
   let min, max, value: Double?
 }
 
+struct BusReading: Decodable, Equatable {
+  let name, source: String
+  let volts: Double
+}
+
+struct FlightInstruments: Decodable, Equatable {
+  let powered: Bool
+  let pfd, mfd: Bool?
+  let distribution: [BusReading]?
+  let pitch, bank, heading, airspeed, altitude, verticalSpeed: Double?
+}
+
 struct Snapshot: Decodable, Equatable {
   var controls: [StudyControl] = []
   var readings: [[String]] = []
   var alerts: [[String]] = []
-  var motion: [String: Float] = [:]
   var note: String?
+  var buses: [BusReading]?
+  var flight: FlightInstruments?
+}
+
+struct StudyFrame: Decodable {
+  let motion: [String: Float]
+  let panel: Snapshot?
+  private enum CodingKeys: CodingKey { case motion, controls }
+  init(from decoder: Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    motion = try values.decode([String: Float].self, forKey: .motion)
+    panel = values.contains(.controls) ? try Snapshot(from: decoder) : nil
+  }
 }
 
 enum StudyError: LocalizedError {
@@ -112,9 +140,14 @@ struct PanelLayout {
   let sideBySide: Bool
   let stageWidth, stageHeight: CGFloat
   init(width: CGFloat, height: CGFloat, accessibility: Bool, visible: Bool) {
-    sideBySide = width >= (accessibility ? 840 : 640) || (width >= 520 && height < 340)
-    let panel = min(width * 0.48, max(accessibility ? 400 : 310, min(width * 0.38, 430)))
+    // A tall, narrow strip limits the wingspan to a fraction of the available
+    // width on a portrait tablet. Give those models a full-width stage.
+    sideBySide =
+      (width >= (accessibility ? 840 : 620) && height <= width * 1.15)
+      || (width >= 490 && height < 400)
+    let panel = min(width * 0.48, max(accessibility ? 400 : 300, min(width * 0.36, 420)))
     stageWidth = visible && sideBySide ? width - panel : width
-    stageHeight = visible && !sideBySide ? height * (accessibility ? 0.40 : 0.48) : height
+    stageHeight =
+      visible && !sideBySide ? height * (accessibility ? 0.40 : width >= 620 ? 0.56 : 0.48) : height
   }
 }

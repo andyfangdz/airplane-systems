@@ -2,6 +2,9 @@ import JavaScriptCore
 import SwiftUI
 
 @MainActor @Observable final class StudySession {
+  private let defaults: UserDefaults
+  init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+
   private(set) var models: [StudyModel] = []
   private(set) var model: StudyModel?
   private(set) var system: StudySystem?
@@ -18,9 +21,21 @@ import SwiftUI
   var xray = true
   var paused = false
   @ObservationIgnored private var program: JSValue?
+  // The scene owns the camera. UIKit may replace the Metal view while folding.
+  @ObservationIgnored let viewState = CameraState()
+  @ObservationIgnored private var savedView: (Orbit, Int?, Bool)?
+  private(set) var equipped = true
+  private(set) var walkSteps: [WalkStep] = []
+  private var progressKey: String {
+    "walk." + (model?.id ?? "") + (model?.id == "sr22t" && !equipped ? ".standard" : "")
+  }
+  private func refreshWalk() {
+    let steps = assets?.assembly.walk ?? []
+    walkSteps = equipped ? steps : assets?.assembly.standardWalk ?? steps
+  }
 
   var part: Part? { selected.flatMap { assets?.assembly.parts[$0] } }
-  var step: WalkStep? { walkIndex.flatMap { assets?.assembly.walk[$0] } }
+  var step: WalkStep? { walkIndex.map { walkSteps[$0] } }
 
   func openLibrary() {
     do {
@@ -33,20 +48,20 @@ import SwiftUI
       else { throw StudyError.simulation }
       program = function
       models = library
-      choose(library.first { $0.id == UserDefaults.standard.string(forKey: "model") } ?? first)
+      choose(library.first { $0.id == defaults.string(forKey: "model") } ?? first)
     } catch { self.error = error.localizedDescription }
   }
 
   func choose(_ model: StudyModel) {
-    let defaults = UserDefaults.standard
     let saved = defaults.string(forKey: "system." + model.id)
     selected = nil
     walkIndex = nil
+    savedView = nil
     assets = nil
+    walkSteps = []
     self.model = model
     defaults.set(model.id, forKey: "model")
     paused = model.category == "Flight data"
-    xray = model.category == "Airplanes" || model.category == "Components"
     select(model.systems.first { $0.id == saved } ?? model.systems[0])
   }
 
@@ -56,6 +71,7 @@ import SwiftUI
       let loaded = try await StudyAssets.load(id)
       guard !Task.isCancelled, id == model?.id else { return }
       assets = loaded
+      refreshWalk()
     } catch {
       if !Task.isCancelled { self.error = error.localizedDescription }
     }
@@ -63,8 +79,9 @@ import SwiftUI
 
   func select(_ system: StudySystem) {
     self.system = system
-    if system.id != "overview" { xray = true }
-    if let model { UserDefaults.standard.set(system.id, forKey: "system." + model.id) }
+    savedView = nil
+    xray = system.id != "overview" || model?.category == "Components"
+    if let model { defaults.set(system.id, forKey: "system." + model.id) }
     walkIndex = nil
     selected = nil
     inspector = true
@@ -86,36 +103,69 @@ import SwiftUI
   }
 
   func resumeWalk() {
-    guard let assets else { return }
-    let saved = UserDefaults.standard.integer(forKey: "walk." + assets.id)
-    walk(to: assets.assembly.walk.indices.contains(saved) ? saved : 0)
+    guard !walkSteps.isEmpty else { return }
+    let saved = defaults.integer(forKey: progressKey)
+    walk(to: walkSteps.indices.contains(saved) ? saved : 0)
   }
 
   func walk(to index: Int?) {
-    guard let assets else { return }
-    var next = index
-    if let index, !assets.assembly.walk.indices.contains(index) {
-      UserDefaults.standard.removeObject(forKey: "walk." + assets.id)
-      next = nil
+    guard assets != nil else { return }
+    if let index, walkSteps.indices.contains(index) {
+      if walkIndex == nil { savedView = (viewState.orbit, selected, xray) }
+      defaults.set(index, forKey: progressKey)
+      selected = nil
+      walkIndex = index
+      inspector = true
+      xray = true
+      orient(.original)
+    } else {
+      if index != nil { defaults.removeObject(forKey: progressKey) }
+      walkIndex = nil
+      if let savedView {
+        let aspect = viewState.orbit.aspect
+        viewState.orbit = savedView.0
+        viewState.orbit.aspect = aspect
+        viewState.revision = cameraRevision
+        selected = savedView.1
+        xray = savedView.2
+        self.savedView = nil
+      }
     }
-    if let next { UserDefaults.standard.set(next, forKey: "walk." + assets.id) }
-    selected = nil
-    walkIndex = next
-    inspector = true
-    orient(.original)
+  }
+
+  func togglePlayback() {
+    if paused, let time = snapshot.controls.first(where: { $0.id == "time" }),
+      time.value == time.max
+    {
+      update(key: "restart")
+    }
+    paused.toggle()
   }
 
   func update(_ elapsed: Double = 0, key: String = "", value: Double = 0) {
     guard let model, let system, error == nil else { return }
     do {
-      guard let result = program?.call(withArguments: [model.id, system.id, elapsed, key, value]),
+      guard
+        let result = program?.call(withArguments: [model.id, system.id, elapsed, key, value, true]),
         result.isString, let json = result.toString()
       else { throw StudyError.simulation }
-      var next = try JSONDecoder().decode(Snapshot.self, from: Data(json.utf8))
+      let next = try JSONDecoder().decode(StudyFrame.self, from: Data(json.utf8))
       // Moving meshes alone shouldn't invalidate every control in the inspector.
+      let fitted = next.motion["equipment"] != 0
+      if equipped != fitted {
+        equipped = fitted
+        if let part, !part.visible(equipped: fitted) {
+          inspect(nil)
+          orient(.original)
+        }
+        refreshWalk()
+      }
       if motion != next.motion { motion = next.motion }
-      next.motion = [:]
-      if snapshot != next { snapshot = next }
+      guard let panel = next.panel else { return }
+      if let time = panel.controls.first(where: { $0.id == "time" }), time.value == time.max {
+        paused = true
+      }
+      if snapshot != panel { snapshot = panel }
     } catch { self.error = error.localizedDescription }
   }
 }

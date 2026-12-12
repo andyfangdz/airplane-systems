@@ -20,6 +20,17 @@ export async function solver(root, output, load) {
   }
   const result = await build({
     configFile: false,
+    plugins: [
+      {
+        name: "cirrus-study-data",
+        enforce: "pre",
+        transform(code, id) {
+          // Share the original cruise picture, control deflections and sensor
+          // invalidation rules without importing either canvas renderer.
+          if (/\/aircraft\/(sr20|sr22t)\/displays\.ts$/.test(id)) return code + "\nexport { flight as studyFlight };";
+        },
+      },
+    ],
     define: { __ENGINE_PRESETS__: JSON.stringify(presets) },
     root,
     resolve: { alias: { "@": root } },

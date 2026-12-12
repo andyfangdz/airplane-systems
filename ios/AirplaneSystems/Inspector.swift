@@ -17,8 +17,8 @@ struct Inspector: View {
   var body: some View {
     ScrollViewReader { proxy in
       Form {
-        if let step = session.step, let index = session.walkIndex, let assets = session.assets {
-          WalkPanel(session: session, steps: assets.assembly.walk, index: index, step: step)
+        if let step = session.step, let index = session.walkIndex {
+          WalkPanel(session: session, steps: session.walkSteps, index: index, step: step)
         } else {
           if let part = session.part {
             Section {
@@ -37,33 +37,13 @@ struct Inspector: View {
               Text("Selected part").id("part")
             }
           }
-          Section {
-            if system.id == "overview" {
-              Text(model.name).font(.title2.bold())
-              Text(model.sub).foregroundStyle(.secondary)
-            }
-            if let blurb = system.lead ?? system.blurb, !blurb.isEmpty { Text(blurb) }
-            if let note = snapshot.note { Text(note) }
-            if model.id == "c182t" && system.id == "brs" {
-              Label("The optional BRS is not fitted to this model.", systemImage: "info.circle")
-                .font(.callout)
-            }
-            if let assets = session.assets, !assets.assembly.walk.isEmpty && system.id == "overview"
-            {
-              Button("Preflight walk-around", systemImage: "figure.walk") {
-                session.resumeWalk()
-              }
-            }
-            Button("Find a part", systemImage: "magnifyingglass") { sheet = .parts }
-          } header: {
-            if system.id != "overview" { Text(system.name) }
-          } footer: {
-            if let ref = system.ref {
-              Text(ref)
-            } else if let page = system.pg, !page.isEmpty {
-              Text(model.doc + " · " + page)
-            }
+          if let flight = snapshot.flight {
+            Section("Flight instruments") { FlightPanel(flight: flight) }
           }
+          if let buses = snapshot.buses, !buses.isEmpty {
+            Section("Power distribution") { BusPanel(buses: buses) }
+          }
+          if system.id == "overview" { summary }
           if !snapshot.alerts.isEmpty {
             Section("Alerts") {
               ForEach(snapshot.alerts.indices, id: \.self) { i in
@@ -96,6 +76,10 @@ struct Inspector: View {
                 } label: {
                   Label("Start from", systemImage: "play.circle")
                 }
+              } else if title == "GFC 700" || title == "KAP 140" {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 72))]) {
+                  controls(title)
+                }.buttonStyle(.bordered)
               } else if title == "Pulled breakers" {
                 DisclosureGroup(title, isExpanded: $breakersOpen) { controls(title) }
               } else {
@@ -107,6 +91,7 @@ struct Inspector: View {
               if title == "Pulled breakers" { Text("Turn a switch on to pull that breaker.") }
             }
           }
+          if system.id != "overview" { summary }
           if let facts = system.facts, !facts.isEmpty {
             Section("Key figures") {
               ForEach(facts.indices, id: \.self) { i in
@@ -125,7 +110,6 @@ struct Inspector: View {
           }
         }
       }
-      .contentMargins(.horizontal, 12, for: .scrollContent)
       .onChange(of: session.selected) { _, index in
         if index != nil { proxy.scrollTo("part", anchor: .top) }
       }
@@ -133,11 +117,40 @@ struct Inspector: View {
     }
   }
 
+  private var summary: some View {
+    Section {
+      if system.id == "overview" {
+        Text(model.name).font(.title2.bold())
+        Text(model.sub).foregroundStyle(.secondary)
+      }
+      if let blurb = system.lead ?? system.blurb, !blurb.isEmpty { Text(blurb) }
+      if let note = snapshot.note { Text(note) }
+      if model.id == "c182t" && system.id == "brs" && !session.equipped {
+        Label("The optional BRS is not fitted to this model.", systemImage: "info.circle")
+          .font(.callout)
+      }
+      if let assets = session.assets, !assets.assembly.walk.isEmpty && system.id == "overview" {
+        Button("Preflight walk-around", systemImage: "figure.walk") {
+          session.resumeWalk()
+        }
+      }
+      Button("Find a part", systemImage: "magnifyingglass") { sheet = .parts }
+    } header: {
+      if system.id != "overview" { Text(system.name) }
+    } footer: {
+      if let ref = system.ref {
+        Text(ref)
+      } else if let page = system.pg, !page.isEmpty {
+        Text(model.doc + " · " + page)
+      }
+    }
+  }
+
   private func controls(_ title: String) -> some View {
     ForEach(snapshot.controls.filter { $0.section == title }) { control in
       ControlRow(control: control) { value in
         session.update(key: control.id, value: value)
-      }
+      }.accessibilityIdentifier(control.id)
     }
   }
 }
@@ -147,7 +160,13 @@ private struct ControlRow: View {
   let send: (Double) -> Void
   var body: some View {
     switch control.kind {
-    case .button: Button(control.label) { send(0) }
+    case .button:
+      Button {
+        send(0)
+      } label: {
+        Text(control.label).frame(minHeight: 32).frame(
+          maxWidth: .infinity, alignment: control.id.hasPrefix("ap:") ? .center : .leading)
+      }
     case .switch:
       Toggle(control.label, isOn: Binding(get: { control.value == 1 }, set: { send($0 ? 1 : 0) }))
     case .choice:
@@ -203,12 +222,9 @@ private struct WalkPanel: View {
       if let detail = step.steps { ForEach(detail.indices, id: \.self) { Text(detail[$0]) } }
       if let note = step.note { Text(note) }
       if let why = step.why { Text(why).foregroundStyle(.secondary) }
-      HStack {
-        Button("Previous") { session.walk(to: index - 1) }.disabled(index == 0)
-        Spacer()
-        Button(index + 1 == steps.count ? "Finish" : "Next") {
-          session.walk(to: index + 1)
-        }.buttonStyle(.borderedProminent)
+      ViewThatFits(in: .horizontal) {
+        HStack { walkButtons }
+        VStack { walkButtons }
       }.buttonStyle(.borderless)
     } header: {
       Text("\(step.technique == true ? "Technique" : "Study walk") · \(index+1) of \(steps.count)")
@@ -219,9 +235,16 @@ private struct WalkPanel: View {
       Button("End walk") { session.walk(to: nil) }
     } footer: {
       Text(
-        "For study only. The walk highlights parts on the current model. It does not perform the checks or change switch positions."
+        "For study only. The walk uses a separate ramp pose. Your simulation resumes when you leave."
       )
     }
+  }
+  @ViewBuilder private var walkButtons: some View {
+    Button("Previous") { session.walk(to: index - 1) }.disabled(index == 0)
+    Spacer()
+    Button(index + 1 == steps.count ? "Finish" : "Next") {
+      session.walk(to: index + 1)
+    }.buttonStyle(.borderedProminent)
   }
 }
 
@@ -234,7 +257,7 @@ struct PartIndex: View {
     var seen = Set<String>()
     return parts.indices.filter { i in
       let p = parts[i]
-      guard !p.name.isEmpty else { return false }
+      guard p.visible(equipped: session.equipped), !p.name.isEmpty else { return false }
       let matches =
         search.isEmpty
         ? system.id == "overview" || p.sys.contains(system.id)

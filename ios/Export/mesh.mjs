@@ -4,7 +4,7 @@ import { Box3, Matrix4, Vector3, Quaternion, Color } from "three";
 
 // One indexed Metal buffer per model. Positions are in assembled coordinates, normals in signed bytes.
 // The fourth byte is reserved. The final two words store a part index and normalized paint UVs.
-export async function writeMesh(directory, id, rows, walk = []) {
+export async function writeMesh(directory, id, rows, walk = [], standardWalk = []) {
   let vertexCount = 0,
     indexCount = 0;
   for (const { mesh } of rows) {
@@ -46,7 +46,10 @@ export async function writeMesh(directory, id, rows, walk = []) {
       vertices.writeInt8(Math.round(n.y * 127), offset + 13);
       vertices.writeInt8(Math.round(n.z * 127), offset + 14);
       vertices.writeUInt32LE(part, offset + 16);
-      if (sheet) {
+      if (metadata.screen) {
+        vertices.writeUInt16LE(Math.round(65535 * g.attributes.uv.getX(j)), offset + 20);
+        vertices.writeUInt16LE(Math.round(65535 * (1 - g.attributes.uv.getY(j))), offset + 22);
+      } else if (sheet) {
         const u = Math.min(1, Math.max(0, g.attributes.uv.getX(j)));
         const v = Math.min(1, Math.max(0, 1 - g.attributes.uv.getY(j)));
         vertices.writeUInt16LE(Math.round((65535 * u * sheet.w) / sheet.width), offset + 20);
@@ -71,7 +74,9 @@ export async function writeMesh(directory, id, rows, walk = []) {
   await Promise.all([
     writeFile(
       join(directory, id + ".json"),
-      JSON.stringify({ parts, walk }, (_, v) => (typeof v === "number" ? +v.toFixed(7) : v)),
+      JSON.stringify({ parts, walk, standardWalk: standardWalk.length ? standardWalk : undefined }, (_, v) =>
+        typeof v === "number" ? +v.toFixed(7) : v,
+      ),
     ),
     writeFile(join(directory, id + ".vertices"), vertices),
     writeFile(join(directory, id + ".indices"), indices),

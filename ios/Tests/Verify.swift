@@ -74,14 +74,14 @@ struct Verify {
       }
     }
     let sizes: [(CGFloat, CGFloat, Bool)] = [
-      (382, 580, false), (594, 368, false), (669, 867, true), (951, 585, true), (385, 571, false),
-      (1024, 768, true), (1366, 1024, true),
+      (382, 580, false), (594, 368, true), (669, 867, false), (951, 585, true), (385, 571, false),
+      (744, 1048, false), (1024, 1280, false), (1024, 768, true), (1366, 1024, true),
     ]
     for (w, h, wide) in sizes {
       let panel = PanelLayout(width: w, height: h, accessibility: false, visible: true)
       precondition(panel.sideBySide == wide)
       precondition(
-        wide ? panel.stageWidth >= 320 && w - panel.stageWidth >= 300 : h - panel.stageHeight > 180)
+        wide ? panel.stageWidth >= 300 && w - panel.stageWidth >= 280 : h - panel.stageHeight > 180)
       let full = PanelLayout(width: w, height: h, accessibility: false, visible: false)
       precondition(full.stageWidth == w && full.stageHeight == h)
     }

@@ -27,12 +27,17 @@ enum CameraMode: String, CaseIterable, Identifiable {
   var id: String { rawValue }
 }
 
+final class CameraState {
+  var revision = -1
+  var orbit = Orbit()
+}
+
 struct Orbit {
   var target = Point3.zero
   var yaw: Float = 0
   var pitch: Float = 0
   var radius: Float = 1
-  private var zoomScale: Float = 1
+  private(set) var zoomScale: Float = 1
   private var projectedBounds: [Point3] = []
   private var fitted: Float?
   var aspect: Float = 1 { didSet { if aspect != oldValue { fit() } } }

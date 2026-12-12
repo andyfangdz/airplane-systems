@@ -1,5 +1,6 @@
 // Bundled into a single, local JavaScriptCore program. Only model inputs and numeric/text
 // snapshots cross the boundary. There is no JavaScript renderer or remote code loader.
+import { instruments, distribution } from "./instruments";
 import { createSR20Simulation } from "@/aircraft/sr20/simulation";
 import { createSR22TSimulation, OXY_SCENARIOS } from "@/aircraft/sr22t/simulation";
 import { createC172Simulation } from "@/aircraft/c172s/simulation";
@@ -83,7 +84,7 @@ function aircraft(id) {
   const sim = create(),
     { live, store } = sim;
   let spin = 0;
-  const board = breakers(id, store.getState().s);
+
   const cessna = !!store.getState().s.elec.cb;
   return (dt, system, ui) => {
     sim.advance(dt);
@@ -120,7 +121,34 @@ function aircraft(id) {
     const switches = (list, section) => {
       for (const [p, name] of Object.entries(list)) edit(p, name, undefined, section);
     };
-    if (["overview", "engine", "electrical"].includes(system)) {
+    if (system === "electrical") ui.buses = distribution(id, s, E);
+    instruments(id, system, s, E, live, ui);
+    if (id === "sr20") {
+      motion.equipment = +s.avx.dualAdahrs;
+      if (system === "avionics") {
+        edit("avx.dualAdahrs", "Second ADAHRS fitted", undefined, "Equipment");
+        edit("avx.ahrs1Fail", "ADAHRS 1", undefined, "Failures");
+        if (s.avx.dualAdahrs) edit("avx.ahrs2Fail", "ADAHRS 2", undefined, "Failures");
+        read("ADAHRS 1", E.ahrs1);
+        if (s.avx.dualAdahrs) read("ADAHRS 2", E.ahrs2);
+      }
+    }
+    if (id === "da40") {
+      motion.equipment = +s.env.extraVents;
+      if (system === "environment") edit("env.extraVents", "Additional vents", undefined, "Equipment");
+    }
+    if (id === "c182t") {
+      motion.equipment = +s.brs.installed;
+      if (system === "brs") edit("brs.installed", "BRS-182 fitted", undefined, "Equipment");
+      if (system === "electrical") edit("altAmps", "Alternator (A)", [60, 95], "Equipment");
+    }
+    if (id === "sr22t") {
+      motion.equipment = +s.equip.fiki;
+      if (["overview", "ice"].includes(system))
+        edit("equip.fiki", "FIKI ice protection installed", undefined, "Equipment");
+      if (system === "ice" && !s.equip.fiki) ui.note = "Not installed on this configuration";
+    }
+    if (["overview", "engine", "electrical", "autopilot"].includes(system)) {
       for (const name of presets[id] ?? [])
         action(name, labels[name], () => sim.dispatch({ type: "scenario", name }), "Start from");
     }
@@ -257,7 +285,7 @@ function aircraft(id) {
         "Failures",
       );
       if (system === "electrical")
-        for (const [key, label] of board) {
+        for (const [key, label] of breakers(id, s)) {
           const cb = (d) => d.elec.cb ?? d.cb;
           control(
             "cb:" + key,
@@ -324,7 +352,7 @@ function aircraft(id) {
         action("oxygen" + index, label, () => sim.dispatch({ type: "oxygenScenario", index }), "Start from"),
       );
     }
-    if (system === "ice") {
+    if (system === "ice" && s.equip.fiki) {
       switches({ "ice.on": "Ice protection", "ice.bkup": "Backup" });
       edit("ice.mode", "Mode", ["NORM", "HIGH"]);
       edit("ice.sel", "Tank", ["AUTO", "L", "R"]);
@@ -355,7 +383,7 @@ function aircraft(id) {
     if (system === "pitot") read("Pitot heater", E.pitotHeating ?? E.pitotPwr ?? E.pitotHeat);
     if (system === "flaps") read("Flap power", E.flapsPwr);
     if (system === "oxygen") read("Pressure", s.oxy.psi, " psi");
-    if (system === "ice") {
+    if (system === "ice" && s.equip.fiki) {
       read("Left tank", s.ice.qL, " gal", 1);
       read("Right tank", s.ice.qR, " gal", 1);
     }
@@ -553,9 +581,11 @@ function flight(id) {
 function start(id) {
   if (fleet[id]) return aircraft(id);
   if (id === "falcon6x") {
-    const study = { pose: "neutral" };
+    const study = { pose: "neutral", entry: 0 };
     return (dt, _, ui) => {
       ui.field(study, "pose", "Flaperons", ["neutral", "lift", "left", "right"]);
+      ui.field(study, "entry", "Airstair extension");
+      ui.motion.entry = study.entry;
       ui.motion[study.pose] = 1;
     };
   }
@@ -569,7 +599,10 @@ let bindings = new Map(),
   active;
 // Swift controls send numeric slider values, toggle states or choice indices. Handlers
 // are restricted to those in the current model and system, with no dynamic code evaluation.
-export function frame(id, system, elapsed, key, value) {
+// One context per study window. Only the native clock opts into deltas. Commands,
+// resets and system changes always carry a complete panel for the new selection.
+let previousPanel;
+export function frame(id, system, elapsed, key, value, incremental = false) {
   if (key === "$reset") sessions.delete(id);
   else if (key && active === id) bindings.get(key)?.(value);
   if (!sessions.has(id)) sessions.set(id, start(id));
@@ -621,5 +654,15 @@ export function frame(id, system, elapsed, key, value) {
     field: (o, k, label, options, section) => control(k, label, o[k], (v) => (o[k] = v), options, section),
   };
   sessions.get(id)(elapsed, system, ui);
-  return JSON.stringify({ controls, readings, motion, alerts: ui.alerts, note: ui.note });
+  const panel = { controls, readings, alerts: ui.alerts, note: ui.note, buses: ui.buses, flight: ui.flight };
+  if (!incremental) {
+    previousPanel = undefined;
+    return JSON.stringify({ ...panel, motion });
+  }
+  const json = JSON.stringify(panel);
+  const unchanged = elapsed > 0 && !key && previousPanel === json;
+  previousPanel = json;
+  // Keep actions bound to the latest simulation even when all labels and values
+  // are unchanged. Avoid decoding the entire breaker panel for a propeller tick.
+  return unchanged ? JSON.stringify({ motion }) : JSON.stringify({ ...panel, motion });
 }

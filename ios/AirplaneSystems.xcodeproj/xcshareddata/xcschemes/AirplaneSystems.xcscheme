@@ -5,9 +5,24 @@
       <BuildActionEntry buildForTesting="YES" buildForRunning="YES" buildForProfiling="YES" buildForArchiving="YES" buildForAnalyzing="YES">
         <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="5A0000000000000000000004" BuildableName="AirplaneSystems.app" BlueprintName="AirplaneSystems" ReferencedContainer="container:AirplaneSystems.xcodeproj"/>
       </BuildActionEntry>
+      <BuildActionEntry buildForTesting="YES" buildForRunning="NO" buildForProfiling="NO" buildForArchiving="NO" buildForAnalyzing="NO">
+        <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="5B1000000000000000000001" BuildableName="AirplaneSystemsTests.xctest" BlueprintName="AirplaneSystemsTests" ReferencedContainer="container:AirplaneSystems.xcodeproj"/>
+      </BuildActionEntry>
+      <BuildActionEntry buildForTesting="YES" buildForRunning="NO" buildForProfiling="NO" buildForArchiving="NO" buildForAnalyzing="NO">
+        <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="5B2000000000000000000001" BuildableName="AirplaneSystemsUITests.xctest" BlueprintName="AirplaneSystemsUITests" ReferencedContainer="container:AirplaneSystems.xcodeproj"/>
+      </BuildActionEntry>
     </BuildActionEntries>
   </BuildAction>
-  <TestAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB"/>
+  <TestAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB">
+    <Testables>
+      <TestableReference skipped="NO" parallelizable="NO">
+        <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="5B1000000000000000000001" BuildableName="AirplaneSystemsTests.xctest" BlueprintName="AirplaneSystemsTests" ReferencedContainer="container:AirplaneSystems.xcodeproj"/>
+      </TestableReference>
+      <TestableReference skipped="NO" parallelizable="NO">
+        <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="5B2000000000000000000001" BuildableName="AirplaneSystemsUITests.xctest" BlueprintName="AirplaneSystemsUITests" ReferencedContainer="container:AirplaneSystems.xcodeproj"/>
+      </TestableReference>
+    </Testables>
+  </TestAction>
   <LaunchAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB" launchStyle="0" useCustomWorkingDirectory="NO" ignoresPersistentStateOnLaunch="NO" debugDocumentVersioning="YES" debugServiceExtension="internal" allowLocationSimulation="YES">
     <BuildableProductRunnable runnableDebuggingMode="0">
       <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="5A0000000000000000000004" BuildableName="AirplaneSystems.app" BlueprintName="AirplaneSystems" ReferencedContainer="container:AirplaneSystems.xcodeproj"/>

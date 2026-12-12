@@ -12,12 +12,12 @@ struct Vertex {
 struct Appearance {
     float4x4 transform;
     float4 color;
-    float4 flags; // render pass, pickable, highlight, displacement weight (-1 for paint)
+    float4 flags; // render pass, pickable, highlight, displacement weight (-1 paint, -2/-3 cockpit)
 };
 struct Uniforms {
     float4x4 projection;
     float4 eye;
-    float4 pass; // opaque (0), transparent (1), picking (2), then NDC pick position and scale
+    float4 pass; // opaque (0), transparent (1), picking solid (2) or shell (3), NDC pick position and scale
 };
 struct Raster {
     float4 position [[position]];
@@ -25,6 +25,7 @@ struct Raster {
     float3 view;
     float4 color;
     float highlight;
+    float display;
     float2 uv;
 };
 
@@ -35,9 +36,10 @@ vertex Raster studyVertex(uint id [[vertex_id]],
                           device const packed_float3 *delta [[buffer(3)]]) {
     Vertex v = vertices[id];
     Appearance part = parts[v.part];
-    bool pick = frame.pass.x == 2;
+    bool pick = frame.pass.x >= 2;
     Raster out = {};
-    if (pick ? part.flags.y == 0 : part.flags.x != frame.pass.x) {
+    float layer = pick ? frame.pass.x - 2 : frame.pass.x;
+    if (part.flags.x != layer || (pick && part.flags.y == 0)) {
         out.position = float4(0, 0, -1, 1);
         return out;
     }
@@ -56,15 +58,22 @@ vertex Raster studyVertex(uint id [[vertex_id]],
     out.normal = (part.transform * float4(float3(v.normal.xyz) / 127.0, 0)).xyz;
     out.color = part.color;
     out.highlight = part.flags.z;
+    out.display = part.flags.w < -1 ? -part.flags.w - 1 : 0;
     out.uv = part.flags.w < 0 ? float2(v.uv) / 65535.0 : float2(-1);
     return out;
 }
 
-fragment float4 studyFragment(Raster in [[stage_in]], texture2d<float> paint [[texture(0)]]) {
+fragment float4 studyFragment(Raster in [[stage_in]], texture2d<float> paint [[texture(0)]],
+                              texture2d<float> cockpit [[texture(1)]]) {
     constexpr sampler linearPaint(coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::linear);
     if (in.highlight < 0) return in.color;
     float3 n = normalize(in.normal);
     float3 v = normalize(in.view);
+    if (in.display > 0) {
+        if (dot(n,v) < 0) discard_fragment();
+        float2 uv = float2((in.uv.x + in.display - 1) * 0.5, in.uv.y);
+        return cockpit.sample(linearPaint, uv);
+    }
     if (dot(n,v) < 0) n = -n;
     float3 light = normalize(float3(0.4, 0.85, 0.45));
     float diffuse = 0.56 + 0.34 * saturate(dot(n,light)) + 0.18 * saturate(dot(n,v));

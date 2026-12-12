@@ -23,11 +23,14 @@ const server = await createServer({
       name: "native-geometry",
       enforce: "pre",
       load(id) {
+        // Evaluate the actual door and telescoping stay callbacks at deterministic fractions.
+        if (id.endsWith("/aircraft/falcon6x/entry-study.ts"))
+          return "let fraction=0; export const entryProgress=()=>fraction, setFraction=t=>fraction=t, useEntryStudy=()=>false";
         if (id.endsWith("/components/fdr/c5-diego-garcia/Terrain.tsx")) return "export function Terrain(){return null}";
         if (id.endsWith("/components/engine/ComponentStage.tsx"))
           return "export function ComponentStage({children}){return children}";
         if (id.endsWith("/components/scene/Part.tsx")) return 'export * from "@/ios/Export/Parts.jsx"';
-        if (id.endsWith("/components/scene/Screens.tsx")) return "export function Screens(){return null}";
+        if (id.endsWith("/components/scene/Screens.tsx")) return 'export {Screens} from "@/ios/Export/Parts.jsx"';
         if (id.endsWith("/components/scene/LightFX.tsx")) return "export function LightFX(){return null}";
         if (id.endsWith("/components/scene/Flows.tsx"))
           return `

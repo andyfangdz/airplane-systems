@@ -11,7 +11,8 @@ struct MetalScene: UIViewRepresentable {
   func makeUIView(context: Context) -> StudyView {
     let view = StudyView(frame: .zero, device: MTLCreateSystemDefaultDevice())
     do {
-      try view.prepare(assets)
+      view.cameraState = session.viewState
+      try view.prepare(assets, engine: session.model?.category == "Engines")
     } catch {
       Task { @MainActor in session.error = error.localizedDescription }
     }
@@ -19,8 +20,8 @@ struct MetalScene: UIViewRepresentable {
   }
 
   func updateUIView(_ view: StudyView, context: Context) {
-    guard let system = session.system else { return }
-    if view.cameraRevision != session.cameraRevision {
+    guard let system = session.system, assets.id == session.assets?.id else { return }
+    if view.cameraState.revision != session.cameraRevision {
       var overview: [Part] = []
       if session.step == nil && (system.id == "overview" || session.model?.category == "Engines") {
         overview = assets.assembly.parts
@@ -32,18 +33,27 @@ struct MetalScene: UIViewRepresentable {
       view.orbit.reset(
         session.step?.cam ?? system.cam, mode: session.camera,
         focus: session.focused.map { assets.assembly.parts[$0] }, overview: overview)
-      view.cameraRevision = session.cameraRevision
+      view.cameraState.revision = session.cameraRevision
     }
     let step = session.step
-    let motion = session.motion
+    var motion = step?.motion ?? session.motion
+    motion["equipment"] = session.equipped ? 1 : 0
+    view.accessibilityValue =
+      "\(session.part?.name ?? system.name), \(Int((100 / view.orbit.zoomScale).rounded())) percent"
     let dark = colors == .dark
     view.clearColor =
-      dark ? MTLClearColorMake(0.06, 0.095, 0.14, 1) : MTLClearColorMake(0.87, 0.91, 0.95, 1)
+      dark ? MTLClearColorMake(0.11, 0.11, 0.12, 1) : MTLClearColorMake(0.95, 0.95, 0.97, 1)
+    if system.id == "avionics" {
+      view.updateDisplays(session.snapshot.flight)
+    }
     view.updateAppearance(
       assets.assembly.parts, system: system, xray: session.xray, dark: dark,
       selected: session.selected, step: step, motion: motion,
-      playing: !session.paused && !reduceMotion && step == nil)
-    view.onPick = { index in if session.assets?.id == assets.id { session.inspect(index) } }
+      walkIndex: session.walkIndex, playing: !reduceMotion && step == nil)
+    let id = assets.id
+    view.onPick = { index in
+      if session.assets?.id == id && session.step == nil { session.inspect(index) }
+    }
     view.onReset = { session.orient(.original) }
     view.setNeedsDisplay()
   }
@@ -64,8 +74,25 @@ private func rgba(_ rgb: Int, alpha: Float = 1) -> SIMD4<Float> {
 }
 
 final class StudyView: MTKView, UIGestureRecognizerDelegate {
-  var orbit = Orbit()
-  var cameraRevision = -1
+  var cameraState = CameraState()
+  var orbit: Orbit {
+    get { cameraState.orbit }
+    set { cameraState.orbit = newValue }
+  }
+  private struct Style: Equatable {
+    let system: String
+    let xray, dark: Bool
+    let selected, step: Int?
+    let equipment, wind: Float?
+  }
+  private var style: Style?
+  private var dynamicParts: [Int] = []
+  private var previousMotion: [String: Float] = [:]
+  private var translucent = false
+  private var tables: [MTLBuffer] = []
+  private var tableIndex = 0
+  private let available = DispatchSemaphore(value: 3)
+
   var onPick: ((Int?) -> Void)?
   var onReset: (() -> Void)?
   private var queue: MTLCommandQueue?
@@ -73,15 +100,41 @@ final class StudyView: MTKView, UIGestureRecognizerDelegate {
   private var opaqueDepth, transparentDepth: MTLDepthStencilState?
   private var vertices, indices, morph: MTLBuffer?
   private var materials = [Appearance]()
-  private var paint: MTLTexture?
+  private var paint, cockpit: MTLTexture?
+  private var lastDisplays: CockpitDisplays?
+  func updateDisplays(_ flight: FlightInstruments?) {
+    guard let flight, let device else { return }
+    let displays = CockpitDisplays(flight)
+    guard displays != lastDisplays, let image = displays.image() else { return }
+    // Each command buffer retains its immutable texture until GPU completion.
+    cockpit = try? MTKTextureLoader(device: device).newTexture(
+      cgImage: image, options: [.SRGB: false, .generateMipmaps: true])
+    if cockpit != nil { lastDisplays = displays }
+  }
+
   private var pickAt: CGPoint?
   private var spin: Float = 0
 
-  func prepare(_ assets: StudyAssets) throws {
+  private var engine = false
+
+  func prepare(_ assets: StudyAssets, engine: Bool) throws {
+    self.engine = engine
     guard let device, let library = device.makeDefaultLibrary(),
       let queue = device.makeCommandQueue()
     else { throw StudyError.gpu }
     self.queue = queue
+    dynamicParts = assets.assembly.parts.indices.filter {
+      let part = assets.assembly.parts[$0]
+      return !part.motion.isEmpty || part.prop != nil || part.role != nil
+    }
+    for _ in 0..<3 {
+      guard
+        let buffer = device.makeBuffer(
+          length: assets.assembly.parts.count * MemoryLayout<Appearance>.stride,
+          options: .storageModeShared)
+      else { throw StudyError.gpu }
+      tables.append(buffer)
+    }
     isPaused = true
     enableSetNeedsDisplay = true
     depthStencilPixelFormat = .depth32Float
@@ -136,6 +189,7 @@ final class StudyView: MTKView, UIGestureRecognizerDelegate {
     addGestureRecognizer(reset)
     let orbitGesture = UIPanGestureRecognizer(target: self, action: #selector(drag))
     orbitGesture.maximumNumberOfTouches = 1
+    orbitGesture.allowedScrollTypesMask = .continuous
     addGestureRecognizer(orbitGesture)
     let move = UIPanGestureRecognizer(target: self, action: #selector(drag))
     move.minimumNumberOfTouches = 2
@@ -169,6 +223,7 @@ final class StudyView: MTKView, UIGestureRecognizerDelegate {
   }
   private func zoomBy(_ factor: Float) {
     orbit.zoom(by: factor)
+    accessibilityValue = "\(Int((100 / orbit.zoomScale).rounded())) percent"
     setNeedsDisplay()
   }
   @objc private func drag(_ gesture: UIPanGestureRecognizer) {
@@ -199,9 +254,34 @@ final class StudyView: MTKView, UIGestureRecognizerDelegate {
 
   func updateAppearance(
     _ parts: [Part], system: StudySystem, xray: Bool, dark: Bool, selected: Int?,
-    step: WalkStep?, motion: [String: Float], playing: Bool
+    step: WalkStep?, motion: [String: Float], walkIndex: Int?, playing: Bool
   ) {
-    if playing { spin = motion["spin"] ?? 0 }
+    let oldSpin = spin
+    spin = playing ? motion["spin"] ?? 0 : 0
+    defer { previousMotion = motion }
+    let next = Style(
+      system: system.id, xray: xray, dark: dark, selected: selected, step: walkIndex,
+      equipment: motion["equipment"], wind: motion["wind"])
+    // Reuse colors, pick masks and every static transform between simulation samples.
+    if style == next {
+      for i in dynamicParts {
+        let part = parts[i]
+        // An exploding engine has over a thousand tracked parts. Most tracks
+        // stay at rest while the crank turns. Only interpolate changed tracks.
+        guard
+          part.role != nil || (part.prop != nil && oldSpin != spin)
+            || part.motion.keys.contains(where: { previousMotion[$0] != motion[$0] })
+        else { continue }
+        materials[i].transform = part.transform(motion, spin: spin)
+        if part.role == "c5" {
+          if part.name == "Flap" { materials[i].flags.w = motion["flap"] ?? 0 }
+          if part.name == "Slat" { materials[i].flags.w = motion["slat"] ?? 0 }
+        }
+      }
+      return
+    }
+    style = next
+    translucent = false
     let name = selected.map { parts[$0].name }
     let hasTarget = step.map { !$0.ids.isEmpty || !$0.names.isEmpty } ?? false
     let showAll =
@@ -212,30 +292,40 @@ final class StudyView: MTKView, UIGestureRecognizerDelegate {
       let lit = chosen || (step.map { part.matches($0) } ?? false)
       let active = showAll || part.sys.contains(system.id)
       let faded = (hasTarget || (xray && !active)) && !lit
-      let ghost = xray && part.skin && !lit
+      // A group is an isolation study. Hundreds of translucent engine meshes
+      // would otherwise accumulate enough opacity to conceal the crankshaft.
+      let isolated = engine && xray && !showAll
+      let ghost = xray && part.skin && !lit && !isolated
       let hidden =
-        (part.role == "wind0" && motion["wind"] != 0)
+        (part.screen != nil && (system.id != "avionics" || step != nil) && !lit)
+        || (part.spotlightOnly == true && !lit)
+        || (isolated && !active && !lit)
+        || !part.visible(equipped: motion["equipment"] != 0)
+        || (part.role == "wind0" && motion["wind"] != 0)
         || (part.role == "wind15" && motion["wind"] != 15)
       let morph: Float =
         part.role == "c5"
         ? (part.name == "Flap"
           ? motion["flap"] ?? 0 : part.name == "Slat" ? motion["slat"] ?? 0 : 0) : 0
       let transparent = faded || ghost
-      let pickable =
-        !part.name.isEmpty && !hidden
-        && (!transparent || (ghost && active && !showAll))
+      if transparent && !hidden { translucent = true }
+      let pickable = !part.name.isEmpty && !hidden && (!transparent || ghost)
       let painted = part.painted == true && !xray && !lit && !transparent
+      let display: Float = part.screen == "pfd" ? -2 : -3
+      let surface = part.screen != nil && !lit && cockpit != nil ? display : painted ? -1 : morph
       let flags = SIMD4<Float>(
-        hidden ? -1 : transparent ? 1 : 0, pickable ? 1 : 0, lit ? 1 : 0, painted ? -1 : morph)
-      var color = rgba(xray ? part.color : part.solid ?? (part.skin ? 0xE5EBF0 : part.color))
+        hidden ? -1 : transparent ? 1 : 0, pickable ? 1 : 0, lit ? 1 : 0, surface)
+      // Engine covers have authored metal finishes even when they also ghost in X-ray.
+      let solid = part.solid ?? (part.skin && !engine ? 0xE5EBF0 : part.color)
+      var color = rgba(xray ? part.color : solid)
       if lit {
         color = rgba(0xFF8120)
       } else if ghost && active && !showAll {
         color = rgba(system.color, alpha: 0.44)
       } else if ghost {
-        color = rgba(dark ? 0xB5D3EA : 0x355573, alpha: 0.19)
+        color = rgba(dark ? 0xB5D3EA : 0x355573, alpha: 0.115)
       } else if faded {
-        color = rgba(dark ? 0x829AB1 : 0x547089, alpha: 0.046)
+        color = rgba(dark ? 0x829AB1 : 0x547089, alpha: 0.021)
       } else if dark {
         color += [0.08, 0.08, 0.08, 0]
       }
@@ -247,22 +337,52 @@ final class StudyView: MTKView, UIGestureRecognizerDelegate {
   }
 
   override func draw(_ rect: CGRect) {
+    guard !materials.isEmpty, let descriptor = currentRenderPassDescriptor,
+      let drawable = currentDrawable
+    else {
+      return
+    }
+    guard let command = render(descriptor) else {
+      setNeedsDisplay()
+      return
+    }
+    command.present(drawable)
+    command.commit()
+  }
+
+  // The test target drives the very same passes into a readable offscreen texture.
+  func render(_ descriptor: MTLRenderPassDescriptor, pick point: CGPoint? = nil)
+    -> MTLCommandBuffer?
+  {
     guard !materials.isEmpty, let device, let command = queue?.makeCommandBuffer(),
-      let descriptor = currentRenderPassDescriptor, let drawable = currentDrawable,
-      let pipeline, let vertices, let indices,
-      let table = materials.withUnsafeBytes({ bytes in
-        device.makeBuffer(
-          bytes: bytes.baseAddress!, length: bytes.count, options: .storageModeShared)
-      })
-    else { return }
+      let pipeline, let vertices, let indices, tables.count == 3,
+      available.wait(timeout: .now()) == .success
+    else { return nil }
+    let table = tables[tableIndex]
+    tableIndex = (tableIndex + 1) % tables.count
+    materials.withUnsafeBytes {
+      table.contents().copyMemory(from: $0.baseAddress!, byteCount: $0.count)
+    }
+    command.label = "Study model"
+    command.addCompletedHandler { [available] _ in available.signal() }
     func encode(_ descriptor: MTLRenderPassDescriptor, passes: [SIMD4<Float>]) {
       guard let encoder = command.makeRenderCommandEncoder(descriptor: descriptor) else { return }
       encoder.setRenderPipelineState(pipeline)
       encoder.setFragmentTexture(paint, index: 0)
+      encoder.setFragmentTexture(cockpit ?? paint, index: 1)
       encoder.setVertexBuffer(vertices, offset: 0, index: 0)
       encoder.setVertexBuffer(table, offset: 0, index: 1)
       encoder.setVertexBuffer(morph ?? vertices, offset: 0, index: 3)
       for pass in passes {
+        if pass.x >= 2 && passes.count > 1 {
+          // Keep clip planes and depth ordering within each group. A visible
+          // internal part always wins over the X-ray shell along the same ray.
+          let near = pass.x == 3 ? 0.5 : 0.0
+          encoder.setViewport(
+            MTLViewport(
+              originX: 0, originY: 0, width: 1, height: 1,
+              znear: near, zfar: near + 0.5))
+        }
         var frame = Uniforms(projection: orbit.projection, eye: SIMD4(orbit.eye, 1), pass: pass)
         encoder.setVertexBytes(&frame, length: MemoryLayout<Uniforms>.stride, index: 2)
         encoder.setDepthStencilState(pass.x == 1 ? transparentDepth : opaqueDepth)
@@ -272,19 +392,20 @@ final class StudyView: MTKView, UIGestureRecognizerDelegate {
       }
       encoder.endEncoding()
     }
-    if let point = pickAt {
+    if let point = point ?? pickAt, bounds.width > 0, bounds.height > 0 {
       pickAt = nil
       // Render exactly the tapped ray to a 1×1 ID target, without reading the screen back.
       let x = Float(2 * point.x / bounds.width - 1)
       let y = Float(1 - 2 * point.y / bounds.height)
       if let target = pickTarget(device) {
-        encode(target, passes: [[2, x, y, Float(drawableSize.width)]])
+        let scale = Float(drawableSize.width)
+        let pick = SIMD4<Float>(2, x, y, scale)
+        encode(target, passes: translucent ? [pick, [3, x, y, scale]] : [pick])
         readPick(target, command: command, device: device)
       }
     }
-    encode(descriptor, passes: [[0, 0, 0, 0], [1, 0, 0, 0]])
-    command.present(drawable)
-    command.commit()
+    encode(descriptor, passes: translucent ? [[0, 0, 0, 0], [1, 0, 0, 0]] : [[0, 0, 0, 0]])
+    return command
   }
 
   private func pickTarget(_ device: MTLDevice) -> MTLRenderPassDescriptor? {
@@ -320,7 +441,7 @@ final class StudyView: MTKView, UIGestureRecognizerDelegate {
       let bgra = buffer.contents().assumingMemoryBound(to: UInt8.self)
       let index = Int(bgra[2]) + 256 * Int(bgra[1]) - 1
       DispatchQueue.main.async { [weak self] in
-        guard let self, self.window != nil else { return }
+        guard let self else { return }
         self.onPick?(self.materials.indices.contains(index) ? index : nil)
       }
     }
