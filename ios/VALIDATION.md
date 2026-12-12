@@ -1,0 +1,86 @@
+# Native port validation
+
+Tested December 11, 2026 on Apple silicon using Xcode 27.2 (27B52), the iOS 27.2 SDK, the Metal toolchain and iOS 27.2 simulators. The starting point was the Linux port at `2c73961` based on `c054393`. The [build and test instructions](README.md) include the screenshot comparison workflow.
+
+## Build and regression results
+
+| Check                                                                                  | Result                                                                                                                                                                |
+| -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm ci`, `npm run ios:build`, `npm run ios:test`                                      | Passed with Node 24.19.0 and npm 11.17.0. A repeat export matched all 21 JSON checksums.                                                                              |
+| Swift verification, strict Swift formatting and unsigned generic simulator Debug build | Passed. Xcode skipped optional App Intents metadata extraction.                                                                                                       |
+| XCTest and XCUITest                                                                    | Four hosted tests passed on both iPhone Duo and iPhone 18 Pro. Three UI tests passed on iPhone 18 Pro and the window test passed on iPad Pro 11-inch.                 |
+| `npm run check`                                                                        | Passed with `VITEST_MAX_WORKERS=3`. All 5,496 unit, 141 compiled React and 99 trusted-preview tests passed.                                                           |
+| `npm run test:deploy`                                                                  | All 33 offline tests passed.                                                                                                                                          |
+| `npm run build`                                                                        | Passed on retry. Verified 16 route graphs and an 817-file offline pack. Next.js 16.4.2 emitted a security advisory. The iOS changes leave web dependencies unchanged. |
+
+The first web test runs timed out in two unit tests and one deploy test under concurrent simulator, browser and profiling load. The affected suites and the complete checks passed when run separately. The web build initially stopped at the framework's security warning. The warning remains unresolved.
+
+The six existing fleet browser cases passed across separate runs. Four Chromium layouts used Metal through ANGLE after the initial software-rendered run stalled. Both WebKit layouts initially skipped the offline Retry button on Tab. A minimal link and button reproduced the behavior. Both layouts passed with full keyboard navigation enabled just for the WebKit process (`-AppleKeyboardUIMode 3`). The tests, web source, system preferences and repository Playwright settings were unchanged. The production `npm run shot` checks for SR20 flight controls and the DA40 engine also passed. The full visual inventory below uses the dedicated comparison script.
+
+## Render and simulation coverage
+
+The offline library contains seven airplanes, five engines, six components, one flight replay and one maneuver. The two SR22T walk configurations have 95 steps each. Two instructions change with ice protection. The default fleet total is 453 items.
+
+- The headless bridge tests exercise 2,548 control changes plus dedicated scenarios for equipment, failures, electrical feeds, autopilot modes, moving parts, replay and presets. Swift separately checks JavaScriptCore decoding, camera projection and adaptive layout.
+- The Metal suite draws each of 165 views, checks command completion, verifies nonblank color output, checks the picking pass and attaches the rendered images. Other tests preserve a two-breaker configuration, selection, pan, rotation and zoom through size changes, check preflight restoration, and exercise engine, equipment, replay and wind changes.
+- Three simulator UI tests on iPhone 18 Pro passed. They search the study library and load the IO-390, inspect a part, rotate the phone, hide and restore the inspector, advance and end a preflight and switch to Electrical. A fourth test passed on the 11-inch iPad Pro using a pinch and a real window resize. The right cabin door stayed selected, the model stayed paused and the camera retained its zoom.
+- The browser comparison visited all 20 models and captured the 165 matching rail selections, engine group filters and other studies on loopback. The captures pair equivalent subjects at different viewport sizes and animation phases. This is a visual review and a smoke test. It does not prove that every part, control state or motion sample is identical.
+
+### Visual comparison
+
+Each pair shows Metal on the left and the local web application on the right. The review exposed inspection patches obscuring the cowling in ordinary study, notably on the DA40 and M20C. The export now probes the source spotlight callbacks. Metal shows those patches only when highlighted, preserves the metal finishes on engine covers and gives internal parts priority over the X-ray shell when picking. The final images include those fixes.
+
+| Views                                              | Models                                                  |
+| -------------------------------------------------- | ------------------------------------------------------- |
+| [1–24](Validation/comparisons/comparison-1.jpg)    | SR20 and SR22T                                          |
+| [25–48](Validation/comparisons/comparison-2.jpg)   | SR22T and C172S                                         |
+| [49–72](Validation/comparisons/comparison-3.jpg)   | C172S, C182T and DA40                                   |
+| [73–96](Validation/comparisons/comparison-4.jpg)   | DA40 and M20C                                           |
+| [97–120](Validation/comparisons/comparison-5.jpg)  | M20C, Falcon 6X, IO-390 and O-360                       |
+| [121–144](Validation/comparisons/comparison-6.jpg) | O-360, TSIO-550-K and IO-360-L2A                        |
+| [145–165](Validation/comparisons/comparison-7.jpg) | IO-360-L2A, IO-360-M1A, components, replay and maneuver |
+
+## Simulator evidence
+
+On iPhone Duo, opening the device initially brought the library sidebar over the model. The phone now presents the library in a sheet. On retest in Device Hub, the SR20 stayed paused with the right cabin door selected through partial opening, full opening, rotation and closing. The screenshots show the active display as a flat image. They do not capture the hinge angle.
+
+| Device                | Exercise                                                                                                                                                                               |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| iPhone Duo            | [Outer](Validation/duo-outer.jpg), [partial fold](Validation/duo-partial.jpg), inner [portrait](Validation/duo-inner-portrait.jpg) and [landscape](Validation/duo-inner-landscape.jpg) |
+| iPhone 18 Pro         | [SR20 avionics](Validation/iphone-avionics.jpg), [accessibility text size](Validation/iphone-accessibility.jpg), part search, rotation and preflight                                   |
+| iPad mini             | SR22T [exterior](Validation/ipad-mini.jpg) and [ice protection](Validation/ipad-mini-ice.jpg) in dark appearance                                                                       |
+| iPad Pro 11-inch (M5) | [DA40 autopilot](Validation/ipad-11-autopilot.jpg), portrait and landscape, [resized SR20](Validation/ipad-window.jpg)                                                                 |
+| iPad Pro 13-inch (M5) | [IO-390](Validation/ipad-13-engine.jpg) and C172S electrical distribution in dark appearance                                                                                           |
+
+## Profiling
+
+The Debug XCTest rendered 50 consecutive orbit frames per model at 1280 × 960 offscreen, waiting for each command to finish. Each time includes CPU submission and completion latency. These samples omit SwiftUI layout, physical display presentation and gesture handling.
+
+| Simulator             | Study  |  Median | 95th percentile |
+| --------------------- | ------ | ------: | --------------: |
+| iPhone Duo            | SR22T  | 2.30 ms |        12.04 ms |
+| iPhone Duo            | IO-390 | 3.33 ms |         9.99 ms |
+| iPhone 18 Pro         | SR22T  | 2.07 ms |         9.82 ms |
+| iPhone 18 Pro         | IO-390 | 3.35 ms |         9.61 ms |
+| iPhone 18 Pro, repeat | SR22T  | 3.15 ms |         9.01 ms |
+| iPhone 18 Pro, repeat | IO-390 | 5.07 ms |        20.31 ms |
+
+The repeat followed the final appearance and picking changes. The IO-390 exceeded the 16.7 ms budget for 60 fps at the 95th percentile on that run. Model loads on that run also varied from 15 to 507 ms. Simulator timing varied considerably with host load. A physical device run is needed to separate rendering costs from scheduling delays.
+
+On Duo the 20 model loads, including mesh decoding and GPU setup, took 12–234 ms with a 91.5 ms median. This excludes the transition to the first presented frame. The renderer draws on demand, skips the transparent pass when possible, and updates only changed animation tracks. The app caps the 3D drawable at 1.5 pixels per point and keeps native text at the screen scale.
+
+Time Profiler on a 14-second simulator launch showed launch and Swift runtime work concentrated in the first few seconds. In seconds 5 through 13 there were 46–78 running-thread samples per second at a 1 ms sampling interval. JavaScriptCore calls and decoding appeared in the profile. The bridge now skips unchanged panel data while continuing to update moving parts and bind current handlers.
+
+On the 13-inch iPad Pro simulator with Metal API validation enabled, an animated IO-390 used 3.29 seconds of process CPU time over 10 seconds. Six seconds after opening Settings, it used 0.83 seconds of CPU time over the next 10 seconds. This measurement includes the simulator runtime and cannot establish physical power consumption or distinguish the app's work from system services in its process.
+
+The SwiftUI template could not record Hitches. Retrying SwiftUI alone alongside Time Profiler produced an empty update table. Core Animation FPS reported that the simulator was unsupported. The Metal System Trace produced system GPU events without usable application command-buffer timing. These traces leave SwiftUI invalidation counts, on-device GPU utilization and frame pacing unverified.
+
+A simulator `leaks` snapshot of the C172S autopilot study reported a 58.5 MB physical footprint and 130.2 MB peak. Two unclassified 32-byte allocations remained. A separate earlier Duo sample reported 70.1 MB, a 137.2 MB peak and three such allocations. The tool restricted inspection of process memory. The samples were taken before the last display changes and cannot establish whether the app leaks or how much memory hardware needs.
+
+## Scope and remaining work
+
+- **Displays and wiring.** Five avionics views use simplified native attitude and bus voltage study screens at the authored display positions. The Cirrus cruise pictures follow the web study model. The screens omit full Garmin pages, maps, standby instruments and detailed reversionary layouts. The power panel shows documented source descriptions and solved bus voltages. It does not reproduce the complete interactive wiring schematics.
+- **Systems.** The C172S and DA40 expose GFC 700 keys and the C182T exposes KAP 140 keys through the existing simulation handlers. Full hardware bezels, all long presses, optional installations, failure combinations and the M20C autopilot interface remain incomplete.
+- **Rendering.** Solid liveries, X-ray, animated transforms and group isolation are native. Lighting and transparency are approximate. The web renderer has additional material detail, part labels, flow particles, clipped fluids, light effects, parachute sequences and internal engine views. The C-5 reconstruction has no terrain or audio.
+- **Walks.** Exported ramp poses and highlights support guided study. A walk does not evaluate a real inspection or simulate every action. Progress is separate from the live simulation.
+- **Hardware.** Verify sustained 60 fps during interaction, full-resolution GPU and energy use, memory growth over repeated switches and SwiftUI invalidation counts on hardware. Complete a VoiceOver walkthrough and test Reduce Motion, keyboard shortcuts and pointer behavior with physical accessories. The simulator checks cover accessibility identifiers, adjustment and larger text only in part. No release signing or distribution was performed.

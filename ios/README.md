@@ -1,14 +1,14 @@
 # Airplane Systems for iPhone and iPad
 
-The app runs offline on iOS and iPadOS 17 or later. It uses SwiftUI for navigation, forms, menus and sheets, and MetalKit for 3D rendering and picking. The app has no web view, local server or network requirement.
+The app runs offline on iOS and iPadOS 17 or later. SwiftUI owns navigation, inspectors, menus and controls. MetalKit draws the aircraft and handles picking. The app needs no web view, server or network connection.
 
 > Unofficial study aid. Always use the POH or AFM and supplements for your aircraft and serial number.
 
-## Open in Xcode
+## Build and run
 
-Use Xcode 16 or later. If your download already contains `ios/Library/library.json` and the mesh files, open `ios/AirplaneSystems.xcodeproj` directly. Select **AirplaneSystems**, choose an iPhone or iPad simulator and run with ⌘R.
+Use Xcode 16 or later with an iOS Simulator runtime and the Metal toolchain installed. The [validation notes](VALIDATION.md) list tested versions and remaining gaps. If an archive already includes a complete `ios/Library/` folder, open `ios/AirplaneSystems.xcodeproj`, select **AirplaneSystems**, choose a simulator and press ⌘R.
 
-From a repository checkout, generate the local library first. Run these commands from the repository root with the Node and npm versions in the main README.
+From a checkout, first generate the offline library with the Node and npm versions in the [root README](../README.md). Run from the repository root and wait for the export to finish before starting Xcode. Xcode copies the entire directory into the application.
 
 ```sh
 npm ci
@@ -17,28 +17,31 @@ npm run ios:test
 open ios/AirplaneSystems.xcodeproj
 ```
 
-For physical devices, select your development team in **Signing & Capabilities** and use a bundle identifier registered to that team. The project uses `com.andyfangdz.AirplaneSystems` by default. It contains no signing credentials.
+If Xcode reports a missing Metal toolchain or simulator runtime, install the corresponding components in Xcode Settings. On the tested Xcode version, the command-line equivalents are `xcodebuild -downloadComponent MetalToolchain` and `xcodebuild -downloadPlatform iOS`.
+
+The simulator build needs no development team. Device builds require the appropriate team and provisioning for the app identifier. The repository contains no credentials.
 
 ## Study a system
 
-- Choose a model in the library. Tap the title to choose a system. The inspector lists controls, alerts, readings, reference notes and any selected part.
-- Drag the model to orbit, pinch to zoom, pan with two fingers or double-tap to reset. Tap a part to inspect it. The parts list and camera menu provide alternatives to direct manipulation.
-- Use **Study options** for the walk-around, simulation reset and study guide. The model and system reopen on launch. The walk resumes at the last item until you finish it. Each open window keeps its own live simulation state.
-- Press Space to pause or play, ⌘0 to reset the camera, ⌘F to find a part and ⌥⌘I to toggle the inspector.
+- Open the library with the books button on iPhone or the sidebar on iPad. Search for an aircraft, engine, component, replay or maneuver. Tap the toolbar title to change systems.
+- Drag to orbit, pinch to zoom, pan with two fingers or double-tap to reset. A trackpad can orbit the model. Tap a part to inspect it. **Find a part**, **Focus on part** and camera presets give alternatives to gestures. VoiceOver users can adjust zoom on the 3D model.
+- An airplane overview starts with its painted exterior. Use X-ray to study internal parts. Selecting an engine group isolates it. Toggle the layers button to see the complete assembly.
+- Open **Start from** to try a preset where available. A switch in **Pulled breakers** is on when the breaker is pulled. Equipment and failure controls depend on the current aircraft and system.
+- Start **Preflight walk-around** from an overview or the options menu. The walk uses exported ramp poses and pauses the current simulation. Ending the walk restores the previous camera, selection and X-ray setting. Finishing clears the saved step. The two SR22T equipment configurations have separate progress.
+- Space toggles playback, ⌘0 resets the camera, ⌘F opens part search, and ⌥⌘I toggles the inspector. Reduce Motion starts studies paused. Explicit playback is still available.
+- The inspector moves below the stage on tall or compact windows. In wide windows it sits alongside the stage. Hide it for a full-size view. Each window owns its simulation and camera. The last model, system and walk progress persist across launches. Live switch settings and camera adjustments last for the session.
 
-The layout responds to the detail pane's available space. The inspector sits under the model in compact windows and beside it in larger windows. Very short windows use a horizontal layout. The Metal surface stays mounted as the layout changes. The overview camera fits the projected model bounds to the new viewport, retaining the user's orbit, pan and zoom.
+## Development
 
-## Implementation and scope
+`ios/Export/` assembles the repository's scenes in Node. It exports indexed meshes, paint atlases, part identities, camera positions, sampled transforms, walk poses and reference text. It also bundles headless simulation code and precomputes settled engine presets. Regenerate the ignored `ios/Library/` after changing the catalogues, scenes, export code or solvers. Keep POH references and solver changes in their source modules.
 
-`npm run ios:build` assembles the existing scenes in Node and exports indexed meshes, painted liveries, part metadata, camera positions, sampled transforms, walk-around items and reference text. It also bundles the headless simulation code and precomputes settled engine presets. Run it again after changing the source catalogues, scenes or solvers. The generated `ios/Library/` folder is ignored by Git and copied into the app by Xcode.
+`StudySession` owns a local JavaScriptCore context. Commands update the same models used by the web app. The active window advances the simulation at a nominal 20 Hz. Motion updates independently of unchanged inspector data. The clock stops while the scene is inactive, paused, in a walk or presenting a study sheet. Gesture redraws are independent of the simulation timer.
 
-At runtime, Apple's JavaScriptCore executes the bundled model logic in a local context. Swift sends control values and elapsed time, then decodes readings, available controls, alerts and motion. No HTML, CSS or browser renderer is involved. The renderer loads the selected model, interpolates rotations and translations in Swift and draws solid and translucent passes in Metal. A single-pixel ID pass identifies tapped parts.
-
-This edition includes 20 models, 165 views and 453 preflight study items. It uses the default equipment configuration. The 3D finishes and moving assemblies are approximations. Some optional equipment is covered only in the notes. Walks show the current model and highlight mapped parts without performing checks or setting up a ramp scenario. The web edition's full instrument screens, wiring diagrams, flow particles, autopilot panels, parachute animations, some engine internals and optional configurations are outside this version. The C-5 replay is silent and omits terrain.
+`StudyView` uploads only the current model, interpolates sampled poses, and draws on demand with three in-flight material buffers. A one-pixel ID pass resolves taps. A camera object owned by the study survives replacement of the Metal view during window or display changes.
 
 ## Verify
 
-After generating the library, run the native checks on macOS from the repository root.
+Run the headless and generic simulator checks from the repository root after export.
 
 ```sh
 npm run ios:test
@@ -49,11 +52,42 @@ xcodebuild -project ios/AirplaneSystems.xcodeproj -scheme AirplaneSystems \
   CODE_SIGNING_ALLOWED=NO build
 ```
 
-The macOS workflow runs these checks. The JavaScript tests check mesh indices, part references, controls, preset resets, interlocks and motion tracks. The Swift checks exercise asset decoding, JavaScriptCore output, camera projection and layout. A Foundation-only subset can run on Linux by compiling just `Library.swift` and `Verify.swift`.
+The macOS workflow runs the above checks. Use ⌘U or the following command with an available simulator for the hosted Metal and UI suites. Use a fresh result bundle path each time.
 
-Before release, verify the app on Apple hardware or in Simulator.
+```sh
+xcrun simctl list devices available
+xcodebuild -project ios/AirplaneSystems.xcodeproj -scheme AirplaneSystems \
+  -configuration Debug -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
+  -parallel-testing-enabled NO -resultBundlePath /tmp/Study.xcresult test
+xcrun xcresulttool export attachments --path /tmp/Study.xcresult --output-path /tmp/Study-images
+```
 
-1. Use an iPhone Duo simulator in a compatible Device Hub. Switch between outer and inner displays, rotate, try partial folds and resize Split View. Change a switch and zoom the model before resizing. Verify that the selection, switch and camera persist.
-2. On iPad, resize the window with the library visible and hidden. Check all controls, sheets, keyboard shortcuts and the Home indicator area in both orientations.
-3. Check VoiceOver, accessibility text sizes, Reduce Motion, light and dark appearances. Confirm that the parts list and camera presets work with no gestures on the model.
-4. Test picking through X-ray, switching models, a preflight step, an engine preset and one flight replay offline. Profile the largest scenes on a physical device.
+The Metal test renders each system to a readable texture and keeps named attachments in the result bundle. Check them visually against the corresponding web scenes. A nonblank render alone cannot establish projection, material or simulation parity. The printed serial frame timings include command completion at 1280 × 960 offscreen. Use Instruments on hardware for sustained display pacing, power and thermal behavior.
+
+For display changes, pause a study, select a part, change a switch and zoom. Use Device Hub to open, partially fold, rotate and close an iPhone Duo, or resize an iPad window. Confirm that the model, selection, switch, orbit and zoom persist. Capture the active display with `xcrun simctl io "$SIMULATOR_UDID" screenshot --display=ID output.png`. The tested Duo exposed display 1 outside and 3 inside.
+
+## Compare with the web application
+
+Build and start the existing site on loopback in another terminal. After the hosted tests finish, export the result attachments as above. The comparison tool uses Playwright only on the development Mac. It selects the web system rail for aircraft and the corresponding part visibility controls for engines, then pairs the captures with Metal images by model and system ID.
+
+```sh
+npx playwright install chromium
+node ios/Tests/compare.mjs /tmp/Study-images http://127.0.0.1:3000/
+# After a renderer-only change, reuse the web captures in the same output directory.
+node ios/Tests/compare.mjs /tmp/New-Study-images --reuse
+```
+
+Review the sheets under `.shots/ios-comparison/`. Each pair has Metal on the left and the web viewport on the right. Screenshots can differ in framing, overlay text and animation phase. Re-capture both sets when the source scenes change.
+
+## Profile a study
+
+Run the app once from Xcode to install it on the simulator. For an Instruments capture, use a fresh output path and a booted simulator. This example launches the IO-390. Replace the model and its matching system argument together to profile another study.
+
+```sh
+xcrun xctrace record --template 'Time Profiler' --instrument SwiftUI \
+  --device "$SIMULATOR_UDID" --time-limit 20s --output /tmp/Engine.trace \
+  --launch -- com.andyfangdz.AirplaneSystems -model io390 -system.io390 overview
+open /tmp/Engine.trace
+```
+
+The tested simulator produced CPU samples but no SwiftUI update records. Use Product → Profile on hardware to measure invalidations and frame pacing. Compare a moving study with the same study paused, then repeat while switching models and resizing. Inspect frame intervals and camera response separately from the 20 Hz simulation updates. Enable Metal API Validation in the scheme diagnostics for correctness checks and disable it when collecting performance numbers.
