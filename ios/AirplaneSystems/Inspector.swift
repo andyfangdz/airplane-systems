@@ -1,125 +1,364 @@
 import SwiftUI
 
+// The same symbol identifies a system in the overview and in the toolbar.
+extension StudySystem {
+  var symbol: String {
+    switch id {
+    case "overview": "square.grid.2x2"
+    case "airframe", "installation": "airplane"
+    case "controls": "slider.horizontal.3"
+    case "flaps": "airplane.arrival"
+    case "gear": "tire"
+    case "doors": "door.left.hand.open"
+    case "engine", "case": "engine.combustion"
+    case "propeller": "fanblades"
+    case "fuel": "fuelpump"
+    case "electrical", "ignition": "bolt"
+    case "lighting": "lightbulb"
+    case "environment", "induction": "wind"
+    case "pitot": "gauge.with.dots.needle.67percent"
+    case "avionics": "rectangle.split.2x1"
+    case "autopilot": "location.north.line"
+    case "cabin": "chair"
+    case "brs", "caps": "shield"
+    case "ice": "snowflake"
+    case "oxygen": "lungs"
+    case "vacuum": "dial.low"
+    case "cylinders": "cylinder.split.1x2"
+    case "rotating": "arrow.triangle.2.circlepath"
+    case "drives", "valvetrain": "gearshape.2"
+    case "oil": "drop"
+    case "exhaust": "smoke"
+    case "turbo": "hurricane"
+    default: "cube"
+    }
+  }
+}
+
+enum InspectorPage: String {
+  case study, controls, notes
+}
+
 struct Inspector: View {
   let session: StudySession
   let model: StudyModel
   let system: StudySystem
+  @Binding var page: InspectorPage
+  @Environment(\.dynamicTypeSize) private var typeSize
+  @ScaledMetric(relativeTo: .body) private var systemColumnWidth = 340.0
   @State private var breakersOpen = false
+  @State private var group: String?
   private var panel: InspectorValues { session.panel }
+  private var showsSystems: Bool { system.id == "overview" && model.systems.count > 1 }
   private var sections: [String] {
     panel.controls.reduce(into: []) { result, control in
       if !result.contains(control.section) { result.append(control.section) }
     }
   }
 
+  // Keep the inputs next to short instrument lists. Give bus diagrams and
+  // flight displays their own space, even when a display is powered off.
+  private var inlineSystem: Bool {
+    !showsSystems && !panel.hasDisplay
+      && (model.category == "Airplanes" || model.category == "Engines")
+  }
+
+  private var studyTitle: String {
+    if showsSystems { return "Systems" }
+    return inlineSystem ? "Controls" : "Live"
+  }
+
+  private var pages: [InspectorPage] {
+    var result = [InspectorPage.study]
+    if inlineSystem && panel.controls.isEmpty { return result }
+    if !inlineSystem && !panel.controls.isEmpty { result.append(.controls) }
+    if !(system.lead ?? system.blurb ?? "").isEmpty || system.pg != nil || system.ref != nil
+      || system.notes?.isEmpty == false || system.facts?.isEmpty == false
+    {
+      result.append(.notes)
+    }
+    return result
+  }
+
+  private var current: InspectorPage { pages.contains(page) ? page : .study }
+
+  @ViewBuilder private var backToSystems: some View {
+    if system.id != "overview", let overview = model.systems.first(where: { $0.id == "overview" }) {
+      Button {
+        session.select(overview)
+      } label: {
+        Label("Systems", systemImage: "chevron.backward")
+          .labelStyle(.iconOnly)
+          .font(.body.weight(.semibold))
+          #if os(iOS)
+            .frame(width: 44, height: 44)
+          #else
+            .frame(width: 24, height: 24)
+          #endif
+          .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      .accessibilityLabel("All systems")
+      .help("All systems")
+    }
+  }
+
   var body: some View {
+    VStack(spacing: 0) {
+      if session.step == nil, pages.count > 1 {
+        let picker = Picker("Inspector", selection: Binding(get: { current }, set: { page = $0 })) {
+          Text(studyTitle).tag(InspectorPage.study)
+          if pages.contains(.controls) { Text("Controls").tag(InspectorPage.controls) }
+          if pages.contains(.notes) { Text("Notes").tag(InspectorPage.notes) }
+        }
+        .labelsHidden()
+        .accessibilityIdentifier("inspectorPages")
+        HStack(spacing: 8) {
+          backToSystems
+          if typeSize.isAccessibilitySize {
+            picker.pickerStyle(.menu).frame(minHeight: 44)
+          } else {
+            picker.pickerStyle(.segmented)
+          }
+        }
+        .frame(maxWidth: 440)
+        #if os(iOS)
+          .padding(.leading, showsSystems || model.systems.count == 1 ? 20 : 8)
+          .padding(.trailing, 20)
+          .padding(.top, 10).padding(.bottom, 2)
+        #else
+          .padding(.horizontal, 16).padding(.vertical, 10)
+        #endif
+      }
+      #if os(iOS)
+        GeometryReader { area in
+          content(paired: area.size.width >= 2 * systemColumnWidth, short: area.size.height < 240)
+            .environment(\.instrumentPanelSize, area.size)
+        }
+      #else
+        content(paired: false, short: false)
+      #endif
+    }
+  }
+
+  private func content(paired: Bool, short: Bool) -> some View {
     ScrollViewReader { proxy in
       Form {
         if let step = session.step {
           WalkPanel(session: session, steps: session.walkSteps, step: step)
         } else {
-          if let part = session.part {
-            Section {
-              VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                  Text(part.name).font(.title3.bold()).accessibilityAddTraits(.isHeader)
-                  Spacer(minLength: 4)
-                  Button {
-                    session.inspect(nil)
-                  } label: {
-                    Label("Deselect", systemImage: "xmark.circle.fill")
-                      .labelStyle(.iconOnly).symbolRenderingMode(.hierarchical)
-                      .font(.title2).frame(width: 44, height: 44).contentShape(Rectangle())
-                  }.buttonStyle(.plain).help("Deselect")
+          if let part = session.part { partDetails(part) }
+          if current == .study, system.id == "overview" { modelHeader(short: short) }
+          if current != .notes { AlertSection(panel: panel) }
+          switch current {
+          case .study:
+            if showsSystems {
+              systemList(paired: paired)
+              if panel.controls.isEmpty { ReadingSection(panel: panel) }
+            } else {
+              if pages.count == 1 && system.id != "overview" {
+                HStack(spacing: 4) {
+                  backToSystems
+                  Text(system.name).font(.headline).accessibilityAddTraits(.isHeader)
+                    .fixedSize(horizontal: false, vertical: true)
                 }
-                if !part.note.isEmpty { Text(part.note).textSelection(.enabled) }
+                .listRowBackground(Color.clear)
+                #if os(iOS)
+                  .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 0, trailing: 12))
+                #endif
               }
-              .id("part")
-              Button("Focus on part", systemImage: "scope") {
-                session.orient(.original, focus: session.selected)
-              }
-            }
-          }
-          if system.id == "overview" {
-            modelHeader
-          } else if model.category == "Engines" {
-            Text(system.name).font(.title3.bold()).accessibilityAddTraits(.isHeader)
-              .listRowBackground(Color.clear)
-          }
-          FlightSections(panel: panel, cirrus: model.id == "sr20" || model.id == "sr22t")
-          if !panel.alerts.isEmpty {
-            Section("Alerts") {
-              ForEach(Array(panel.alerts.enumerated()), id: \.offset) { _, alert in
-                Label(
-                  alert[1],
-                  systemImage: alert[0] == "a" ? "info.circle" : "exclamationmark.triangle.fill"
-                )
-                .font(.callout.bold())
-                .foregroundStyle(
-                  alert[0] == "w" ? Color.red : alert[0] == "c" ? Color.orange : Color.primary)
-              }
-            }
-          }
-          ReadingSection(panel: panel)
-          if system.id == "overview" { summary }
-          ForEach(sections, id: \.self) { title in
-            Section {
-              if title == "Start from" {
-                Menu {
-                  controls(title)
-                } label: {
-                  Label("Start from", systemImage: "play.circle")
-                }
-              } else if title == "GFC 700" || title == "KAP 140" {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 72))]) {
-                  controls(title)
-                }.buttonStyle(.bordered)
-              } else if title == "Pulled breakers" {
-                DisclosureGroup(title, isExpanded: $breakersOpen) { controls(title) }
+              FlightSections(panel: panel, cirrus: model.id == "sr20" || model.id == "sr22t")
+              ReadingSection(
+                panel: panel, showReadings: !(short && inlineSystem && !panel.controls.isEmpty))
+              if inlineSystem && panel.controls.isEmpty {
+                notes
               } else {
-                controls(title)
-              }
-            } header: {
-              if title != "Pulled breakers" && title != "Start from" { Text(title) }
-            } footer: {
-              if title == "Pulled breakers" { Text("Turn a switch on to pull that breaker.") }
-            }
-          }
-          if system.id != "overview" { summary }
-          if let facts = system.facts, !facts.isEmpty {
-            Section("Key figures") {
-              ForEach(facts.indices, id: \.self) { i in
-                LabeledContent(facts[i][0], value: facts[i][1])
+                if let note = panel.note { Section { Text(note).textSelection(.enabled) } }
+                if inlineSystem { controlGroups }
               }
             }
-          }
-          if let notes = system.notes, !notes.isEmpty {
-            Section("Reference notes") {
-              ForEach(notes.indices, id: \.self) { i in Text(notes[i]).textSelection(.enabled) }
+          case .controls:
+            if showsSystems {
+              ReadingSection(panel: panel, showReadings: model.category == "Engines")
             }
-          }
-          Section {
-            EmptyView()
-          } footer: {
-            Text("Unofficial study aid. Use the POH or AFM and supplements for your aircraft.")
+            controlGroups
+          case .notes:
+            notes
           }
         }
       }
       #if os(iOS)
-        .contentMargins(.top, 12, for: .scrollContent)
-        .listSectionSpacing(16)
+        .contentMargins(.top, 8, for: .scrollContent)
+        .listSectionSpacing(short ? 8 : 16)
       #endif
       .onChange(of: session.selected) { _, index in
         if index != nil { proxy.scrollTo("part", anchor: .top) }
       }
-      .id("\(model.id)/\(system.id)/\(session.walkIndex ?? -1)")
+      .onChange(of: model.id) { _, _ in group = nil }
+      .onChange(of: system.id) { _, _ in group = nil }
+      .id("\(model.id)/\(system.id)/\(session.walkIndex ?? -1)/\(current.rawValue)")
     }
   }
 
-  private var modelHeader: some View {
+  // Pair adjacent entries on wide bottom inspectors without changing the
+  // authored reading order. Each half remains an independent button.
+  private func systemList(paired: Bool) -> some View {
+    let entries = model.systems.filter { $0.id != "overview" }
+    let starts = stride(from: 0, to: entries.count, by: paired ? 2 : 1)
+    return Section {
+      ForEach(Array(starts), id: \.self) { index in
+        HStack(spacing: 16) {
+          systemButton(entries[index])
+          if paired {
+            Divider().padding(.vertical, 4)
+            if index + 1 < entries.count {
+              systemButton(entries[index + 1])
+            } else {
+              Color.clear.frame(maxWidth: .infinity)
+            }
+          }
+        }
+        #if os(iOS)
+          .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
+        #endif
+      }
+    }
+  }
+
+  private func systemButton(_ entry: StudySystem) -> some View {
+    Button {
+      session.select(entry)
+    } label: {
+      HStack(spacing: 12) {
+        Image(systemName: entry.symbol)
+          .foregroundStyle(.tint).frame(width: 24).accessibilityHidden(true)
+        Text(entry.name).fixedSize(horizontal: false, vertical: true)
+        Spacer(minLength: 0)
+        if let page = entry.pg, !page.isEmpty, !typeSize.isAccessibilitySize {
+          Text(page).font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
+            .fixedSize()
+            .accessibilityLabel("Page " + page)
+        }
+        Image(systemName: "chevron.forward").font(.caption.bold())
+          .foregroundStyle(.tertiary).accessibilityHidden(true)
+      }
+      .multilineTextAlignment(.leading)
+      #if os(iOS)
+        .frame(minHeight: 44)
+      #else
+        .frame(minHeight: 28)
+      #endif
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityIdentifier("system." + entry.id)
+  }
+
+  private func partDetails(_ part: Part) -> some View {
+    Section {
+      VStack(alignment: .leading, spacing: 4) {
+        HStack {
+          Text(part.name).font(.title3.bold()).accessibilityAddTraits(.isHeader)
+          Spacer(minLength: 4)
+          Button {
+            session.inspect(nil)
+          } label: {
+            Label("Deselect", systemImage: "xmark.circle.fill")
+              .labelStyle(.iconOnly).symbolRenderingMode(.hierarchical)
+              .font(.title2).frame(width: 44, height: 44).contentShape(Rectangle())
+          }.buttonStyle(.plain).help("Deselect")
+        }
+        if !part.note.isEmpty { Text(part.note).textSelection(.enabled) }
+      }
+      .id("part")
+      if let screen = part.screen, system.id == "avionics" {
+        Button("Open " + screen.uppercased(), systemImage: "arrow.up.left.and.arrow.down.right") {
+          panel.displays.mfd = screen == "mfd"
+          panel.displays.expanded = true
+        }
+      } else {
+        Button("Focus on part", systemImage: "scope") {
+          session.orient(.original, focus: session.selected)
+        }
+      }
+      if let destination = model.systems.first(where: {
+        $0.id != system.id && $0.id != "overview" && part.sys.contains($0.id)
+      }) {
+        Button("Show " + destination.name, systemImage: destination.symbol) {
+          session.select(destination)
+        }
+      }
+    }
+  }
+
+  @ViewBuilder private var controlGroups: some View {
+    let groups = sections
+    let canFilter = groups.count >= 3 && panel.controls.count >= 12
+    let active = canFilter ? group.flatMap { groups.contains($0) ? $0 : nil } : nil
+    if canFilter {
+      Picker("Show", selection: Binding(get: { active }, set: { group = $0 })) {
+        Text("All controls").tag(String?.none)
+        ForEach(groups, id: \.self) { Text($0).tag(Optional($0)) }
+      }
+      .pickerStyle(.menu)
+      .accessibilityIdentifier("controlGroup")
+    }
+    ForEach(groups.filter { active == nil || active == $0 }, id: \.self) { title in
+      Section {
+        if title == "Start from" {
+          Menu {
+            controls(title)
+          } label: {
+            Label("Start from", systemImage: "play.circle")
+          }
+        } else if title == "GFC 700" || title == "KAP 140" {
+          LazyVGrid(columns: [GridItem(.adaptive(minimum: 76))]) {
+            controls(title)
+          }.buttonStyle(.bordered)
+        } else if title == "Pulled breakers" && active == nil {
+          DisclosureGroup(title, isExpanded: $breakersOpen) { controls(title) }
+        } else {
+          controls(title)
+        }
+      } header: {
+        if active == nil && title != "Pulled breakers" && title != "Start from"
+          && title != "Controls"
+        {
+          Text(title)
+        }
+      } footer: {
+        if title == "Pulled breakers" { Text("Turn a switch on to pull that breaker.") }
+      }
+    }
+  }
+
+  @ViewBuilder private var notes: some View {
+    summary
+    if let facts = system.facts, !facts.isEmpty {
+      Section("Key figures") {
+        ForEach(facts.indices, id: \.self) { i in
+          LabeledContent(facts[i][0], value: facts[i][1])
+        }
+      }
+    }
+    if let notes = system.notes, !notes.isEmpty {
+      Section("Reference notes") {
+        ForEach(notes.indices, id: \.self) { i in Text(notes[i]).textSelection(.enabled) }
+      }
+    }
+    Section {
+      EmptyView()
+    } footer: {
+      Text("Unofficial study aid. Use the POH or AFM and supplements for your aircraft.")
+    }
+  }
+
+  private func modelHeader(short: Bool) -> some View {
     let identity = VStack(alignment: .leading, spacing: 4) {
       Text(model.name).font(.title2.bold()).accessibilityAddTraits(.isHeader)
-      Text(model.sub).font(.subheadline).foregroundStyle(.secondary)
+      if !short || session.walkSteps.isEmpty {
+        Text(model.sub).font(.subheadline).foregroundStyle(.secondary)
+      }
     }
     .fixedSize(horizontal: false, vertical: true)
     let walk = Button {
@@ -157,7 +396,7 @@ struct Inspector: View {
     }
     .listRowBackground(Color.clear)
     #if os(iOS)
-      .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 4, trailing: 8))
+      .listRowInsets(EdgeInsets(top: short ? 0 : 8, leading: 8, bottom: short ? 0 : 4, trailing: 8))
     #endif
   }
 
@@ -172,7 +411,7 @@ struct Inspector: View {
           .font(.callout)
       }
     } header: {
-      if system.id != "overview" && model.category != "Engines" { Text(system.name) }
+      if pages.count > 1 { Text(system.id == "overview" ? model.name : system.name) }
     } footer: {
       if let ref = system.ref {
         Text(ref)
@@ -191,13 +430,33 @@ struct Inspector: View {
   }
 }
 
+private struct AlertSection: View {
+  let panel: InspectorValues
+  var body: some View {
+    if !panel.alerts.isEmpty {
+      Section("Alerts") {
+        ForEach(Array(panel.alerts.enumerated()), id: \.offset) { _, alert in
+          Label(
+            alert[1],
+            systemImage: alert[0] == "a" ? "info.circle" : "exclamationmark.triangle.fill"
+          )
+          .font(.callout.bold())
+          .foregroundStyle(
+            alert[0] == "w" ? Color.red : alert[0] == "c" ? Color.orange : Color.primary)
+        }
+      }
+    }
+  }
+}
+
 private struct FlightSections: View {
   let panel: InspectorValues
   let cirrus: Bool
   var body: some View {
     if let flight = panel.flight {
-      Section(cirrus ? "Perspective+" : "G1000") {
-        FlightPanel(flight: flight, displays: panel.displays)
+      Section {
+        FlightPanel(
+          flight: flight, displays: panel.displays, family: cirrus ? "Perspective+" : "G1000")
       }
     }
     if let buses = panel.buses, !buses.isEmpty {
@@ -208,9 +467,14 @@ private struct FlightSections: View {
 
 private struct ReadingSection: View {
   let panel: InspectorValues
-  @State private var showReadings = true
+  @State private var showReadings: Bool
+  init(panel: InspectorValues, showReadings: Bool = true) {
+    self.panel = panel
+    _showReadings = State(initialValue: showReadings)
+  }
   @State private var capacity = 2
   @ScaledMetric(relativeTo: .subheadline) private var columnWidth = 124.0
+  @ScaledMetric(relativeTo: .subheadline) private var compactWidth = 88.0
 
   // Balance short rows on wide inspectors. Only a change of width or type
   // size should alter the column count as live readings change.
@@ -224,6 +488,7 @@ private struct ReadingSection: View {
 
   var body: some View {
     if !panel.readings.isEmpty {
+      let minimum = panel.readings.count == 3 ? compactWidth : columnWidth
       Section {
         DisclosureGroup(isExpanded: $showReadings) {
           LazyVGrid(columns: columns, alignment: .leading, spacing: 16) {
@@ -231,7 +496,7 @@ private struct ReadingSection: View {
             ForEach(Array(panel.readings.enumerated()), id: \.offset) { _, pair in
               VStack(alignment: .leading, spacing: 4) {
                 Text(pair[0]).font(.subheadline).foregroundStyle(.secondary)
-                Text(pair[1]).font(.headline).monospacedDigit()
+                Text(pair[1]).font(.body.weight(.semibold)).monospacedDigit()
               }
               .fixedSize(horizontal: false, vertical: true)
               .accessibilityElement(children: .combine)
@@ -239,7 +504,7 @@ private struct ReadingSection: View {
           }
           .padding(.vertical, 8)
           .onGeometryChange(for: Int.self) { geometry in
-            max(1, Int((geometry.size.width + 12) / (columnWidth + 12)))
+            max(1, Int((geometry.size.width + 12) / (minimum + 12)))
           } action: {
             capacity = $0
           }
@@ -265,6 +530,16 @@ private struct ControlRow: View {
     #else
       standardControl
     #endif
+  }
+
+  // Preserve the coarse slider while allowing precise instrument settings.
+  private var increment: Double? {
+    switch control.id {
+    case "fs:hdgBug", "fs:crs": 1
+    case "fs:selAlt": 100
+    case "baro", "kollsman": 0.01
+    default: nil
+    }
   }
 
   @ViewBuilder private var standardControl: some View {
@@ -296,8 +571,17 @@ private struct ControlRow: View {
         : value.formatted(.number.precision(.fractionLength(precision)))
       VStack {
         LabeledContent(control.label, value: formatted).monospacedDigit()
-        Slider(value: Binding(get: { value }, set: send), in: (control.min ?? 0)...maximum)
-          .accessibilityLabel(control.label).accessibilityValue(formatted)
+        let range = (control.min ?? 0)...maximum
+        let binding = Binding(get: { value }, set: send)
+        HStack(spacing: 16) {
+          Slider(value: binding, in: range)
+            .accessibilityLabel(control.label).accessibilityValue(formatted)
+          if let step = increment {
+            Stepper(control.label, value: binding, in: range, step: step)
+              .labelsHidden().fixedSize()
+              .accessibilityValue(formatted)
+          }
+        }
       }
     }
   }
@@ -330,7 +614,7 @@ private struct ControlRow: View {
         title.frame = CGRect(x: 0, y: bounds.height - height, width: half, height: height)
         number.frame = CGRect(x: half, y: bounds.height - height, width: half, height: height)
         slider.frame = CGRect(
-          x: half, y: 0, width: half, height: slider.intrinsicContentSize.height)
+          x: 0, y: 0, width: bounds.width, height: slider.intrinsicContentSize.height)
       }
     }
 
@@ -369,35 +653,76 @@ private struct WalkPanel: View {
   let session: StudySession
   let steps: [WalkStep]
   let step: WalkStep
+
+  private var stationMenu: some View {
+    let starts = steps.indices.filter { $0 == 0 || steps[$0 - 1].title != steps[$0].title }
+    let current = starts.last { $0 <= (session.walkIndex ?? 0) } ?? 0
+    let position = (starts.firstIndex(of: current) ?? 0) + 1
+    let selected = Binding<Int>(get: { current }, set: { session.walk(to: $0) })
+    return Menu {
+      Picker("Station", selection: selected) {
+        ForEach(starts, id: \.self) { i in Text(steps[i].title).tag(i) }
+      }
+      .pickerStyle(.inline)
+    } label: {
+      HStack(spacing: 12) {
+        Image(systemName: "mappin.and.ellipse")
+        VStack(alignment: .leading, spacing: 2) {
+          Text("Station \(position) of \(starts.count)").font(.caption).foregroundStyle(.secondary)
+          Text(step.title).font(.headline).multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        Spacer(minLength: 0)
+        Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold))
+      }
+      .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+      .contentShape(Rectangle())
+    }
+    #if os(macOS)
+      .menuStyle(.borderlessButton)
+    #endif
+    .menuIndicator(.hidden)
+    .accessibilityLabel("Station")
+    .accessibilityValue("\(step.title), \(position) of \(starts.count)")
+    .accessibilityIdentifier("walkStation")
+  }
+
   var body: some View {
     Section {
-      Picker(
-        "Station",
-        selection: Binding(
-          get: { step.title },
-          set: { title in
-            session.walk(to: steps.firstIndex { $0.title == title })
-          })
-      ) {
-        ForEach(
-          steps.indices.filter { $0 == 0 || steps[$0 - 1].title != steps[$0].title }, id: \.self
-        ) { i in
-          Text(steps[i].title).tag(steps[i].title)
+      stationMenu
+      VStack(alignment: .leading, spacing: 8) {
+        if step.technique == true {
+          Text("Technique").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+        }
+        Text(step.text).font(.title3.bold()).accessibilityAddTraits(.isHeader)
+        Text(step.standard).font(.body.weight(.medium))
+      }
+      .padding(.vertical, 8)
+      .textSelection(.enabled)
+      if let warning = step.warning {
+        VStack(alignment: .leading, spacing: 6) {
+          HStack(spacing: 6) {
+            Image(systemName: "exclamationmark.triangle.fill")
+              .foregroundStyle(.orange).accessibilityHidden(true)
+            Text("Warning").font(.headline)
+          }
+          Text(warning)
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
+      }
+      if let note = step.stationNote { explanation("Station note", note) }
+      if let detail = step.steps {
+        ForEach(detail.indices, id: \.self) { i in
+          HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text("\(i + 1).").monospacedDigit().foregroundStyle(.secondary)
+            Text(detail[i])
+          }
+          .accessibilityElement(children: .combine)
         }
       }
-      VStack(alignment: .leading, spacing: 8) {
-        Text(step.text).font(.title3.bold()).accessibilityAddTraits(.isHeader)
-        Text(step.standard)
-      }
-      .padding(.vertical, 4)
-      .textSelection(.enabled)
-      if let warning = step.warning { Label(warning, systemImage: "exclamationmark.triangle") }
-      if let note = step.stationNote { Text(note) }
-      if let detail = step.steps { ForEach(detail.indices, id: \.self) { Text(detail[$0]) } }
-      if let note = step.note { Text(note) }
-      if let why = step.why { Text(why).foregroundStyle(.secondary) }
-    } header: {
-      Text(step.technique == true ? "Technique" : "Study walk")
+      if let note = step.note { explanation("Note", note) }
+      if let why = step.why { explanation("Why it matters", why) }
     } footer: {
       VStack(alignment: .leading, spacing: 8) {
         Text(step.ref)
@@ -407,46 +732,100 @@ private struct WalkPanel: View {
       }
     }
   }
+
+  private func explanation(_ title: String, _ text: String) -> some View {
+    VStack(alignment: .leading, spacing: 4) {
+      Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+      Text(text).font(.callout)
+    }
+    .padding(.vertical, 4)
+    .textSelection(.enabled)
+  }
 }
 
 struct PartIndex: View {
   let session: StudySession
   @Environment(\.dismiss) private var dismiss
   @State private var search = ""
-  private var matches: [Int] {
-    guard let parts = session.assets?.assembly.parts, let system = session.system else { return [] }
-    var seen = Set<String>()
-    return parts.indices.filter { i in
-      let p = parts[i]
-      guard p.visible(equipped: session.equipped), !p.name.isEmpty else { return false }
-      let matches =
-        search.isEmpty
-        ? system.id == "overview" || p.sys.contains(system.id)
-        : p.name.localizedStandardContains(search) || p.note.localizedStandardContains(search)
-      return matches && seen.insert(p.name).inserted
-    }.sorted { parts[$0].name.localizedStandardCompare(parts[$1].name) == .orderedAscending }
+
+  private struct Entry: Hashable {
+    let name, note: String
   }
-  var body: some View {
-    let indices = matches
-    List(indices, id: \.self) { i in
-      if let part = session.assets?.assembly.parts[i] {
-        Button {
-          if session.step != nil { session.walk(to: nil) }
-          session.inspect(i, focus: true)
-          dismiss()
-        } label: {
-          VStack(alignment: .leading, spacing: 4) {
-            Text(part.name).font(.headline)
-            if !part.note.isEmpty {
-              Text(part.note).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
-            }
-          }
-          .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-          .contentShape(Rectangle())
-        }.buttonStyle(.plain)
+
+  // Several meshes can describe one part. Keep separate entries for distinct
+  // notes, e.g. individual wing stations and the IO-390's four crankpins.
+  private func matches(_ parts: [Part], query: String, system: String) -> (
+    first: [Int], more: [Int]
+  ) {
+    let browsing = query.isEmpty
+    let selected = session.selected
+    let equipped = session.equipped
+    func local(_ i: Int) -> Bool { system == "overview" || parts[i].sys.contains(system) }
+    func priority(_ i: Int) -> Int { i == selected ? 2 : local(i) ? 1 : 0 }
+    var entries = [Entry: Int]()
+    for i in parts.indices {
+      let p = parts[i]
+      guard p.visible(equipped: equipped), !p.name.isEmpty else { continue }
+      let key = Entry(name: p.name, note: p.note)
+      if let prior = entries[key], priority(prior) >= priority(i) { continue }
+      entries[key] = i
+    }
+    var first = [Int]()
+    var more = [Int]()
+    for i in entries.values {
+      let p = parts[i]
+      if browsing ? local(i) : p.name.localizedStandardContains(query) {
+        first.append(i)
+      } else if browsing || p.note.localizedStandardContains(query) {
+        more.append(i)
       }
     }
-    .overlay { if indices.isEmpty { ContentUnavailableView.search(text: search) } }
+    func order(_ i: Int, _ j: Int) -> Bool {
+      if local(i) != local(j) { return local(i) }
+      let comparison = parts[i].name.localizedStandardCompare(parts[j].name)
+      return comparison == .orderedSame ? i < j : comparison == .orderedAscending
+    }
+    return (first.sorted(by: order), more.sorted(by: order))
+  }
+
+  var body: some View {
+    let parts = session.assets?.assembly.parts ?? []
+    let system = session.system
+    let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+    let results = matches(parts, query: query, system: system?.id ?? "overview")
+    let title = system?.id == "overview" ? "All parts" : (system?.name ?? "Parts")
+    List {
+      if !results.first.isEmpty {
+        Section(query.isEmpty ? title : "Part names") {
+          ForEach(results.first, id: \.self) { i in
+            row(parts[i], index: i, showSystem: !query.isEmpty || system?.id == "overview")
+          }
+        }
+      }
+      if !results.more.isEmpty {
+        Section(query.isEmpty ? "Other systems" : "Notes") {
+          ForEach(results.more, id: \.self) { i in
+            row(parts[i], index: i, showSystem: true, noteMatch: query)
+          }
+        }
+      }
+    }
+    .overlay {
+      if results.first.isEmpty && results.more.isEmpty {
+        if query.isEmpty {
+          ContentUnavailableView("No parts to inspect", systemImage: "cube")
+        } else {
+          ContentUnavailableView {
+            Label("No matching parts", systemImage: "magnifyingglass")
+          } description: {
+            Text("Try a different name or a word from the notes.")
+          } actions: {
+            Button("Clear search") { search = "" }.buttonStyle(.bordered)
+          }
+          .accessibilityIdentifier("emptyPartResults")
+        }
+      }
+    }
     .searchable(text: $search, prompt: "Search all parts and notes")
     .navigationTitle("Find a part")
     #if os(iOS)
@@ -458,6 +837,54 @@ struct PartIndex: View {
       }
     }
   }
+
+  private func systemName(for part: Part) -> String? {
+    if let current = session.system, part.sys.contains(current.id) { return current.name }
+    return session.model?.systems.first { part.sys.contains($0.id) }?.name
+  }
+
+  private func row(_ part: Part, index: Int, showSystem: Bool, noteMatch: String = "") -> some View
+  {
+    let selected = session.selected == index
+    return Button {
+      if session.step != nil { session.walk(to: nil) }
+      session.inspect(index, focus: true)
+      dismiss()
+    } label: {
+      HStack(spacing: 12) {
+        VStack(alignment: .leading, spacing: 4) {
+          Text(part.name).font(.headline)
+          if showSystem, let name = systemName(for: part) {
+            Text(name).font(.caption.weight(.medium)).foregroundStyle(.tint)
+          }
+          if !part.note.isEmpty {
+            note(part.note, matching: noteMatch)
+              .font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+          }
+        }
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        if selected {
+          Image(systemName: "checkmark").foregroundStyle(.tint).accessibilityHidden(true)
+        }
+      }
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityAddTraits(selected ? .isSelected : [])
+    .accessibilityHint("Focus on this part in the model.")
+  }
+
+  // A hit can be far beyond the first two lines of the original note.
+  private func note(_ text: String, matching query: String) -> Text {
+    guard !query.isEmpty, let match = text.localizedStandardRange(of: query) else {
+      return Text(text)
+    }
+    let start =
+      text.index(match.lowerBound, offsetBy: -20, limitedBy: text.startIndex) ?? text.startIndex
+    let prefix = (start == text.startIndex ? "" : "…") + String(text[start..<match.lowerBound])
+    let hit = Text(String(text[match])).bold().foregroundStyle(.primary)
+    return Text("\(prefix)\(hit)\(String(text[match.upperBound...]))")
+  }
 }
 
 struct Guide: View {
@@ -467,7 +894,8 @@ struct Guide: View {
       Section("Study in 3D") {
         #if os(macOS)
           Label(
-            "Choose a model in the sidebar and a system in the toolbar.", systemImage: "airplane")
+            "Choose a model in the sidebar. Open a system from Overview or the toolbar.",
+            systemImage: "airplane")
           Label(
             "Drag to orbit. Shift-drag or scroll with two fingers to pan. Pinch or use the mouse wheel to zoom. Double-click to reset.",
             systemImage: "hand.draw")
@@ -476,7 +904,7 @@ struct Guide: View {
             systemImage: "magnifyingglass")
         #else
           Label(
-            "Choose a model in the library. Tap its title to switch systems.",
+            "Choose a model in the library. Open a system from Overview or tap the title to switch systems.",
             systemImage: "airplane"
           )
           Label(
@@ -492,6 +920,18 @@ struct Guide: View {
         Label(
           "Hide the inspector for a larger view. Switch positions are retained while the window is open.",
           systemImage: "arrow.up.left.and.arrow.down.right")
+      }
+      Section("Inspector") {
+        Label("Return to the systems list with the back arrow.", systemImage: "chevron.backward")
+        Label(
+          "Live shows the instruments. Tap a cockpit display to enlarge it.",
+          systemImage: "gauge.with.dots.needle.67percent")
+        Label(
+          "Choose Controls to try a setting or a failure. Use Show to filter longer lists.",
+          systemImage: "slider.horizontal.3")
+        Label(
+          "Open Notes for the system description, key figures and references.",
+          systemImage: "book")
       }
       Section("About the models") {
         Text(

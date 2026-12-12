@@ -18,6 +18,7 @@ extension EnvironmentValues {
 struct FlightPanel: View {
   let flight: FlightInstruments
   let displays: CockpitDisplays
+  let family: String
 
   @Environment(\.instrumentPanelSize) private var size
   @Environment(\.dynamicTypeSize) private var typeSize
@@ -27,7 +28,7 @@ struct FlightPanel: View {
     // column so the entire compass and softkey row stay in view.
     if let size, size.width >= 680, !typeSize.isAccessibilitySize, flight.gdu != nil {
       HStack(spacing: 24) {
-        face.frame(width: min(size.width - 360, max(280, (size.height - 92) * 4 / 3)))
+        face.frame(width: min(size.width - 360, max(280, (size.height - 62) * 4 / 3)))
         VStack(spacing: 16) {
           controls
           powerStatus
@@ -39,7 +40,7 @@ struct FlightPanel: View {
       if flight.gdu != nil {
         VStack(spacing: 10) {
           controls
-          face.frame(maxWidth: size.map { max(232, ($0.height - 128) * 4 / 3) })
+          face.frame(maxWidth: size.map { max(208, ($0.height - 88) * 4 / 3) })
           powerStatus
         }
         .padding(.vertical, 4)
@@ -55,7 +56,11 @@ struct FlightPanel: View {
   private var controls: some View {
     HStack {
       if flight.singleDisplay != true {
-        DisplayPicker(displays: displays)
+        if !typeSize.isAccessibilitySize {
+          Text(family).font(.subheadline.weight(.semibold)).lineLimit(1)
+            .minimumScaleFactor(0.8).layoutPriority(1)
+        }
+        DisplayPicker(displays: displays).frame(minWidth: 112)
       } else {
         Text("Primary flight display").font(.subheadline)
         Spacer()
@@ -63,7 +68,7 @@ struct FlightPanel: View {
       Button("Enlarge display", systemImage: "arrow.up.left.and.arrow.down.right") {
         displays.expanded = true
       }.labelStyle(.iconOnly).buttonStyle(.borderless)
-        .frame(minWidth: 36, minHeight: 36).help("Enlarge display")
+        .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle()).help("Enlarge display")
     }
   }
 

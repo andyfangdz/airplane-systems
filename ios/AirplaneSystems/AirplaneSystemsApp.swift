@@ -174,11 +174,11 @@ struct StudyWindow: View {
     .onChange(of: reduceMotion) { _, enabled in
       if enabled { session.paused = true }
     }
-    .sheet(item: $sheet, onDismiss: { search = "" }) { sheet in
+    .sheet(item: $sheet) { sheet in
       NavigationStack {
         switch sheet {
         case .library:
-          library.toolbar {
+          library.onDisappear { search = "" }.toolbar {
             ToolbarItem(placement: .confirmationAction) { Button("Done") { self.sheet = nil } }
           }
         case .parts: PartIndex(session: session)
@@ -254,6 +254,7 @@ private struct Workspace: View {
   let model: StudyModel
   let system: StudySystem
   @Binding var sheet: StudySheet?
+  @State private var page: InspectorPage = .study
   @Environment(\.colorScheme) private var colors
   #if os(iOS)
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -299,7 +300,7 @@ private struct Workspace: View {
         .frame(minWidth: 340, minHeight: 360)
         .navigationTitle(model.name)
         .inspector(isPresented: $session.inspector) {
-          Inspector(session: session, model: model, system: system)
+          Inspector(session: session, model: model, system: system, page: $page)
             .formStyle(.grouped)
             .inspectorColumnWidth(min: 280, ideal: 340, max: 520)
         }
@@ -348,13 +349,8 @@ private struct Workspace: View {
             .frame(width: layout.stageWidth, height: layout.stageHeight)
             .clipped()
           if session.inspector {
-            Inspector(session: session, model: model, system: system)
+            Inspector(session: session, model: model, system: system, page: $page)
               .frame(maxWidth: .infinity, maxHeight: .infinity)
-              .environment(
-                \.instrumentPanelSize,
-                layout.sideBySide
-                  ? CGSize(width: size.width - layout.stageWidth, height: size.height)
-                  : CGSize(width: size.width, height: size.height - layout.stageHeight))
               .scrollContentBackground(.hidden)
               .background {
                 UnevenRoundedRectangle(
@@ -381,7 +377,7 @@ private struct Workspace: View {
                   if entry.id == system.id && session.step == nil {
                     Label(entry.name, systemImage: "checkmark")
                   } else {
-                    Text(entry.name)
+                    Label(entry.name, systemImage: entry.symbol)
                   }
                 }
               }
@@ -442,7 +438,7 @@ private struct Workspace: View {
     if model.category != "Flight data" && model.category != "Maneuvers" {
       let isolate = model.category == "Engines" && system.id != "overview"
       Button(
-        isolate ? "Isolate group" : "X-ray",
+        isolate ? "Isolate" : "X-ray",
         systemImage: session.xray ? "square.stack.3d.up.fill" : "square.stack.3d.up"
       ) {
         session.xray.toggle()
@@ -451,16 +447,15 @@ private struct Workspace: View {
       .accessibilityValue(session.xray ? "On" : "Off")
       .accessibilityIdentifier("xray")
       .accessibilityAddTraits(session.xray ? .isSelected : [])
+      .accessibilityLabel(isolate ? "Isolate group" : "X-ray")
       .help(isolate ? "Isolate group" : "X-ray")
       Spacer(minLength: 0)
     }
-    Button("Find a part", systemImage: "magnifyingglass") { sheet = .parts }
-      .disabled(session.assets == nil).help("Find a part")
+    Button("Find", systemImage: "magnifyingglass") { sheet = .parts }
+      .accessibilityLabel("Find a part").disabled(session.assets == nil).help("Find a part")
     Spacer(minLength: 0)
-    Divider().frame(height: 20)
-    Spacer(minLength: 0)
-    Button("Reset view", systemImage: "viewfinder") { session.orient(.original) }
-      .help("Reset view")
+    Button("Reset", systemImage: "viewfinder") { session.orient(.original) }
+      .accessibilityLabel("Reset view").help("Reset view")
       #if os(iOS)
         .keyboardShortcut("0")
       #endif
@@ -471,7 +466,7 @@ private struct Workspace: View {
     let last = index + 1 == count
     return HStack(spacing: 0) {
       Button("Previous", systemImage: "chevron.backward") { session.walk(to: index - 1) }
-        .disabled(index == 0).help("Previous")
+        .accessibilityLabel("Previous").disabled(index == 0).help("Previous")
       VStack(spacing: 4) {
         Text("\(index + 1) of \(count)").font(.caption.weight(.semibold)).monospacedDigit()
           .lineLimit(1).minimumScaleFactor(0.75)
@@ -483,6 +478,7 @@ private struct Workspace: View {
         session.walk(to: index + 1)
       }
       .foregroundStyle(.tint)
+      .accessibilityLabel(last ? "Finish" : "Next")
       .help(last ? "Finish" : "Next")
       Divider().frame(height: 20)
     }
@@ -547,19 +543,18 @@ private struct Workspace: View {
                 #endif
             }
           } label: {
-            Label("Camera angle", systemImage: "camera.rotate")
+            Label("Views", systemImage: "rotate.3d")
               .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
-          }.help("Camera angle")
+          }.accessibilityLabel("Camera angle").help("Camera angle")
         }
         .padding(.horizontal, 8)
-        .frame(maxWidth: 256, minHeight: 48)
+        .labelStyle(StudyToolLabel(walking: session.step != nil))
+        .frame(maxWidth: session.step != nil ? 256 : 332, minHeight: 48)
         .modifier(StudyBar())
       }
       .labelStyle(.iconOnly)
       .buttonStyle(StudyButtonStyle())
-      #if os(iOS)
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-      #else
+      #if os(macOS)
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
       #endif
@@ -567,7 +562,34 @@ private struct Workspace: View {
       .padding(.bottom, 16)
     }
     .background(StudyBackdrop(colors).color)
+    .onChange(of: model.id) { _, _ in page = .study }
+    .onChange(of: system.id) { _, _ in page = .study }
     .sheet(isPresented: $displays.expanded) { DisplayViewer(displays: displays) }
+  }
+}
+
+private struct StudyToolLabel: LabelStyle {
+  let walking: Bool
+  @Environment(\.dynamicTypeSize) private var size
+
+  @ViewBuilder func makeBody(configuration: Configuration) -> some View {
+    if walking || size.isAccessibilitySize {
+      configuration.icon
+    } else {
+      #if os(macOS)
+        HStack(spacing: 6) {
+          configuration.icon
+          configuration.title
+        }
+        .lineLimit(1)
+      #else
+        VStack(spacing: 2) {
+          configuration.icon.font(.callout.weight(.medium))
+          configuration.title.font(.caption2.weight(.semibold))
+            .lineLimit(1).minimumScaleFactor(0.8)
+        }
+      #endif
+    }
   }
 }
 

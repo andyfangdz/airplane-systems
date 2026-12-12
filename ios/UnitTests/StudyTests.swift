@@ -194,6 +194,8 @@ final class StudyTests: XCTestCase {
     orbit.reset(for: study, system: drives, assets: assets)
     XCTAssertLessThan(simd_length(orbit.target - isolated.target - shift), 0.0001)
     XCTAssertEqual(orbit.distance, isolated.distance, accuracy: 0.0001)
+    study.viewState.orbit = orbit
+    study.viewState.revision = study.cameraRevision
     study.inspect(index, focus: true)
     orbit.reset(for: study, system: drives, assets: assets)
     XCTAssertEqual(orbit.target, Point3(point: parts[index].center) + shift)
@@ -201,6 +203,10 @@ final class StudyTests: XCTestCase {
     XCTAssertEqual(study.focused, index)
     orbit.reset(for: study, system: drives, assets: assets)
     XCTAssertEqual(orbit.target, Point3(point: parts[index].center))
+    study.inspect(nil)
+    // The group moved back during focus. Metal needs to reframe it rather
+    // than restore the stale exploded view.
+    XCTAssertNotEqual(study.viewState.revision, study.cameraRevision)
   }
 
   func testDisplaySamplesThreeDistinctCrankPosesPerTickAcrossWrap() throws {
@@ -357,9 +363,23 @@ final class StudyTests: XCTestCase {
     study.update(key: "cb:AV1:PFD", value: 1)
     XCTAssertEqual(study.snapshot.readings.first { $0[0] == "PFD" }?.last, "Off")
     let part = try XCTUnwrap(assets.assembly.parts.firstIndex { !$0.name.isEmpty })
-    study.inspect(part, focus: true)
     let state = study.viewState
-    state.orbit.reset(for: study, system: electrical, assets: assets)
+    func applyCamera() {
+      state.orbit.reset(for: study, system: electrical, assets: assets)
+      state.revision = study.cameraRevision
+    }
+    study.orient(.side)
+    applyCamera()
+    state.orbit.zoom(by: 1.5)
+    state.orbit.pan(-16, 12, height: 400)
+    let systemView = state.orbit
+    // A manual close-up followed by a search should retain one return view.
+    let other = try XCTUnwrap(assets.assembly.parts.lastIndex { !$0.name.isEmpty })
+    study.inspect(other)
+    study.orient(.original, focus: other)
+    applyCamera()
+    study.inspect(part, focus: true)
+    applyCamera()
     state.orbit.zoom(by: 2)
     state.orbit.yaw += 0.3
     state.orbit.pan(12, -8, height: 400)
@@ -383,16 +403,42 @@ final class StudyTests: XCTestCase {
       XCTAssertEqual(study.model?.id, model.id)
       XCTAssertEqual(study.snapshot, readings)
     }
+    study.inspector = false
     study.resumeWalk()
+    XCTAssertTrue(study.inspector)
+    study.inspector = false
+    study.walk(to: 1)
+    XCTAssertFalse(study.inspector)
+    study.walk(to: 0)
+    XCTAssertFalse(study.inspector)
+    study.inspector = true
     study.walk(to: 3)
     state.orbit.zoom(by: 3)
     study.walk(to: nil)
+    XCTAssertFalse(study.inspector)
     XCTAssertEqual(state.orbit.zoomScale, before.zoomScale)
     XCTAssertEqual(study.selected, part)
     XCTAssertEqual(study.focused, part)
     XCTAssertEqual(state.orbit.target, before.target)
+    let aspect = state.orbit.aspect
     study.inspect(nil)
     XCTAssertNil(study.focused)
+    XCTAssertEqual(study.camera, .side)
+    XCTAssertEqual(state.revision, study.cameraRevision)
+    XCTAssertEqual(state.orbit.aspect, aspect)
+    XCTAssertEqual(state.orbit.target, systemView.target)
+    XCTAssertEqual(state.orbit.zoomScale, systemView.zoomScale)
+    XCTAssertEqual(state.orbit.yaw, systemView.yaw)
+    // An explicit reset while focused discards the return point.
+    study.inspect(part, focus: true)
+    applyCamera()
+    study.orient(.original)
+    applyCamera()
+    let reset = state.orbit
+    study.inspect(nil)
+    XCTAssertEqual(study.camera, .original)
+    XCTAssertEqual(state.orbit.target, reset.target)
+    XCTAssertEqual(state.orbit.zoomScale, reset.zoomScale)
     study.resumeWalk()
     XCTAssertEqual(study.walkIndex, 3)
     study.walk(to: nil)

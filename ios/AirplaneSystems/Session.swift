@@ -21,6 +21,8 @@ import SwiftUI
   private(set) var note: String?
   private(set) var buses: [BusReading]?
   private(set) var flight: FlightInstruments?
+  // Page layout depends on the presence of a diagram, never on its live values.
+  private(set) var hasDisplay = false
   let displays = CockpitDisplays()
 
   func apply(_ frame: Snapshot) {
@@ -34,6 +36,8 @@ import SwiftUI
     if readings != frame.readings { readings = frame.readings }
     if alerts != frame.alerts { alerts = frame.alerts }
     if note != frame.note { note = frame.note }
+    let showsDisplay = frame.flight != nil || frame.buses?.isEmpty == false
+    if hasDisplay != showsDisplay { hasDisplay = showsDisplay }
     if buses != frame.buses { buses = frame.buses }
     if flight != frame.flight { flight = frame.flight }
   }
@@ -86,8 +90,10 @@ import SwiftUI
   @ObservationIgnored private var engines: EngineLibrary?
   // The scene owns the camera. UIKit may replace the Metal view while folding.
   @ObservationIgnored let viewState = CameraState()
+  private typealias CameraPosition = (mode: CameraMode, orbit: Orbit?)
+  @ObservationIgnored private var beforeFocus: CameraPosition?
   @ObservationIgnored private var savedView:
-    (orbit: Orbit, selected: Int?, focused: Int?, xray: Bool, camera: CameraMode)?
+    (position: CameraPosition, selected: Int?, focused: Int?, xray: Bool, inspector: Bool)?
   private(set) var equipped = true
   private(set) var walkSteps: [WalkStep] = []
   private var progressKey: String {
@@ -153,13 +159,44 @@ import SwiftUI
 
   func inspect(_ index: Int?, focus: Bool = false) {
     if let index, assets?.assembly.parts.indices.contains(index) != true { return }
-    if index != selected { focused = nil }
+    if index != selected, index == nil || !focus, let beforeFocus {
+      restore(beforeFocus)
+      self.beforeFocus = nil
+      focused = nil
+    }
     selected = index
-    if index != nil { inspector = true }
-    if focus { orient(.original, focus: index) }
+    if let index {
+      inspector = true
+      if focus { orient(.original, focus: index) }
+    }
+  }
+
+  // If Metal hasn't applied a pending camera command yet, the current orbit
+  // still belongs to the previous view. Reapply the command on return.
+  private var cameraPosition: CameraPosition {
+    (camera, viewState.revision == cameraRevision ? viewState.orbit : nil)
+  }
+
+  private func restore(_ position: CameraPosition) {
+    camera = position.mode
+    cameraRevision += 1
+    if var orbit = position.orbit {
+      orbit.aspect = viewState.orbit.aspect
+      viewState.orbit = orbit
+      viewState.revision = cameraRevision
+    }
   }
 
   func orient(_ mode: CameraMode, focus: Int? = nil) {
+    // Repeated searches and temporary walk poses share one return point.
+    // A deliberate change of camera outside the walk replaces it.
+    if walkIndex == nil {
+      if focus == nil {
+        beforeFocus = nil
+      } else if beforeFocus == nil {
+        beforeFocus = cameraPosition
+      }
+    }
     camera = mode
     focused = focus
     cameraRevision += 1
@@ -174,25 +211,24 @@ import SwiftUI
   func walk(to index: Int?) {
     guard assets != nil else { return }
     if let index, walkSteps.indices.contains(index) {
-      if walkIndex == nil { savedView = (viewState.orbit, selected, focused, xray, camera) }
+      if walkIndex == nil {
+        savedView = (cameraPosition, selected, focused, xray, inspector)
+        inspector = true
+      }
       defaults.set(index, forKey: progressKey)
       selected = nil
       walkIndex = index
-      inspector = true
       xray = true
       orient(.original)
     } else {
       if index != nil { defaults.removeObject(forKey: progressKey) }
       walkIndex = nil
       if let savedView {
-        let aspect = viewState.orbit.aspect
-        viewState.orbit = savedView.orbit
-        viewState.orbit.aspect = aspect
-        viewState.revision = cameraRevision
+        restore(savedView.position)
         selected = savedView.selected
         focused = savedView.focused
         xray = savedView.xray
-        camera = savedView.camera
+        inspector = savedView.inspector
         self.savedView = nil
       }
     }
@@ -243,6 +279,8 @@ import SwiftUI
         if key == "explode", model.category == "Engines", system.id != "overview",
           next.motion["explode"] != motion["explode"]
         {
+          // The old group framing would now center the wrong position.
+          beforeFocus?.orbit = nil
           orient(camera, focus: focused == selected ? focused : nil)
         }
         publish(

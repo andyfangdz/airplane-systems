@@ -2,6 +2,22 @@
 
 Tested December 11, 2026 on Apple silicon using Xcode 27.2 (27B52), the iOS 27.2 SDK, the Metal toolchain and iOS 27.2 simulators. The starting point was the Linux port at `2c73961` based on `c054393`. The [build and test instructions](README.md) include the screenshot comparison workflow.
 
+## Study navigation
+
+Reviewed December 12, 2026 with Xcode 27.2. The [Mac release](Validation/navigation-mac.png) and [iPhone 18 Pro overview](Validation/navigation-home.jpg) show the SR20 systems in study order. [Flight controls](Validation/navigation-pitch.jpg) puts the three readings in one row above the sliders. The Falcon 6X opens directly to its controls because that model has no instrument readings.
+
+On the [iPhone Duo outer display](Validation/navigation-duo.jpg), the SR22T preview kept the compass and softkey row in view in both appearances. The C172S UI tests switched between PFD and MFD, opened and zoomed the display, changed the heading bug by one degree and checked that the value survived switching control groups. These checks used Simulator. The physical Duo was unavailable.
+
+On the [13-inch iPad Pro](Validation/navigation-ipad.jpg), all 15 SR20 systems fit in two columns in portrait. The [C172S avionics page](Validation/navigation-ipad-live.jpg) shows the display and readings side by side. On the 11-inch iPad Pro, resizing from 834 × 1,210 to 375 × 768 and 375 × 486 points preserved the selected part, zoom and paused state. After deselecting the part in the [short window](Validation/navigation-window.jpg), the test could open Flight controls and reach the pitch slider. The inspector uses a single column and initially collapses the readings in that space.
+
+All seven applicable iPhone UI tests passed. They covered part search and rotation, switching studies, recovering from an empty library search, adjusting a slider and reopening the inspector, switching preflight stations and the two avionics workflows. The resize test runs on iPad.
+
+The Mac and iPhone hosted suites passed 13 and 14 tests respectively, including the Metal sweep of all 165 views. The camera tests now cover successive part searches, returning from a walk while focused on a part, preserving a hidden inspector and reframing a moved engine group. The offline check exercised all 20 models, 1,276 control changes and 1,818 display pages.
+
+The Mac Debug test rendered 50 offscreen orbit frames per model at 1280 × 960. Median time through GPU completion was 3.26 ms for the SR22T and 2.97 ms for the IO-390. The 95th percentiles were 9.19 and 7.97 ms respectively. This test excludes SwiftUI layout and presentation to the display, so it cannot establish the interactive frame rate.
+
+The first repository run timed out on one IO-390 test during concurrent builds. All 45 tests in that file passed in isolation. The full `npm run check` rerun passed 5,502 unit tests, 141 compiled React tests and 99 trusted-preview tests. All 33 offline deployment tests passed separately.
+
 ## Mini G1000 and Perspective+
 
 On December 12, 2026, the C172S Avionics view ran in the [Mac Release app](Validation/g1000-mac.png) and on [iPhone 18 Pro Simulator](Validation/g1000-iphone.jpg). The [SR22T on iPhone Duo Simulator](Validation/g1000-duo.jpg) shows the Perspective+ layout. The [two screen images](Validation/g1000-perspective.jpg) show the native rendering before Metal projects it onto the panel. On the [11-inch iPad Pro in portrait](Validation/g1000-ipad.jpg), placing the readings beside the display keeps the compass and softkey row visible at the same time.

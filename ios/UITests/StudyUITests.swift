@@ -18,6 +18,11 @@ final class StudyUITests: XCTestCase {
     let search = app.searchFields.firstMatch
     XCTAssertTrue(search.waitForExistence(timeout: 10))
     search.tap()
+    search.typeText("ZZZ999")
+    let clear = app.buttons["Clear search"]
+    XCTAssertTrue(clear.waitForExistence(timeout: 5))
+    clear.tap()
+    search.tap()
     search.typeText("GSU 75 ADAHRS 1")
     let part = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "GSU 75 ADAHRS 1"))
       .firstMatch
@@ -30,6 +35,55 @@ final class StudyUITests: XCTestCase {
     app.buttons["Show inspector"].tap()
     XCTAssertTrue(app.buttons["Deselect"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.staticTexts["GSU 75 ADAHRS 1"].exists)
+  }
+
+  func testOverviewSystemAndInspectorPages() {
+    let app = start("sr20", "overview")
+    app.buttons["Pause"].tap()
+    let pages = app.segmentedControls["inspectorPages"]
+    let controls = app.buttons["system.controls"]
+    XCTAssertTrue(controls.waitForExistence(timeout: 10))
+    controls.tap()
+    XCTAssertTrue(pages.buttons["Controls"].waitForExistence(timeout: 5))
+    XCTAssertTrue(pages.buttons["Controls"].isSelected)
+    let pitch = app.sliders.firstMatch
+    XCTAssertTrue(pitch.waitForExistence(timeout: 5))
+    pitch.adjust(toNormalizedSliderPosition: 0.75)
+    let position = pitch.normalizedSliderPosition
+    pages.buttons["Notes"].tap()
+    XCTAssertTrue(app.staticTexts["Flight controls"].firstMatch.waitForExistence(timeout: 5))
+    app.buttons["Hide inspector"].tap()
+    app.buttons["Show inspector"].tap()
+    XCTAssertTrue(pages.buttons["Notes"].isSelected)
+    pages.buttons["Controls"].tap()
+    XCTAssertEqual(pitch.normalizedSliderPosition, position, accuracy: 0.02)
+    XCTAssertTrue(app.buttons["Play"].exists)
+    app.buttons["All systems"].tap()
+    XCTAssertTrue(controls.waitForExistence(timeout: 5))
+  }
+
+  func testAvionicsControlGroupsAndFineAdjustment() throws {
+    let app = start("c172s", "avionics")
+    app.buttons["Pause"].tap()
+    let pages = app.segmentedControls["inspectorPages"]
+    pages.buttons["Controls"].tap()
+    let heading = app.sliders["fs:hdgBug"]
+    XCTAssertTrue(heading.waitForExistence(timeout: 5))
+    let initial = try XCTUnwrap(Int(heading.value as? String ?? ""))
+    let increase = app.buttons["fs:hdgBug-Increment"]
+    XCTAssertTrue(increase.waitForExistence(timeout: 5))
+    increase.tap()
+    let changed = Int(heading.value as? String ?? "")
+    XCTAssertEqual(changed, initial + 1)
+    let group = app.descendants(matching: .any).matching(identifier: "controlGroup").firstMatch
+    group.tap()
+    app.buttons["Power"].firstMatch.tap()
+    XCTAssertTrue(app.switches.firstMatch.waitForExistence(timeout: 5))
+    XCTAssertFalse(heading.exists)
+    group.tap()
+    app.buttons["Flight instruments"].firstMatch.tap()
+    XCTAssertTrue(heading.waitForExistence(timeout: 5))
+    XCTAssertEqual(Int(heading.value as? String ?? ""), changed)
   }
 
   func testGlassCockpitAndEnlargedDisplay() {
@@ -71,12 +125,22 @@ final class StudyUITests: XCTestCase {
     XCTAssertTrue(next.waitForExistence(timeout: 8))
     XCTAssertTrue(next.isHittable)
     XCTAssertFalse(app.buttons["Previous"].isEnabled)
+    let station = app.buttons["walkStation"]
+    XCTAssertTrue(station.waitForExistence(timeout: 5))
+    station.tap()
+    app.buttons["Empennage"].firstMatch.tap()
+    XCTAssertTrue(app.buttons["Previous"].isEnabled)
+    station.tap()
+    app.buttons["Cabin"].firstMatch.tap()
+    XCTAssertFalse(app.buttons["Previous"].isEnabled)
     next.tap()
     XCTAssertTrue(app.buttons["Previous"].isEnabled)
     app.buttons["Hide inspector"].tap()
     app.buttons["Previous"].tap()
     XCTAssertFalse(app.buttons["Previous"].isEnabled)
+    XCTAssertTrue(app.buttons["Show inspector"].exists)
     app.buttons["End walk"].firstMatch.tap()
+    XCTAssertTrue(app.buttons["Hide inspector"].waitForExistence(timeout: 5))
     app.buttons["systemMenu"].tap()
     let electrical = app.buttons["Electrical"].firstMatch
     XCTAssertTrue(electrical.waitForExistence(timeout: 8))
@@ -151,10 +215,16 @@ final class StudyUITests: XCTestCase {
     let size = window.frame.size
     let origin = window.coordinate(withNormalizedOffset: .zero)
     let corner = origin.withOffset(CGVector(dx: size.width - 10, dy: size.height - 10))
-    let smaller = origin.withOffset(CGVector(dx: size.width * 0.55, dy: size.height * 0.76))
+    // iPadOS restores the size left by the previous run. A narrow window may
+    // already be at its minimum width, so drag outwards on the next run.
+    let grow = size.width < 560 && window.frame.minX > 90
+    let target = origin.withOffset(
+      grow
+        ? CGVector(dx: size.width + min(180, window.frame.minX - 10), dy: size.height + 60)
+        : CGVector(dx: size.width * 0.40, dy: size.height * 0.38))
     corner.press(
-      forDuration: 0.25, thenDragTo: smaller, withVelocity: .slow, thenHoldForDuration: 0.4)
-    for _ in 0..<12 where window.frame.width >= size.width - 30 {
+      forDuration: 0.25, thenDragTo: target, withVelocity: .slow, thenHoldForDuration: 0.4)
+    for _ in 0..<12 where abs(window.frame.width - size.width) < 30 {
       try await Task.sleep(for: .milliseconds(250))
     }
     let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
@@ -162,10 +232,21 @@ final class StudyUITests: XCTestCase {
     image.lifetime = .keepAlways
     add(image)
     try XCTSkipUnless(
-      window.frame.width < size.width - 30, "Enable Windowed Apps on the simulator to test resizing"
+      abs(window.frame.width - size.width) >= 30,
+      "Enable Windowed Apps on the simulator to test resizing"
     )
     XCTAssertEqual(stage.value as? String, before)
     XCTAssertTrue(selected.exists)
     XCTAssertTrue(app.buttons["Play"].exists)
+    selected.tap()
+    let controls = app.buttons["system.controls"]
+    XCTAssertTrue(controls.waitForExistence(timeout: 5))
+    XCTAssertTrue(controls.isHittable)
+    let overview = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+    overview.name = "Resized overview"
+    overview.lifetime = .keepAlways
+    add(overview)
+    controls.tap()
+    XCTAssertTrue(app.sliders["ctrl.pitch"].waitForExistence(timeout: 5))
   }
 }
