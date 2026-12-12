@@ -264,6 +264,9 @@ final class StudyView: MTKView, StudyDisplay {
     colorPixelFormat = .bgra8Unorm
     #if os(iOS)
       isMultipleTouchEnabled = true
+      registerForTraitChanges([UITraitDisplayScale.self]) { (view: StudyView, _) in
+        view.setNeedsLayout()
+      }
     #endif
     let descriptor = MTLRenderPipelineDescriptor()
     descriptor.vertexFunction = library.makeFunction(name: "studyVertex")
@@ -453,9 +456,22 @@ final class StudyView: MTKView, StudyDisplay {
       moveCamera(delta, pan: gesture.minimumNumberOfTouches == 2)
     }
 
+    override func didMoveToWindow() {
+      super.didMoveToWindow()
+      setNeedsLayout()
+    }
+
     override func layoutSubviews() {
       super.layoutSubviews()
-      resizeStage(scale: min(1.5, traitCollection.displayScale))
+      // Resolve the active screen on every layout, including Duo display
+      // transitions where the point scale can stay the same on both panels.
+      let scale = window?.windowScene?.screen.nativeScale ?? traitCollection.displayScale
+      guard scale > 0 else { return }
+      // MetalKit can report the effective scale after rounding to whole pixels.
+      if (bounds.width * contentScaleFactor).rounded() != (bounds.width * scale).rounded() {
+        contentScaleFactor = scale
+      }
+      resizeStage(scale: scale)
     }
   #endif
 

@@ -65,7 +65,7 @@ While visible parts move, a display link targets 60 Hz. `MotionPlayback` keeps a
 
 The clock stops while the scene is inactive, paused, in a walk or presenting a study sheet. It also stops when macOS reports that the window is fully covered. Each resumption starts a fresh clock without advancing through the hidden interval. During playback a camera gesture uses the same draw as the moving model. Static views redraw on demand.
 
-`StudyView` uploads only the current model, interpolates sampled poses, and draws on demand with three in-flight material buffers. A one-pixel ID pass resolves taps. A camera object owned by the study survives replacement of the Metal view during window or display changes.
+`StudyView` uploads only the current model, interpolates sampled poses, and draws on demand with three in-flight material buffers. On iPhone and iPad, the drawable follows the active screen’s native pixel scale. Recalculate it on layout because the Duo’s panels can report the same UIKit scale but have different native scales. Round the final pixel dimensions, keeping gestures in points. A one-pixel ID pass resolves taps. A camera object owned by the study survives replacement of the Metal view during window or display changes.
 
 For engine parts that rotate at a constant ratio, the exporter checks a fixed shaft axis and pivot against every sampled pose. The renderer rotates about that axis before applying any exploded assembly offset. The animation clock retains completed crank cycles so fractional drive ratios stay continuous as the slider passes 720°. Reciprocating and other compound motions retain their sampled tracks.
 
@@ -95,6 +95,8 @@ xcrun xcresulttool export attachments --path /tmp/Study.xcresult --output-path /
 ```
 
 The Metal test renders each system to a readable texture and keeps named attachments in the result bundle. Check them visually against the corresponding web scenes. A nonblank render alone cannot establish projection, material or simulation parity. The printed serial frame timings include command completion at 1280 × 960 offscreen. Use Instruments on hardware for sustained display pacing, power and thermal behavior.
+
+The iOS test `testMetalDrawableMatchesActiveDisplay` checks the Metal texture against the current screen in two viewport sizes. Run it on each display when testing a change to rendering resolution.
 
 For display changes, pause a study, select a part, change a switch and zoom. Use Device Hub to open, partially fold, rotate and close an iPhone Duo, or resize an iPad window. Confirm that the model, selection, switch, orbit and zoom persist. Capture the active display with `xcrun simctl io "$SIMULATOR_UDID" screenshot --display=ID output.png`. The tested Duo exposed display 1 outside and 3 inside.
 

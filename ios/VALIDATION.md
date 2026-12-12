@@ -2,6 +2,12 @@
 
 Tested December 11, 2026 on Apple silicon using Xcode 27.2 (27B52), the iOS 27.2 SDK, the Metal toolchain and iOS 27.2 simulators. The starting point was the Linux port at `2c73961` based on `c054393`. The [build and test instructions](README.md) include the screenshot comparison workflow.
 
+## Native display resolution
+
+On December 12, 2026, all 11 hosted tests passed on the iPhone Duo simulator. The [IO-390 screenshot](Validation/duo-retina-io390.png) shows the outer display at 1398 × 2034 pixels. The new test renders the engine, resizes the same Metal view and checks both the color and depth textures. A 320 × 180 point viewport produced 960 × 540 pixels at 3× and 540 × 960 pixels after resizing to 180 × 320 points. The old 1.5× cap produced 480 × 270 pixels in the first viewport.
+
+The same test passed on the physical Duo’s inner panel at a native scale of approximately 2.807×. Both textures measured 898 × 505 pixels, then 505 × 898 pixels. These checks cover resolution and resizing. Sustained frame rate and power use at the higher resolution remain unmeasured.
+
 ## Animation pacing
 
 On December 12, 2026, a follow-up on the same Mac measured the actual animation. A temporary optimized build captured each submitted IO-390 crank phase (including completed cycles) and the drawable's Metal presentation time. Counting changes in phase catches repeated poses even when camera updates are frequent. Each five-second trial used a 1280 × 820 point window with the inspector open. CPU is process CPU time divided by wall time, with 100% equal to one logical core.
@@ -134,7 +140,7 @@ The Debug XCTest rendered 50 consecutive orbit frames per model at 1280 × 960 o
 
 The repeat followed the final appearance and picking changes. The IO-390 exceeded the 16.7 ms budget for 60 fps at the 95th percentile on that run. Model loads on that run also varied from 15 to 507 ms. Simulator timing varied considerably with host load. A physical device run is needed to separate rendering costs from scheduling delays.
 
-On Duo the 20 model loads, including mesh decoding and GPU setup, took 12–234 ms with a 91.5 ms median. This excludes the transition to the first presented frame. The renderer draws on demand, skips the transparent pass when possible, and updates only changed animation tracks. The app caps the 3D drawable at 1.5 pixels per point and keeps native text at the screen scale.
+On Duo the 20 model loads, including mesh decoding and GPU setup, took 12–234 ms with a 91.5 ms median. This excludes the transition to the first presented frame. The renderer draws on demand, skips the transparent pass when possible, and updates only changed animation tracks. These initial measurements used a 1.5 pixels-per-point cap for the 3D drawable. The current renderer uses the active display’s native scale.
 
 Time Profiler on a 14-second simulator launch showed launch and Swift runtime work concentrated in the first few seconds. In seconds 5 through 13 there were 46–78 running-thread samples per second at a 1 ms sampling interval. JavaScriptCore calls and decoding appeared in the profile. The bridge now skips unchanged panel data while continuing to update moving parts and bind current handlers.
 

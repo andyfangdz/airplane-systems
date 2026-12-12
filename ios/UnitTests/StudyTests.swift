@@ -157,6 +157,55 @@ final class StudyTests: XCTestCase {
     }
   }
 
+  #if os(iOS)
+    func testMetalDrawableMatchesActiveDisplay() async throws {
+      let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+      let scene = try XCTUnwrap(
+        scenes.first { $0.activationState == .foregroundActive } ?? scenes.first)
+      let window = try XCTUnwrap(scene.keyWindow ?? scene.windows.first)
+      let study = try session()
+      study.choose(try XCTUnwrap(study.models.first { $0.id == "io390" }))
+      await study.loadModel()
+      let assets = try XCTUnwrap(study.assets)
+      let overview = try XCTUnwrap(study.model?.systems.first { $0.id == "overview" })
+      let view = StudyView(frame: .zero, device: MTLCreateSystemDefaultDevice())
+      try view.prepare(assets, engine: true)
+      view.orbit.reset(overview.cam, mode: .original, focus: nil, overview: assets.assembly.parts)
+      view.updateAppearance(
+        assets.assembly.parts, system: overview, xray: false, dark: false, selected: nil, step: nil,
+        motion: study.motion, walkIndex: nil, playing: false)
+      window.addSubview(view)
+      defer { view.removeFromSuperview() }
+      for size in [CGSize(width: 320, height: 180), CGSize(width: 180, height: 320)] {
+        view.frame = CGRect(origin: .zero, size: size)
+        view.layoutIfNeeded()
+        view.draw()
+        try await Task.sleep(for: .milliseconds(100))
+        let scale = scene.screen.nativeScale
+        let width = Int((size.width * scale).rounded())
+        let height = Int((size.height * scale).rounded())
+        // On displays with a fractional native scale MetalKit may report
+        // contentScaleFactor as the rounded pixel width divided by points.
+        XCTAssertEqual((view.contentScaleFactor * size.width).rounded(), CGFloat(width))
+        XCTAssertEqual(view.drawableSize, CGSize(width: width, height: height))
+        XCTAssertEqual(view.orbit.aspect, Float(width) / Float(height), accuracy: 0.0001)
+        // MetalKit applies pending size changes when it creates the render
+        // pass. Check the attachments that the renderer actually uses.
+        try autoreleasepool {
+          let pass = try XCTUnwrap(view.currentRenderPassDescriptor)
+          let color = try XCTUnwrap(pass.colorAttachments[0].texture)
+          let depth = try XCTUnwrap(pass.depthAttachment.texture)
+          print("Metal viewport \(size) at \(scale)× uses \(color.width) × \(color.height) pixels")
+          for texture in [color, depth] {
+            XCTAssertEqual(texture.width, width)
+            XCTAssertEqual(texture.height, height)
+          }
+          view.draw()
+        }
+      }
+    }
+  #endif
+
   func testWalkAndResizingPreserveStudy() async throws {
     let study = try session()
     let model = try XCTUnwrap(study.models.first { $0.id == "c172s" })
