@@ -21,7 +21,9 @@ final class StudyTests: XCTestCase {
 
   private final class DisplayProbe: StudyDisplay {
     var cycles: [Float] = []
-    func refresh(_ session: StudySession) {
+    var elapsedTimes: [Double] = []
+    func refresh(_ session: StudySession, elapsed: Double) {
+      elapsedTimes.append(elapsed)
       if let cycle = session.motion["cycle"] { cycles.append(cycle) }
     }
   }
@@ -35,6 +37,7 @@ final class StudyTests: XCTestCase {
     let original = crank.control
     for _ in 0..<3 { study.update(0.05) }
     XCTAssertEqual(Set(display.cycles).count, 3)
+    XCTAssertEqual(display.elapsedTimes, Array(repeating: StudySession.tickSeconds, count: 3))
     XCTAssertEqual(display.cycles.last, study.motion["cycle"])
     XCTAssertEqual(crank.control, original)
     study.update(0.05)
@@ -50,14 +53,56 @@ final class StudyTests: XCTestCase {
     XCTAssertEqual(study.panel.controls.map(\.control), study.snapshot.controls)
     study.update(0.05)
     study.update(key: "throttle", value: 0.85)
+    XCTAssertEqual(display.elapsedTimes.last, 0)
     XCTAssertEqual(study.panel.controls.map(\.control), study.snapshot.controls)
     study.update(0.05)
     study.paused = true
+    XCTAssertEqual(display.elapsedTimes.last, 0)
+    XCTAssertEqual(display.cycles.last, study.motion["cycle"])
     XCTAssertEqual(study.panel.controls.map(\.control), study.snapshot.controls)
     study.choose(try XCTUnwrap(study.models.first { $0.id == "sr20" }))
     XCTAssertNil(study.display)
     XCTAssertEqual(study.panel.readings, study.snapshot.readings)
     XCTAssertFalse(study.panel.controls.contains { $0 === crank })
+  }
+
+  func testDisplaySamplesThreeDistinctCrankPosesPerTickAcrossWrap() throws {
+    let study = try session()
+    study.choose(try XCTUnwrap(study.models.first { $0.id == "io390" }))
+    study.update(key: "cycle", value: 718)
+    var playback = MotionPlayback()
+    for tick in 1...4 {
+      let before = study.motion
+      study.update(StudySession.tickSeconds)
+      let end = Double(tick) * StudySession.tickSeconds
+      playback.append(study.motion, from: before, at: end, elapsed: StudySession.tickSeconds)
+      for frame in (tick * 3 - 2)...(tick * 3) {
+        let pose = try XCTUnwrap(playback.pose(at: Double(frame) / 60))
+        let turns = try XCTUnwrap(pose["completedCycles"])
+        let fraction = try XCTUnwrap(pose["cycle"])
+        XCTAssertEqual((turns + fraction) * 720, 718 + Float(frame) * 1.2, accuracy: 0.001)
+      }
+    }
+    XCTAssertEqual(playback.pose(at: 1), study.motion)
+  }
+
+  func testDisplayTakesShortPathAtRotationSeamsAndHonorsUnevenTicks() throws {
+    var playback = MotionPlayback()
+    let a: MotionPlayback.Motion = [
+      "spin": -6, "governor": 0.99, "yaw": 3, "pitch1": 0.1, "flap": 0,
+    ]
+    let b: MotionPlayback.Motion = [
+      "spin": -0.2, "governor": 0.01, "yaw": -3, "pitch-1": 0.1, "flap": 0.6,
+    ]
+    playback.append(b, from: a, at: 0.06, elapsed: 0.06)
+    playback.append(["flap": 1], from: b, at: 0.1, elapsed: 0.04)
+    let pose = try XCTUnwrap(playback.pose(at: 0.03))
+    XCTAssertEqual(try XCTUnwrap(pose["spin"]), -3.1 - .pi, accuracy: 0.0001)
+    XCTAssertEqual(try XCTUnwrap(pose["governor"]), 0, accuracy: 0.0001)
+    XCTAssertEqual(try XCTUnwrap(pose["yaw"]), .pi, accuracy: 0.0001)
+    XCTAssertEqual(try XCTUnwrap(pose["pitch1"]), 0.05, accuracy: 0.0001)
+    XCTAssertEqual(try XCTUnwrap(pose["pitch-1"]), 0.05, accuracy: 0.0001)
+    XCTAssertEqual(try XCTUnwrap(playback.pose(at: 0.08)?["flap"]), 0.8, accuracy: 0.0001)
   }
 
   func testHiddenEngineMotionDoesNotRequestFrames() async throws {

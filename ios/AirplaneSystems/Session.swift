@@ -41,10 +41,11 @@ import SwiftUI
 // A simulation tick can move a mesh without changing any SwiftUI views.
 // The current Metal surface receives these updates for this window only.
 @MainActor protocol StudyDisplay: AnyObject {
-  func refresh(_ session: StudySession)
+  func refresh(_ session: StudySession, elapsed: Double)
 }
 
 @MainActor @Observable final class StudySession {
+  static let tickSeconds = 1.0 / 20
   private let defaults: UserDefaults
   init(defaults: UserDefaults = .standard) { self.defaults = defaults }
 
@@ -72,7 +73,13 @@ import SwiftUI
   }
   var xray = true
   var paused = false {
-    didSet { if paused { flushPanel() } }
+    didSet {
+      if paused {
+        flushPanel()
+        // Freeze the mesh at the same instant shown on the controls.
+        display?.refresh(self, elapsed: 0)
+      }
+    }
   }
   @ObservationIgnored private var program: JSValue?
   @ObservationIgnored private var engines: EngineLibrary?
@@ -214,7 +221,7 @@ import SwiftUI
     }
     panelElapsed += elapsed
     if immediate || paused || panelElapsed >= 0.2 { flushPanel() }
-    if moved || cockpit { display?.refresh(self) }
+    if moved || cockpit || immediate { display?.refresh(self, elapsed: immediate ? 0 : elapsed) }
   }
 
   func update(_ elapsed: Double = 0, key: String = "", value: Double = 0) {

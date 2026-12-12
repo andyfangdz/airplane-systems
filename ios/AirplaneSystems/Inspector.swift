@@ -173,6 +173,18 @@ private struct ControlRow: View {
   private var control: StudyControl { row.control }
   let send: (Double) -> Void
   var body: some View {
+    #if os(macOS)
+      if row.id == "cycle" || row.id == "angle" || row.id == "time" {
+        PlaybackSlider(row: row, send: send).frame(maxWidth: .infinity)
+      } else {
+        standardControl
+      }
+    #else
+      standardControl
+    #endif
+  }
+
+  @ViewBuilder private var standardControl: some View {
     switch control.kind {
     case .button:
       Button {
@@ -206,6 +218,68 @@ private struct ControlRow: View {
     }
   }
 }
+
+#if os(macOS)
+  // The simulation moves these sliders even when nobody is dragging them.
+  // Keep the changing digits and thumb inside one stable Form cell.
+  private struct PlaybackSlider: NSViewRepresentable {
+    let row: InspectorControl
+    let send: (Double) -> Void
+
+    final class Bar: NSView {
+      let title = NSTextField(labelWithString: "")
+      let number = NSTextField(labelWithString: "")
+      let slider = NSSlider()
+      var send: ((Double) -> Void)?
+      @objc func move() { send?(slider.doubleValue) }
+
+      override var intrinsicContentSize: NSSize {
+        NSSize(
+          width: NSView.noIntrinsicMetric,
+          height: title.intrinsicContentSize.height + 8 + slider.intrinsicContentSize.height)
+      }
+
+      override func layout() {
+        super.layout()
+        let height = title.intrinsicContentSize.height
+        let half = bounds.width / 2
+        title.frame = CGRect(x: 0, y: bounds.height - height, width: half, height: height)
+        number.frame = CGRect(x: half, y: bounds.height - height, width: half, height: height)
+        slider.frame = CGRect(
+          x: half, y: 0, width: half, height: slider.intrinsicContentSize.height)
+      }
+    }
+
+    func makeNSView(context: Context) -> Bar {
+      let view = Bar(frame: .zero)
+      view.slider.target = view
+      view.slider.action = #selector(Bar.move)
+      view.slider.isContinuous = true
+      view.number.alignment = .right
+      view.number.textColor = .secondaryLabelColor
+      view.number.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+      view.title.setAccessibilityElement(false)
+      view.number.setAccessibilityElement(false)
+      view.addSubview(view.title)
+      view.addSubview(view.number)
+      view.addSubview(view.slider)
+      return view
+    }
+
+    func updateNSView(_ view: Bar, context: Context) {
+      let control = row.control
+      view.send = send
+      view.title.stringValue = control.label
+      view.slider.setAccessibilityLabel(control.label)
+      view.slider.setAccessibilityIdentifier(row.id)
+      view.slider.minValue = control.min ?? 0
+      view.slider.maxValue = control.max ?? 1
+      view.slider.doubleValue = control.value ?? 0
+      view.number.stringValue = view.slider.doubleValue.formatted(
+        .number.precision(.fractionLength(view.slider.maxValue > 100 ? 0 : 1)))
+    }
+  }
+#endif
 
 private struct WalkPanel: View {
   let session: StudySession

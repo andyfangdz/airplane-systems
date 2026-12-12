@@ -14,7 +14,7 @@ struct StudySystem: Decodable, Identifiable, Sendable {
   let cam: [[Float]]
 }
 
-struct ShaftRotation: Decodable, Sendable {
+struct ShaftRotation: Decodable, Sendable, Hashable {
   let center, axis: SIMD3<Float>
   let turns: Double  // Turns per 720° crank cycle.
 }

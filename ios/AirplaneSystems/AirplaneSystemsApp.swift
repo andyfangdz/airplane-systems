@@ -148,7 +148,7 @@ struct StudyWindow: View {
     .task(id: running) {
       guard running else { return }
       let clock = ContinuousClock()
-      let interval: Duration = .milliseconds(50)
+      let interval: Duration = .seconds(StudySession.tickSeconds)
       var last = clock.now
       var deadline = last + interval
       while !Task.isCancelled {

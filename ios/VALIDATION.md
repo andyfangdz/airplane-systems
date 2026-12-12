@@ -2,6 +2,23 @@
 
 Tested December 11, 2026 on Apple silicon using Xcode 27.2 (27B52), the iOS 27.2 SDK, the Metal toolchain and iOS 27.2 simulators. The starting point was the Linux port at `2c73961` based on `c054393`. The [build and test instructions](README.md) include the screenshot comparison workflow.
 
+## Animation pacing
+
+On December 12, 2026, a follow-up on the same Mac measured the actual animation. A temporary optimized build captured each submitted IO-390 crank phase (including completed cycles) and the drawable's Metal presentation time. Counting changes in phase catches repeated poses even when camera updates are frequent. Each five-second trial used a 1280 × 820 point window with the inspector open. CPU is process CPU time divided by wall time, with 100% equal to one logical core.
+
+| Trial                                | Crank movements | Median crank step | Presented fps |   CPU |
+| ------------------------------------ | --------------: | ----------------: | ------------: | ----: |
+| Stationary camera at `4f4807c`       |              98 |             3.60° |          30.6 | 17.7% |
+| Stationary camera with interpolation |             295 |             1.20° |          59.2 | 11.3% |
+| Scripted orbit at `4f4807c`          |              98 |             3.60° |          59.5 | 18.9% |
+| Scripted orbit with interpolation    |             296 |             1.20° |          59.4 | 12.5% |
+
+With interpolation the 95th percentile presentation gap was 16.7 ms in both trials. The solver ran 100 times in each. A separate four-second IO-390 drives trial presented 60.0 fps. The C172S autopilot view was slower at 55.5 fps with a 33.3 ms 95th percentile gap. These short runs do not establish sustained frame rate or device battery life.
+
+With the IO-390 crankcase isolated and all moving parts hidden, 80 simulation ticks caused zero draws. Pausing, covering or minimizing the window stopped both ticks and draws. On uncovering, it presented 59.9 fps. The Mac slider sent 330°, 710°, 0°, 720° and 650° while paused. All five matched the displayed and simulated positions. Resuming at 650° produced 240 distinct phase changes in four seconds across the wrap.
+
+Ten hosted tests passed on both macOS and iPhone 18 Pro Simulator, including uneven sample timing, rotation seams and three crank poses per solver tick. All three phone UI tests passed. The Mac Release build, unsigned generic simulator build, `npm run check` and `npm run ios:test` passed. An Instruments Metal Application capture attached to the installed Mac build recorded no command-buffer errors.
+
 ## macOS window performance
 
 On December 11, 2026, Time Profiler showed repeated SwiftUI form layout while the IO-390 crank was moving. In two Instruments captures of the installed Mac Release app with the inspector open, SwiftUI update records fell from 119,038 to 23,535 over the same nine-second interval (seconds 1 through 10). These counts include framework work and do not measure frames.

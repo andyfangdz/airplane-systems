@@ -142,6 +142,64 @@ private struct Pose {
   }
 }
 
+// Sample the solver's inputs, not world matrices. A belt-driven shaft has to
+// rotate about its hub even between samples, including across the 720° seam.
+struct MotionPlayback {
+  typealias Motion = [String: Float]
+  private var samples: [(time: Double, pose: Motion)] = []
+  var end: Double? { samples.last?.time }
+  var target: Motion? { samples.last?.pose }
+
+  mutating func append(_ pose: Motion, from previous: Motion, at time: Double, elapsed: Double) {
+    if samples.isEmpty {
+      samples.append((time - elapsed, previous))
+    }
+    samples.append((time, pose))
+    // A little history keeps the display clock independent of timer jitter.
+    if samples.count > 4 { samples.removeFirst() }
+  }
+
+  func pose(at time: Double) -> Motion? {
+    guard let first = samples.first else { return nil }
+    if time <= first.time { return first.pose }
+    guard let next = samples.firstIndex(where: { $0.time > time }) else { return target }
+    let a = samples[next - 1]
+    let b = samples[next]
+    let t = Float((time - a.time) / (b.time - a.time))
+    var pose = a.pose
+    // Control travel changes keys as it crosses neutral (pitch1 / pitch-1).
+    for (key, finish) in b.pose where a.pose[key] == nil {
+      pose[key] = finish * t
+    }
+    for (key, start) in a.pose {
+      let finish = b.pose[key] ?? 0
+      guard finish != start else { continue }
+      var delta = finish - start
+      switch key {
+      case "completedCycles": continue
+      case "cycle", "crank", "governor", "turns":
+        // These tracks advance in turns. Manual scrubs bypass playback.
+        if delta < 0 { delta += 1 }
+        let phase = start + t * delta
+        let wrapped = phase >= 1
+        pose[key] = wrapped ? phase - 1 : phase
+        if key == "cycle", let count = a.pose["completedCycles"] {
+          pose["completedCycles"] = count + (wrapped ? 1 : 0)
+        }
+        continue
+      case "spin":
+        // Aircraft propellers turn in the negative direction.
+        if delta > 0 { delta -= 2 * .pi }
+      case "yaw":
+        delta = atan2(sin(delta), cos(delta))
+      default: break
+      }
+      pose[key] = start + t * delta
+    }
+    return pose
+  }
+}
+
 extension Part {
   func transform(_ motion: [String: Float], spin: Float) -> Matrix {
     var result = identity

@@ -4,11 +4,13 @@ import simd
 
 #if os(macOS)
   extension MetalScene: NSViewRepresentable {
+    static func dismantleNSView(_ view: StudyView, coordinator: ()) { view.stopPlayback() }
     func makeNSView(context: Context) -> StudyView { makeStudyView() }
     func updateNSView(_ view: StudyView, context: Context) { update(view) }
   }
 #else
   extension MetalScene: UIViewRepresentable {
+    static func dismantleUIView(_ view: StudyView, coordinator: ()) { view.stopPlayback() }
     func makeUIView(context: Context) -> StudyView { makeStudyView() }
     func updateUIView(_ view: StudyView, context: Context) { update(view) }
   }
@@ -25,9 +27,7 @@ import simd
     let view = StudyView(frame: .zero, device: MTLCreateSystemDefaultDevice())
     do {
       view.cameraState = session.viewState
-      #if os(macOS)
-        view.visibilitySession = session
-      #endif
+      view.study = session
       try view.prepare(assets, engine: session.model?.category == "Engines")
     } catch {
       Task { @MainActor in session.error = error.localizedDescription }
@@ -88,12 +88,83 @@ final class StudyView: MTKView, StudyDisplay {
   fileprivate var dark = false
   fileprivate var reduceMotion = false
 
-  func refresh(_ session: StudySession) {
+  fileprivate weak var study: StudySession?
+  private var playback = MotionPlayback()
+  private var link: CADisplayLink?
+  private var pendingDraw = false
+
+  func requestFrame() {
+    // While animating, submit camera changes and the new pose together.
+    if link != nil { pendingDraw = true } else { invalidateSurface() }
+  }
+
+  private var visibleInputs = Set<String>()
+
+  fileprivate func stopPlayback() {
+    link?.invalidate()
+    link = nil
+    if pendingDraw {
+      pendingDraw = false
+      invalidateSurface()
+    }
+    playback = MotionPlayback()
+  }
+
+  private func animate() {
+    guard link == nil else { return }
+    #if os(macOS)
+      let clock = displayLink(target: self, selector: #selector(advance))
+    #else
+      let clock = CADisplayLink(target: self, selector: #selector(advance))
+    #endif
+    clock.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+    clock.add(to: .main, forMode: .common)
+    link = clock
+  }
+
+  @objc private func advance(_ clock: CADisplayLink) {
+    guard let session = study, session.display === self, let end = playback.end,
+      window != nil, session.windowVisible, !session.paused, session.step == nil
+    else {
+      stopPlayback()
+      return
+    }
+    // Display one solver interval behind real time. Sample on the refresh
+    // timeline so main-thread scheduling jitter doesn't modulate shaft speed.
+    let time = clock.targetTimestamp - 1.0 / 60 - StudySession.tickSeconds
+    if let motion = playback.pose(at: time), motion != previousMotion,
+      let parts = session.assets?.assembly.parts,
+      updateTransforms(parts, motion: motion, playing: true)
+    {
+      pendingDraw = true
+    }
+    if pendingDraw {
+      pendingDraw = false
+      draw()
+    }
+    // Allow a late solver tick without tearing down the link every third frame.
+    if time > end + StudySession.tickSeconds / 2 { stopPlayback() }
+  }
+
+  func refresh(_ session: StudySession, elapsed: Double = 0) {
     guard let assets = session.assets, let system = session.system else { return }
     let step = session.step
     var motion = step?.motion ?? session.motion
     motion["equipment"] = session.equipped ? 1 : 0
     let screenChanged = system.id == "avionics" && updateDisplays(session.snapshot.flight)
+    if elapsed > 0, !session.paused, !reduceMotion, step == nil, window != nil,
+      session.windowVisible, style?.system == system.id, style?.equipment == motion["equipment"],
+      style?.wind == motion["wind"]
+    {
+      let last = playback.target ?? previousMotion
+      if visibleInputs.contains(where: { last[$0] != motion[$0] }) {
+        playback.append(motion, from: previousMotion, at: CACurrentMediaTime(), elapsed: elapsed)
+        animate()
+      }
+      if screenChanged { requestFrame() }
+      return
+    }
+    stopPlayback()
     let moved = updateAppearance(
       assets.assembly.parts, system: system, xray: session.xray, dark: dark,
       selected: session.selected, step: step, motion: motion,
@@ -113,14 +184,29 @@ final class StudyView: MTKView, StudyDisplay {
     let equipment, wind: Float?
   }
   private var style: Style?
-  // Test each distinct set of inputs once, even when 1,000 parts share the
-  // same explosion track. Invisible groups are rebuilt when the style changes.
-  private struct Animation: Hashable {
-    let keys: [String]
-    let prop, shaft: Bool
+  // A shaft assembly can contain dozens of separate meshes. Group by
+  // identical authored transforms once, then solve each pose once per frame.
+  private struct Track: Hashable {
+    let motion: [String: [[Float]]]
+    let prop: [Float]?
+    let shaft: ShaftRotation?
     let role: String?
+
+    var inputs: [String] {
+      var keys = Array(motion.keys)
+      if prop != nil { keys.append("spin") }
+      if shaft != nil { keys += ["cycle", "completedCycles"] }
+      if role == "trainer" { keys += ["x", "z", "height", "yaw", "roll"] }
+      if role == "c5" { keys += ["bank", "pitch", "slat", "flap"] }
+      return keys
+    }
   }
-  private var animationGroups: [Animation: [Int]] = [:]
+  private struct Animation {
+    let inputs: [String]
+    let indices: [Int]
+  }
+  private var animationGroups: [Animation] = []
+  private var visibleGroups: [Animation] = []
   private var previousMotion: [String: Float] = [:]
   private var translucent = false
   private var tables: [MTLBuffer] = []
@@ -158,12 +244,12 @@ final class StudyView: MTKView, StudyDisplay {
       let queue = device.makeCommandQueue()
     else { throw StudyError.gpu }
     self.queue = queue
+    var tracks: [Track: [Int]] = [:]
     for (i, part) in assets.assembly.parts.enumerated() where part.isDynamic {
-      let animation = Animation(
-        keys: part.motion.keys.sorted(), prop: part.prop != nil,
-        shaft: part.shaft != nil, role: part.role)
-      animationGroups[animation, default: []].append(i)
+      let track = Track(motion: part.motion, prop: part.prop, shaft: part.shaft, role: part.role)
+      tracks[track, default: []].append(i)
     }
+    animationGroups = tracks.map { Animation(inputs: $0.key.inputs, indices: $0.value) }
     for _ in 0..<3 {
       guard
         let buffer = device.makeBuffer(
@@ -226,7 +312,6 @@ final class StudyView: MTKView, StudyDisplay {
   #if os(macOS)
     private var anchor: CGPoint?
     private var dragging = false
-    fileprivate weak var visibilitySession: StudySession?
 
     override func viewDidMoveToWindow() {
       super.viewDidMoveToWindow()
@@ -243,10 +328,11 @@ final class StudyView: MTKView, StudyDisplay {
       // AppKit can attach the view during a SwiftUI update. Only the current
       // surface for this window can suspend or resume its simulation.
       Task { @MainActor [weak self] in
-        guard let self, let window, let session = visibilitySession, session.display === self else {
+        guard let self, let window, let session = study, session.display === self else {
           return
         }
         session.windowVisible = window.occlusionState.contains(.visible)
+        if !session.windowVisible { stopPlayback() }
       }
     }
 
@@ -266,7 +352,7 @@ final class StudyView: MTKView, StudyDisplay {
       return true
     }
     func describeZoom(_ text: String) { setAccessibilityValue(text) }
-    func requestFrame() { needsDisplay = true }
+    private func invalidateSurface() { needsDisplay = true }
 
     override func mouseDown(with event: NSEvent) {
       anchor = event.locationInWindow
@@ -318,7 +404,7 @@ final class StudyView: MTKView, StudyDisplay {
     }
   #else
     func describeZoom(_ text: String) { accessibilityValue = text }
-    func requestFrame() { setNeedsDisplay() }
+    private func invalidateSurface() { setNeedsDisplay() }
 
     private func configureInteraction() {
       let tap = UITapGestureRecognizer(target: self, action: #selector(pick))
@@ -407,37 +493,14 @@ final class StudyView: MTKView, StudyDisplay {
     _ parts: [Part], system: StudySystem, xray: Bool, dark: Bool, selected: Int?,
     step: WalkStep?, motion: [String: Float], walkIndex: Int?, playing: Bool
   ) -> Bool {
-    let oldSpin = spin
-    spin = playing ? motion["spin"] ?? 0 : 0
-    defer { previousMotion = motion }
     let next = Style(
       system: system.id, xray: xray, dark: dark, selected: selected, step: walkIndex,
       equipment: motion["equipment"], wind: motion["wind"])
     // Reuse colors, pick masks and every static transform between simulation samples.
-    if style == next {
-      let crankChanged =
-        previousMotion["cycle"] != motion["cycle"]
-        || previousMotion["completedCycles"] != motion["completedCycles"]
-      var changed = false
-      for (animation, indices) in animationGroups {
-        guard
-          animation.role == "trainer" || animation.role == "c5"
-            || (animation.prop && oldSpin != spin)
-            || (animation.shaft && crankChanged)
-            || animation.keys.contains(where: { previousMotion[$0] != motion[$0] })
-        else { continue }
-        for i in indices where materials[i].flags.x >= 0 {
-          let part = parts[i]
-          changed = true
-          materials[i].transform = part.transform(motion, spin: spin)
-          if part.role == "c5" {
-            if part.name == "Flap" { materials[i].flags.w = motion["flap"] ?? 0 }
-            if part.name == "Slat" { materials[i].flags.w = motion["slat"] ?? 0 }
-          }
-        }
-      }
-      return changed
-    }
+    if style == next { return updateTransforms(parts, motion: motion, playing: playing) }
+    spin = playing ? motion["spin"] ?? 0 : 0
+    previousMotion = motion
+    visibleInputs.removeAll(keepingCapacity: true)
     style = next
     translucent = false
     let name = selected.map { parts[$0].name }
@@ -490,7 +553,38 @@ final class StudyView: MTKView, StudyDisplay {
       let transform = part.isDynamic ? part.transform(motion, spin: spin) : identity
       materials.append(Appearance(transform: transform, color: color, flags: flags))
     }
+    visibleGroups = animationGroups.compactMap { group in
+      let visible = group.indices.filter { materials[$0].flags.x >= 0 }
+      guard !visible.isEmpty else { return nil }
+      visibleInputs.formUnion(group.inputs)
+      return Animation(inputs: group.inputs, indices: visible)
+    }
     return true
+  }
+
+  private func updateTransforms(_ parts: [Part], motion: [String: Float], playing: Bool) -> Bool {
+    let oldSpin = spin
+    spin = playing ? motion["spin"] ?? 0 : 0
+    defer { previousMotion = motion }
+    var changed = false
+    for group in visibleGroups {
+      guard let first = group.indices.first,
+        group.inputs.contains(where: { key in
+          key == "spin" ? oldSpin != spin : previousMotion[key] != motion[key]
+        })
+      else { continue }
+      changed = true
+      let transform = parts[first].transform(motion, spin: spin)
+      for i in group.indices {
+        let part = parts[i]
+        materials[i].transform = transform
+        if part.role == "c5" {
+          if part.name == "Flap" { materials[i].flags.w = motion["flap"] ?? 0 }
+          if part.name == "Slat" { materials[i].flags.w = motion["slat"] ?? 0 }
+        }
+      }
+    }
+    return changed
   }
 
   override func draw(_ rect: CGRect) {
