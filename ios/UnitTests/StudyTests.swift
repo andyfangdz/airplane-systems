@@ -301,6 +301,26 @@ final class StudyTests: XCTestCase {
   }
 
   #if os(iOS)
+    func testFullScreenInstrumentsStayLiveWithoutUpdatingTheCoveredCockpit() throws {
+      let study = try session()
+      let plane = try XCTUnwrap(study.models.first { $0.id == "c172s" })
+      study.choose(plane)
+      study.select(try XCTUnwrap(plane.systems.first { $0.id == "avionics" }))
+      let probe = DisplayProbe()
+      study.display = probe
+      let displays = study.panel.displays
+      let before = try XCTUnwrap(displays.image)
+      displays.expanded = true
+      study.update(key: "fs:hdgBug", value: 230)
+      for _ in 0..<6 { study.update(StudySession.tickSeconds) }
+      XCTAssertNotNil(displays.image)
+      XCTAssertFalse(before === displays.image)
+      XCTAssertTrue(probe.elapsedTimes.isEmpty)
+      displays.expanded = false
+      study.update(key: "fs:hdgBug", value: 231)
+      XCTAssertEqual(probe.elapsedTimes, [0])
+    }
+
     func testMetalDrawableMatchesActiveDisplay() async throws {
       let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
       let scene = try XCTUnwrap(
@@ -348,6 +368,44 @@ final class StudyTests: XCTestCase {
       }
     }
   #endif
+
+  func testStudyPanesRespectTheFoldAndRestoreTheUserSplit() {
+    // Measured detail bounds on Duo in Device Hub. Only the safe content
+    // area belongs to the app. The hinge is centered on the entire display.
+    let vertical = CGRect(x: 435.5, y: -82, width: 80, height: 669)
+    let horizontal = CGRect(x: 0, y: 353.5, width: 669, height: 80)
+    func panel(_ width: CGFloat, _ height: CGFloat, _ division: CGRect? = nil) -> PanelLayout {
+      PanelLayout(
+        width: width, height: height, accessibility: false, visible: true,
+        fold: StudyFold(size: CGSize(width: width, height: height), division: division),
+        wideShare: 0.55, tallShare: 0.6)
+    }
+    let book = panel(867, 553, vertical)
+    XCTAssertTrue(book.sideBySide)
+    XCTAssertEqual(book.stageWidth, vertical.minX)
+    XCTAssertEqual(book.stageWidth + book.gap, vertical.maxX)
+    XCTAssertNil(book.limits)
+
+    let desk = panel(669, 835, horizontal)
+    XCTAssertFalse(desk.sideBySide)
+    XCTAssertEqual(desk.stageHeight, horizontal.minY)
+    XCTAssertEqual(desk.stageHeight + desk.gap, horizontal.maxY)
+    XCTAssertNil(desk.limits)
+
+    XCTAssertEqual(panel(867, 553).stageWidth, 867 * 0.55, accuracy: 0.01)
+    XCTAssertEqual(panel(669, 835).stageHeight, 835 * 0.6, accuracy: 0.01)
+    XCTAssertEqual(panel(382, 562).stageHeight, 562 * 0.6, accuracy: 0.01)
+    XCTAssertEqual(panel(382, 562, vertical).gap, 0)
+    XCTAssertEqual(panel(585, 835, vertical).gap, 0)
+    XCTAssertNil(panel(594, 350).limits)
+    let large = PanelLayout(
+      width: 382, height: 562, accessibility: false, visible: true, tallShare: 0.95)
+    XCTAssertGreaterThanOrEqual(562 - large.stageHeight, 180)
+    let full = PanelLayout(
+      width: 867, height: 553, accessibility: false, visible: false, wideShare: 0.65)
+    XCTAssertEqual(full.stageWidth, 867)
+    XCTAssertNil(full.limits)
+  }
 
   func testWalkAndResizingPreserveStudy() async throws {
     let study = try session()

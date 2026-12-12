@@ -144,20 +144,75 @@ struct StudyAssets: Sendable {
   }
 }
 
+/// The system reports the fold in the content's coordinates. Side toolbars
+/// and navigation bars can put it well away from the midpoint.
+struct StudyFold {
+  let vertical: Bool
+  let first, second: CGRect
+  let gap: CGFloat
+
+  init?(size: CGSize, division: CGRect?) {
+    guard let division else { return nil }
+    let cut = division.intersection(CGRect(origin: .zero, size: size))
+    guard !cut.isNull else { return nil }
+    // A previous display's region can arrive with the new bounds during rotation.
+    vertical = division.height > division.width
+    if vertical {
+      guard min(cut.minX, size.width - cut.maxX) >= 240 else { return nil }
+      first = CGRect(x: 0, y: 0, width: cut.minX, height: size.height)
+      second = CGRect(x: cut.maxX, y: 0, width: size.width - cut.maxX, height: size.height)
+      gap = cut.width
+    } else {
+      guard min(cut.minY, size.height - cut.maxY) >= 150 else { return nil }
+      first = CGRect(x: 0, y: 0, width: size.width, height: cut.minY)
+      second = CGRect(x: 0, y: cut.maxY, width: size.width, height: size.height - cut.maxY)
+      gap = cut.height
+    }
+  }
+}
+
 // Use the actual detail pane, including iPad window resizing and a visible library sidebar.
 // A single AnyLayout retains the live Metal view across compact/expanded transitions.
 struct PanelLayout {
   let sideBySide: Bool
   let stageWidth, stageHeight: CGFloat
-  init(width: CGFloat, height: CGFloat, accessibility: Bool, visible: Bool) {
-    // A tall, narrow strip limits the wingspan to a fraction of the available
-    // width on a portrait tablet. Give those models a full-width stage.
+  let gap: CGFloat
+  let limits: ClosedRange<CGFloat>?
+
+  init(
+    width: CGFloat, height: CGFloat, accessibility: Bool, visible: Bool,
+    fold: StudyFold? = nil, wideShare: CGFloat? = nil, tallShare: CGFloat? = nil,
+    verticalTools: Bool = false
+  ) {
+    if visible, let fold {
+      sideBySide = fold.vertical
+      gap = fold.gap
+      stageWidth = fold.first.width
+      stageHeight = fold.first.height
+      limits = nil
+      return
+    }
+    gap = 0
     sideBySide =
       (width >= (accessibility ? 840 : 620) && height <= width * 1.15)
       || (width >= 490 && height < 400)
+    guard visible else {
+      stageWidth = width
+      stageHeight = height
+      limits = nil
+      return
+    }
+    let extent = sideBySide ? width : height
+    let minimum: CGFloat = sideBySide ? 284 : 178
+    let maximum = extent - (sideBySide ? 284 : 180)
+    limits = maximum - minimum >= 60 ? minimum...maximum : nil
     let panel = min(width * 0.48, max(accessibility ? 400 : 300, min(width * 0.36, 420)))
-    stageWidth = visible && sideBySide ? width - panel : width
-    stageHeight =
-      visible && !sideBySide ? height * (accessibility ? 0.40 : width >= 620 ? 0.56 : 0.48) : height
+    let fraction: CGFloat = accessibility ? 0.40 : width >= 620 ? 0.56 : verticalTools ? 0.46 : 0.48
+    var stage = sideBySide ? width - panel : height * fraction
+    if let share = sideBySide ? wideShare : tallShare, let limits {
+      stage = min(limits.upperBound, max(limits.lowerBound, extent * share))
+    }
+    stageWidth = sideBySide ? stage : width
+    stageHeight = sideBySide ? height : stage
   }
 }

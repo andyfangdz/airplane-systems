@@ -90,7 +90,7 @@ struct StudyWindow: View {
     #if os(macOS)
       .searchable(text: $search, placement: .sidebar, prompt: "Search models")
     #else
-      .searchable(text: $search, prompt: "Search models")
+      .searchable(text: $search, placement: .studySheet, prompt: "Search models")
     #endif
   }
 
@@ -255,13 +255,23 @@ private struct Workspace: View {
   let system: StudySystem
   @Binding var sheet: StudySheet?
   @State private var page: InspectorPage = .study
+  @State private var controlGroup: String?
   @Environment(\.colorScheme) private var colors
   #if os(iOS)
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.horizontalSizeClass) private var sizeClass
 
-    // The compact title identifies the group. The menu and inspector keep
-    // the complete, authored system name, including any equipment qualifiers.
+    @Environment(\.studyBarEdge) private var barEdge
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @State private var tallShare: CGFloat?
+    @State private var wideShare: CGFloat?
+    @GestureState private var dragStart: CGFloat?
+
+    private var sideTools: Bool {
+      barEdge != nil && verticalSizeClass != .compact && session.step == nil
+    }
+
+    // Keep the full authored name in the menu when the compact title is abbreviated.
     private var systemTitle: String {
       if session.step != nil { return "Preflight" }
       let name = system.name.components(separatedBy: " (")[0]
@@ -300,9 +310,11 @@ private struct Workspace: View {
         .frame(minWidth: 340, minHeight: 360)
         .navigationTitle(model.name)
         .inspector(isPresented: $session.inspector) {
-          Inspector(session: session, model: model, system: system, page: $page)
-            .formStyle(.grouped)
-            .inspectorColumnWidth(min: 280, ideal: 340, max: 520)
+          Inspector(
+            session: session, model: model, system: system, page: $page, group: $controlGroup
+          )
+          .formStyle(.grouped)
+          .inspectorColumnWidth(min: 280, ideal: 340, max: 520)
         }
         .toolbar {
           if model.systems.count > 1 {
@@ -338,28 +350,47 @@ private struct Workspace: View {
     #else
       GeometryReader { geometry in
         let size = geometry.size
+        let fold = geometry.studyFold
         let layout = PanelLayout(
           width: size.width, height: size.height, accessibility: typeSize.isAccessibilitySize,
-          visible: session.inspector)
+          visible: session.inspector, fold: fold,
+          wideShare: wideShare, tallShare: tallShare, verticalTools: sideTools)
         let stack =
           layout.sideBySide
-          ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+          ? AnyLayout(HStackLayout(spacing: layout.gap))
+          : AnyLayout(VStackLayout(spacing: layout.gap))
         stack {
           stage
             .frame(width: layout.stageWidth, height: layout.stageHeight)
             .clipped()
           if session.inspector {
-            Inspector(session: session, model: model, system: system, page: $page)
-              .frame(maxWidth: .infinity, maxHeight: .infinity)
-              .scrollContentBackground(.hidden)
-              .background {
-                UnevenRoundedRectangle(
-                  topLeadingRadius: 24, bottomLeadingRadius: layout.sideBySide ? 24 : 0,
-                  topTrailingRadius: layout.sideBySide ? 0 : 24
-                )
-                .fill(Color(uiColor: .systemGroupedBackground))
-                .ignoresSafeArea(edges: layout.sideBySide ? .trailing : .bottom)
-              }
+            Inspector(
+              session: session, model: model, system: system, page: $page, group: $controlGroup
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .scrollContentBackground(.hidden)
+            .background {
+              UnevenRoundedRectangle(
+                topLeadingRadius: 24, bottomLeadingRadius: layout.sideBySide ? 24 : 0,
+                topTrailingRadius: layout.sideBySide ? 0 : 24
+              )
+              .fill(Color(uiColor: .systemGroupedBackground))
+              .ignoresSafeArea(.container, edges: [.horizontal, .bottom])
+            }
+          }
+        }
+        .toolbar {
+          ToolbarItem(placement: .principal) {
+            // Center the title over the aircraft when a vertical fold would
+            // otherwise run through the system menu.
+            let leadingPane = fold.flatMap { $0.vertical ? $0.first.width : nil }
+            systemSelector
+              .padding(.trailing, leadingPane.map { max(0, size.width - $0) } ?? 0)
+          }
+        }
+        .overlay(alignment: layout.sideBySide ? .leading : .top) {
+          if let limits = layout.limits {
+            divider(layout: layout, size: size, limits: limits)
           }
         }
       }
@@ -367,39 +398,11 @@ private struct Workspace: View {
       .navigationTitle(model.short)
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
-        ToolbarItem(placement: .principal) {
-          if model.systems.count > 1 {
-            Menu {
-              ForEach(model.systems) { entry in
-                Button {
-                  session.select(entry)
-                } label: {
-                  if entry.id == system.id && session.step == nil {
-                    Label(entry.name, systemImage: "checkmark")
-                  } else {
-                    Label(entry.name, systemImage: entry.symbol)
-                  }
-                }
-              }
-            } label: {
-              HStack(spacing: 4) {
-                VStack(spacing: 0) {
-                  Text(model.short.components(separatedBy: " · ")[0]).font(.caption.weight(.medium))
-                  Text(systemTitle)
-                    .font(.headline).allowsTightening(true).minimumScaleFactor(0.72)
-                }
-                Image(systemName: "chevron.down.circle.fill").font(.caption).symbolRenderingMode(
-                  .hierarchical)
-              }.foregroundStyle(.primary).lineLimit(1)
-                .frame(maxWidth: sizeClass == .compact ? 148 : 270, minHeight: 44)
-                .dynamicTypeSize(...DynamicTypeSize.xLarge)
-            }
-            .accessibilityLabel("Choose system, " + system.name)
-            .accessibilityIdentifier("systemMenu")
-          } else {
-            Text(model.name).font(.headline).lineLimit(2).minimumScaleFactor(0.8)
-              .frame(maxWidth: sizeClass == .compact ? 148 : 270)
-              .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        if sideTools {
+          ToolbarItemGroup(placement: .bottomBar) {
+            if model.id != "falcon6x" { playback }
+            modelTools
+            angles
           }
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
@@ -434,6 +437,94 @@ private struct Workspace: View {
     #endif
   }
 
+  #if os(iOS)
+    @ViewBuilder private var systemSelector: some View {
+      if model.systems.count > 1 {
+        Menu {
+          ForEach(model.systems) { entry in
+            Button {
+              session.select(entry)
+            } label: {
+              if entry.id == system.id && session.step == nil {
+                Label(entry.name, systemImage: "checkmark")
+              } else {
+                Label(entry.name, systemImage: entry.symbol)
+              }
+            }
+          }
+        } label: {
+          HStack(spacing: 4) {
+            VStack(spacing: 0) {
+              Text(model.short.components(separatedBy: " · ")[0]).font(.caption.weight(.medium))
+              Text(systemTitle)
+                .font(.headline).allowsTightening(true).minimumScaleFactor(0.72)
+            }
+            Image(systemName: "chevron.down.circle.fill").font(.caption).symbolRenderingMode(
+              .hierarchical)
+          }.foregroundStyle(.primary).lineLimit(1)
+            .frame(maxWidth: sizeClass == .compact ? 148 : 270, minHeight: 44)
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        }
+        .accessibilityLabel("Choose system, " + system.name)
+        .accessibilityIdentifier("systemMenu")
+      } else {
+        Text(model.name).font(.headline).lineLimit(2).minimumScaleFactor(0.8)
+          .frame(maxWidth: sizeClass == .compact ? 148 : 270)
+          .dynamicTypeSize(...DynamicTypeSize.xLarge)
+      }
+    }
+
+    private func divider(layout: PanelLayout, size: CGSize, limits: ClosedRange<CGFloat>)
+      -> some View
+    {
+      let wide = layout.sideBySide
+      let extent = wide ? size.width : size.height
+      let position = wide ? layout.stageWidth : layout.stageHeight
+      let share = wide ? $wideShare : $tallShare
+      return Capsule()
+        .fill(.secondary.opacity(dragStart == nil ? 0.4 : 0.85))
+        .frame(width: wide ? 4 : 38, height: wide ? 38 : 4)
+        .frame(width: wide ? 24 : 80, height: wide ? 80 : 24)
+        .contentShape(Rectangle())
+        .gesture(
+          DragGesture(minimumDistance: 3, coordinateSpace: .global)
+            .updating($dragStart) { _, start, _ in
+              if start == nil { start = position }
+            }
+            .onChanged { value in
+              let delta = wide ? value.translation.width : value.translation.height
+              let proposed = (dragStart ?? position) + delta
+              share.wrappedValue = min(limits.upperBound, max(limits.lowerBound, proposed)) / extent
+            }
+        )
+        .onTapGesture(count: 2) { share.wrappedValue = nil }
+        .accessibilityElement()
+        .accessibilityLabel("Resize inspector")
+        .accessibilityIdentifier("resizeInspector")
+        .offset(x: wide ? position - 12 : 0, y: wide ? 0 : position - 12)
+    }
+  #endif
+
+  private var playback: some View {
+    Button(
+      session.paused ? "Play" : "Pause", systemImage: session.paused ? "play.fill" : "pause.fill"
+    ) {
+      session.togglePlayback()
+    }
+    .help(session.paused ? "Play" : "Pause")
+    #if os(iOS)
+      .keyboardShortcut(.space, modifiers: [])
+    #endif
+  }
+
+  private var inlineTools: Bool {
+    #if os(iOS)
+      !sideTools
+    #else
+      true
+    #endif
+  }
+
   @ViewBuilder private var modelTools: some View {
     if model.category != "Flight data" && model.category != "Maneuvers" {
       let isolate = model.category == "Engines" && system.id != "overview"
@@ -449,11 +540,11 @@ private struct Workspace: View {
       .accessibilityAddTraits(session.xray ? .isSelected : [])
       .accessibilityLabel(isolate ? "Isolate group" : "X-ray")
       .help(isolate ? "Isolate group" : "X-ray")
-      Spacer(minLength: 0)
+      if inlineTools { Spacer(minLength: 0) }
     }
     Button("Find", systemImage: "magnifyingglass") { sheet = .parts }
       .accessibilityLabel("Find a part").disabled(session.assets == nil).help("Find a part")
-    Spacer(minLength: 0)
+    if inlineTools { Spacer(minLength: 0) }
     Button("Reset", systemImage: "viewfinder") { session.orient(.original) }
       .accessibilityLabel("Reset view").help("Reset view")
       #if os(iOS)
@@ -484,6 +575,64 @@ private struct Workspace: View {
     }
   }
 
+  private var angles: some View {
+    Menu {
+      if session.step != nil {
+        Toggle(
+          "X-ray", systemImage: "square.stack.3d.up",
+          isOn: Binding(get: { session.xray }, set: { session.xray = $0 }))
+        Divider()
+      }
+      ForEach(CameraMode.allCases) { mode in
+        Button(mode.rawValue) { session.orient(mode) }
+          #if os(iOS)
+            .keyboardShortcut(
+              session.step != nil && mode == .original ? KeyboardShortcut("0") : nil)
+          #endif
+      }
+    } label: {
+      Label("Views", systemImage: "rotate.3d")
+        .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+    }.accessibilityLabel("Camera angle").help("Camera angle")
+  }
+
+  private var studyBar: some View {
+    HStack(spacing: 12) {
+      if session.step != nil || model.id != "falcon6x" {
+        Group {
+          if session.step != nil {
+            Button("End walk", systemImage: "xmark") { session.walk(to: nil) }.help("End walk")
+          } else {
+            playback
+          }
+        }
+        .frame(width: 48, height: 48)
+        .modifier(StudyBar())
+      }
+      HStack(spacing: 0) {
+        if let index = session.walkIndex {
+          walkTools(index)
+        } else {
+          modelTools
+        }
+        Spacer(minLength: 0)
+        angles
+      }
+      .padding(.horizontal, 8)
+      .labelStyle(StudyToolLabel(walking: session.step != nil))
+      .frame(maxWidth: session.step != nil ? 256 : 332, minHeight: 48)
+      .modifier(StudyBar())
+    }
+    .labelStyle(.iconOnly)
+    .buttonStyle(StudyButtonStyle())
+    #if os(macOS)
+      .menuStyle(.borderlessButton)
+      .menuIndicator(.hidden)
+    #endif
+    .padding(.horizontal, 8)
+    .padding(.bottom, 16)
+  }
+
   private var stage: some View {
     @Bindable var displays = session.panel.displays
     // The walk uses authored close-ups. Float its navigation over the model,
@@ -500,71 +649,25 @@ private struct Workspace: View {
       } else {
         ProgressView("Loading model…").frame(maxWidth: .infinity, maxHeight: .infinity)
       }
-      HStack(spacing: 12) {
-        if session.step != nil || model.id != "falcon6x" {
-          Group {
-            if session.step != nil {
-              Button("End walk", systemImage: "xmark") { session.walk(to: nil) }.help("End walk")
-            } else {
-              Button(
-                session.paused ? "Play" : "Pause",
-                systemImage: session.paused ? "play.fill" : "pause.fill"
-              ) {
-                session.togglePlayback()
-              }
-              .help(session.paused ? "Play" : "Pause")
-              #if os(iOS)
-                .keyboardShortcut(.space, modifiers: [])
-              #endif
-            }
-          }
-          .frame(width: 48, height: 48)
-          .modifier(StudyBar())
-        }
-        HStack(spacing: 0) {
-          if let index = session.walkIndex {
-            walkTools(index)
-          } else {
-            modelTools
-          }
-          Spacer(minLength: 0)
-          Menu {
-            if session.step != nil {
-              Toggle(
-                "X-ray", systemImage: "square.stack.3d.up",
-                isOn: Binding(get: { session.xray }, set: { session.xray = $0 }))
-              Divider()
-            }
-            ForEach(CameraMode.allCases) { mode in
-              Button(mode.rawValue) { session.orient(mode) }
-                #if os(iOS)
-                  .keyboardShortcut(
-                    session.step != nil && mode == .original ? KeyboardShortcut("0") : nil)
-                #endif
-            }
-          } label: {
-            Label("Views", systemImage: "rotate.3d")
-              .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
-          }.accessibilityLabel("Camera angle").help("Camera angle")
-        }
-        .padding(.horizontal, 8)
-        .labelStyle(StudyToolLabel(walking: session.step != nil))
-        .frame(maxWidth: session.step != nil ? 256 : 332, minHeight: 48)
-        .modifier(StudyBar())
-      }
-      .labelStyle(.iconOnly)
-      .buttonStyle(StudyButtonStyle())
-      #if os(macOS)
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-      #endif
-      .padding(.horizontal, 8)
-      .padding(.bottom, 16)
+      if inlineTools { studyBar }
     }
     .background(StudyBackdrop(colors).color)
-    .onChange(of: model.id) { _, _ in page = .study }
-    .onChange(of: system.id) { _, _ in page = .study }
-    .sheet(isPresented: $displays.expanded) { DisplayViewer(displays: displays) }
+    .onChange(of: model.id) { _, _ in
+      page = .study
+      controlGroup = nil
+    }
+    .onChange(of: system.id) { _, _ in
+      page = .study
+      controlGroup = nil
+    }
+    #if os(iOS)
+      .fullScreenCover(
+        isPresented: $displays.expanded,
+        onDismiss: { session.display?.refresh(session, elapsed: 0) },
+        content: { DisplayViewer(displays: displays) })
+    #else
+      .sheet(isPresented: $displays.expanded) { DisplayViewer(displays: displays) }
+    #endif
   }
 }
 
@@ -612,5 +715,44 @@ private struct StudyButtonStyle: ButtonStyle {
         .hoverEffect(.highlight)
       #endif
       .opacity(enabled ? (configuration.isPressed ? 0.45 : 1) : 0.35)
+  }
+}
+
+#if os(iOS)
+  extension SearchFieldPlacement {
+    // A vertical toolbar can collapse the field into a second search button
+    // just after someone has tapped Find. Keep the field in the phone sheet.
+    @MainActor static var studySheet: Self {
+      UIDevice.current.userInterfaceIdiom == .phone
+        ? .navigationBarDrawer(displayMode: .always) : .automatic
+    }
+  }
+
+  extension EnvironmentValues {
+    var studyBarEdge: HorizontalEdge? {
+      #if canImport(SwiftUI, _version: 8.1)
+        if #available(iOS 27.1, *) { return toolbarVerticalEdge }
+      #endif
+      return nil
+    }
+  }
+#endif
+
+extension GeometryProxy {
+  var studyFold: StudyFold? {
+    #if os(iOS) && canImport(SwiftUI, _version: 8.1)
+      guard #available(iOS 27.1, *), let region = reservedRegions(kind: .division).first else {
+        return nil
+      }
+      let margins = region.margins
+      let frame = region.frame
+      let division = CGRect(
+        x: frame.minX - margins.leading, y: frame.minY - margins.top,
+        width: frame.width + margins.leading + margins.trailing,
+        height: frame.height + margins.top + margins.bottom)
+      return StudyFold(size: size, division: division)
+    #else
+      return nil
+    #endif
   }
 }

@@ -6,7 +6,7 @@ The app runs offline on macOS 14 or later and iOS and iPadOS 17 or later. SwiftU
 
 ## Build and run
 
-Use Xcode 26 or later with the Metal toolchain installed. Install Rust with rustup and add the targets for the platforms you build. Xcode compiles the [shared Rust models](../simulation/README.md) offline with Cargo. The web module is already checked in.
+Use Xcode 26 or later with the Metal toolchain installed. For the Duo fold and vertical toolbar APIs, build with the iOS 27.1 SDK or newer. This project was tested with Xcode 27.2. Install Rust with rustup and add the targets for the platforms you build. Xcode compiles the [shared Rust models](../simulation/README.md) offline with Cargo. The web module is already checked in.
 
 ```sh
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
@@ -59,9 +59,21 @@ Choose a model in the sidebar and a system in the toolbar. Click a part to inspe
 - Space toggles playback, ⌘0 resets the camera, ⌘F opens part search, and ⌥⌘I toggles the inspector. Reduce Motion starts studies paused. Explicit playback is still available.
 - The inspector moves below the stage on tall or compact windows. In wide windows it sits alongside the stage. Hide it for a full-size view. Each window owns its simulation and camera. The last model, system and walk progress persist across launches. Live switch settings and camera adjustments last for the session.
 
+### iPhone Duo
+
+On the cover in portrait and on the inner display in landscape, use the side toolbar for playback, X-ray, part search, reset and camera angles. Preflight keeps the walk controls together below the model.
+
+Drag the small divider to give more room to the model or the inspector. Double-tap the divider to restore the default split. The window remembers separate splits for stacked and side-by-side layouts. The selected controls group also survives hiding and reopening the inspector.
+
+Partially fold the Duo with the inspector visible to put the model and inspector on opposite sides of the fold. Rotate to switch between a book layout and a tabletop layout with controls below the model. Open the device flat to restore the adjustable split. The divider also appears on other iPhones and iPads when there’s room to resize both panes.
+
+In the full-screen avionics viewer, **Both** puts one instrument on each side of the fold. Select **PFD** or **MFD** for a zoomable instrument on the left or top. The other instrument stays visible on the right or bottom. Tap it to swap the two.
+
 ### Mini G1000 and Perspective+
 
-Open **Avionics** on the C172S, C182T, DA40, SR20 or SR22T. Tap either cockpit display to open it, or choose **PFD** or **MFD** on **Live** and tap its image. Pinch, double-tap or use the zoom buttons, then drag to pan. The enlarged view follows the running simulation. Use **Done** to return. **Flight readings** provides numeric values. Under **Controls**, use the sliders for large changes and the adjacent − and + buttons to fine-tune settings such as heading and selected altitude.
+Open **Avionics** on the C172S, C182T, DA40, SR20 or SR22T. Tap either cockpit display to open it, or choose **PFD** or **MFD** on **Live** and tap its image. When there’s enough room, choose **Both** to compare the live instruments. Tap either display to focus on it. Pinch, double-tap or use the zoom buttons, then drag to pan. Choose **Fit display** to return to the whole instrument. **Done** returns to the inspector with the last focused display selected.
+
+Expand **Flight readings** for numeric values. Under **Controls**, use the sliders for large changes and the adjacent − and + buttons to fine-tune settings such as heading and selected altitude.
 
 - Try **Display backup** to combine flight and engine instruments. Disconnect a display using the failure controls or its electrical feeds. The failed screen goes black and the remaining one switches layout. Selecting a black screen does not restore power.
 - The Cessnas and DA40 also show the instruments in **Autopilot**. Try changing the heading bug, selected altitude and CDI source. The C182T also has an EIS page selector in Avionics.
@@ -115,6 +127,19 @@ The Metal test renders each system to a readable texture and keeps named attachm
 The iOS test `testMetalDrawableMatchesActiveDisplay` checks the Metal texture against the current screen in two viewport sizes. Run it on each display when testing a change to rendering resolution.
 
 For display changes, pause a study, select a part, change a switch and zoom. Use Device Hub to open, partially fold, rotate and close an iPhone Duo, or resize an iPad window. Confirm that the model, selection, switch, orbit and zoom persist. Capture the active display with `xcrun simctl io "$SIMULATOR_UDID" screenshot --display=ID output.png`. The tested Duo exposed display 1 outside and 3 inside.
+
+To repeat the Duo transition test, start the simulator closed and upright. Run the following command from the repository root. In Device Hub, follow each `Duo ready for` prompt in the test log. The test waits up to 90 seconds for each pose.
+
+```sh
+xcodebuild -project ios/AirplaneSystems.xcodeproj -scheme AirplaneSystems \
+  -configuration Debug -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
+  -parallel-testing-enabled NO -resultBundlePath /tmp/Duo.xcresult \
+  -only-testing:AirplaneSystemsUITests/StudyUITests/testDuoPoseChanges \
+  'OTHER_SWIFT_FLAGS=$(inherited) -DTEST_DUO_POSES' test
+xcrun xcresulttool export attachments --path /tmp/Duo.xcresult --output-path /tmp/Duo-images
+```
+
+Choose **Partially Open** for Book, **Rotate Right** for Tabletop, **Open** for Open portrait, **Rotate Right** for Open landscape, then **Closed** and rotate back to upright. The test checks the selection, zoom and playback state in one continuous SR20 study. Its attachments include the active screen at each step. This test is separate from unattended runs because it requires hinge input in Device Hub.
 
 ### Refresh library previews
 

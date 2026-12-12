@@ -2,6 +2,19 @@ import XCTest
 
 @MainActor
 final class StudyUITests: XCTestCase {
+  // On Duo the outer screen can remain primary while the app is on the
+  // inner one. Ordinary phones and iPads use the main screen.
+  private func capture(_ name: String, in app: XCUIApplication) {
+    let frame = app.windows.firstMatch.frame
+    let inner =
+      UIDevice.current.userInterfaceIdiom == .phone && min(frame.width, frame.height) > 600
+    let screen = inner ? XCUIScreen.screens.last ?? .main : .main
+    let image = XCTAttachment(screenshot: screen.screenshot())
+    image.name = name
+    image.lifetime = .keepAlways
+    add(image)
+  }
+
   private func start(_ model: String, _ system: String, arguments: [String] = []) -> XCUIApplication
   {
     continueAfterFailure = false
@@ -22,6 +35,7 @@ final class StudyUITests: XCTestCase {
     let clear = app.buttons["Clear search"]
     XCTAssertTrue(clear.waitForExistence(timeout: 5))
     clear.tap()
+    XCTAssertTrue(clear.waitForNonExistence(timeout: 5))
     search.tap()
     search.typeText("GSU 75 ADAHRS 1")
     let part = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "GSU 75 ADAHRS 1"))
@@ -79,6 +93,9 @@ final class StudyUITests: XCTestCase {
     group.tap()
     app.buttons["Power"].firstMatch.tap()
     XCTAssertTrue(app.switches.firstMatch.waitForExistence(timeout: 5))
+    app.buttons["Hide inspector"].tap()
+    app.buttons["Show inspector"].tap()
+    XCTAssertTrue(app.switches.firstMatch.waitForExistence(timeout: 5))
     XCTAssertFalse(heading.exists)
     group.tap()
     app.buttons["Flight instruments"].firstMatch.tap()
@@ -103,17 +120,65 @@ final class StudyUITests: XCTestCase {
       .firstMatch
     XCTAssertTrue(expanded.waitForExistence(timeout: 10))
     XCTAssertEqual(expanded.label, "Multifunction display")
-    let screen = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-    screen.name = "Enlarged MFD"
-    screen.lifetime = .keepAlways
-    add(screen)
+    capture("Enlarged MFD", in: app)
     picker.buttons["PFD"].tap()
     XCTAssertEqual(expanded.label, "Primary flight display")
     app.buttons["Zoom in"].tap()
     XCTAssertEqual(expanded.value as? String, "150%")
+    app.buttons["Fit display"].tap()
+    XCTAssertEqual(expanded.value as? String, "100%")
     app.buttons["Done"].tap()
     XCTAssertTrue(face.waitForExistence(timeout: 5))
     XCTAssertTrue(face.label.contains("primary"))
+  }
+
+  func testPairedDisplays() throws {
+    let app = start("sr20", "avionics")
+    let face = app.buttons["enlargeDisplay"]
+    XCTAssertTrue(face.waitForExistence(timeout: 8))
+    face.tap()
+    let picker = app.segmentedControls["displayPicker"].firstMatch
+    let both = picker.buttons["Both"]
+    try XCTSkipUnless(both.waitForExistence(timeout: 6), "Two displays need a larger sheet")
+    both.tap()
+    let left = app.buttons["pairedPFD"]
+    let right = app.buttons["pairedMFD"]
+    XCTAssertTrue(left.waitForExistence(timeout: 5))
+    XCTAssertTrue(right.isHittable)
+    XCTAssertFalse(left.frame.intersects(right.frame))
+    capture("Paired displays", in: app)
+    right.tap()
+    let focused = app.descendants(matching: .any)["expandedDisplay"]
+    XCTAssertTrue(focused.waitForExistence(timeout: 5))
+    XCTAssertEqual(focused.label, "Multifunction display")
+    app.buttons["Done"].tap()
+    XCTAssertTrue(face.waitForExistence(timeout: 5))
+    XCTAssertTrue(face.label.contains("multifunction"))
+  }
+
+  func testResizeInspectorPreservesStudy() throws {
+    let app = start("sr20", "overview")
+    app.buttons["Pause"].tap()
+    let scene = app.descendants(matching: .any)["studyScene"]
+    let grip = app.descendants(matching: .any)["resizeInspector"]
+    try XCTSkipUnless(grip.waitForExistence(timeout: 5), "Requires an adjustable split")
+    scene.pinch(withScale: 1.3, velocity: 1)
+    let camera = try XCTUnwrap(scene.value as? String)
+    let wide = grip.frame.height > grip.frame.width
+    let point = grip.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    let from = wide ? scene.frame.width : scene.frame.height
+    let delta = wide ? CGVector(dx: -60, dy: 0) : CGVector(dx: 0, dy: 58)
+    point.press(forDuration: 0.2, thenDragTo: point.withOffset(delta))
+    let changed = wide ? scene.frame.width : scene.frame.height
+    XCTAssertGreaterThan(abs(changed - from), 20)
+    app.buttons["Hide inspector"].tap()
+    app.buttons["Show inspector"].tap()
+    XCTAssertTrue(grip.waitForExistence(timeout: 5))
+    XCTAssertEqual(wide ? scene.frame.width : scene.frame.height, changed, accuracy: 2)
+    grip.doubleTap()
+    XCTAssertEqual(wide ? scene.frame.width : scene.frame.height, from, accuracy: 2)
+    XCTAssertEqual(scene.value as? String, camera)
+    XCTAssertTrue(app.buttons["Play"].exists)
   }
 
   func testPreflightAndSystemMenu() {
@@ -167,7 +232,14 @@ final class StudyUITests: XCTestCase {
     XCTAssertTrue(library.isHittable)
     app.buttons["systemMenu"].tap()
     let drives = app.buttons["Starter, alternator and governor"].firstMatch
-    XCTAssertTrue(drives.waitForExistence(timeout: 10))
+    // The short landscape cover only materializes the visible menu rows.
+    // Scroll inside the system menu so the last engine group becomes available.
+    if !drives.waitForExistence(timeout: 2) {
+      let crankshaft = app.buttons["Crankshaft, rods and pistons"].firstMatch
+      XCTAssertTrue(crankshaft.waitForExistence(timeout: 5))
+      crankshaft.swipeUp()
+    }
+    XCTAssertTrue(drives.waitForExistence(timeout: 5))
     drives.tap()
     XCTAssertTrue(
       app.staticTexts["Starter, alternator and governor"].waitForExistence(timeout: 10))
@@ -199,6 +271,59 @@ final class StudyUITests: XCTestCase {
     XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 8))
     XCTAssertTrue(app.staticTexts["Lycoming IO-390-C3B6 · 215 hp"].exists)
   }
+
+  #if TEST_DUO_POSES
+    // Xcode 27.2 exposes the hinge in Device Hub. This opt-in run waits for
+    // those transitions and checks the same live study after each change.
+    func testDuoPoseChanges() async throws {
+      let app = start("sr20", "overview")
+      app.buttons["Pause"].tap()
+      let scene = app.descendants(matching: .any)["studyScene"]
+      let grip = app.descendants(matching: .any)["resizeInspector"]
+      let selected = app.buttons["Deselect"]
+      let window = app.windows.firstMatch
+      scene.pinch(withScale: 1.25, velocity: 1)
+      scene.tap()
+      XCTAssertTrue(selected.waitForExistence(timeout: 5))
+      let camera = try XCTUnwrap(scene.value as? String)
+
+      func check(_ pose: String, inner: Bool, folded: Bool, portrait: Bool) async throws {
+        print("Duo ready for " + pose)
+        let until = ContinuousClock.now.advanced(by: .seconds(90))
+        while ContinuousClock.now < until {
+          let frame = window.frame
+          let inside = min(frame.width, frame.height) > 600
+          if inner == inside && grip.exists != folded && portrait == (frame.width < frame.height) {
+            // Let the SwiftUI transition complete before measuring frames.
+            try await Task.sleep(for: .milliseconds(800))
+            capture(pose, in: app)
+            print("Duo checked \(pose) \(window.frame) scene \(scene.frame)")
+            XCTAssertTrue(selected.exists, pose)
+            XCTAssertTrue(app.staticTexts["Right cabin door"].exists, pose)
+            XCTAssertTrue(app.buttons["Play"].exists, pose)
+            XCTAssertEqual(scene.value as? String, camera, pose)
+            if folded {
+              if frame.width > frame.height {
+                XCTAssertLessThan(scene.frame.maxX, frame.midX, pose)
+              } else {
+                XCTAssertLessThan(scene.frame.maxY, frame.midY, pose)
+              }
+            }
+            return
+          }
+          try await Task.sleep(for: .milliseconds(450))
+        }
+        XCTFail("Did not reach " + pose)
+      }
+
+      try await check("Cover", inner: false, folded: false, portrait: true)
+      try await check("Book", inner: true, folded: true, portrait: false)
+      try await check("Tabletop", inner: true, folded: true, portrait: true)
+      try await check("Open portrait", inner: true, folded: false, portrait: true)
+      try await check("Open landscape", inner: true, folded: false, portrait: false)
+      try await check("Closed again", inner: false, folded: false, portrait: true)
+    }
+  #endif
 
   func testIPadWindowResize() async throws {
     try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "Requires iPad window controls")

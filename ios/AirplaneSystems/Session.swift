@@ -265,6 +265,11 @@ import SwiftUI
     }
     panelElapsed += elapsed
     if immediate || paused || panelElapsed >= 0.2 { flushPanel() }
+    #if os(iOS)
+      // The full-screen viewer consumes the same instrument images directly.
+      // Skip motion and texture uploads for the covered 3D cockpit.
+      if panel.displays.expanded { return }
+    #endif
     if moved || previousImage !== panel.displays.image || immediate {
       display?.refresh(self, elapsed: immediate ? 0 : elapsed)
     }

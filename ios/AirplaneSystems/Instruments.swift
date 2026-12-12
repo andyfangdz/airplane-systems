@@ -137,11 +137,21 @@ struct BusPanel: View {
 }
 
 private struct DisplayPicker: View {
-  @Bindable var displays: CockpitDisplays
+  private enum Page { case pfd, mfd, both }
+  let displays: CockpitDisplays
+  var both: Binding<Bool>?
+
   var body: some View {
-    Picker("Display", selection: $displays.mfd) {
-      Text("PFD").tag(false)
-      Text("MFD").tag(true)
+    let selected = Binding<Page>(
+      get: { both?.wrappedValue == true ? .both : displays.mfd ? .mfd : .pfd },
+      set: { page in
+        if page != .both { displays.mfd = page == .mfd }
+        both?.wrappedValue = page == .both
+      })
+    Picker("Display", selection: selected) {
+      Text("PFD").tag(Page.pfd)
+      Text("MFD").tag(Page.mfd)
+      if both != nil { Text("Both").tag(Page.both) }
     }
     .labelsHidden().pickerStyle(.segmented)
     .accessibilityIdentifier("displayPicker")
@@ -150,41 +160,121 @@ private struct DisplayPicker: View {
 
 struct DisplayViewer: View {
   let displays: CockpitDisplays
+  @State private var both = false
+
   var body: some View {
     NavigationStack {
-      ExpandedDisplay(displays: displays)
+      GeometryReader { proxy in
+        let fold = proxy.studyFold
+        let pair = DisplayPair(displays: displays, size: proxy.size, fold: fold, both: $both)
+        let canPair = !displays.singleDisplay && pair.width >= 250
+        let focused = fold?.first ?? CGRect(origin: .zero, size: proxy.size)
+        ZStack(alignment: .topLeading) {
+          if both && canPair {
+            pair
+          } else {
+            ExpandedDisplay(displays: displays)
+              .frame(width: focused.width, height: focused.height)
+            if let fold, canPair {
+              pair.screen(mfd: !displays.mfd)
+                .position(x: fold.second.midX, y: fold.second.midY)
+            }
+          }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .toolbar {
           if !displays.singleDisplay {
             ToolbarItem(placement: .principal) {
-              DisplayPicker(displays: displays).frame(idealWidth: 180)
+              DisplayPicker(displays: displays, both: canPair ? $both : nil)
+                .frame(idealWidth: 180)
+                .padding(.trailing, fold?.vertical == true ? proxy.size.width - focused.width : 0)
             }
           }
           ToolbarItem(placement: .confirmationAction) {
             Button("Done") { displays.expanded = false }
           }
         }
-        #if os(iOS)
-          .navigationBarTitleDisplayMode(.inline)
-        #endif
+      }
+      .background(Color.black.ignoresSafeArea())
+      #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+      #endif
     }
     #if os(macOS)
       .frame(minWidth: 640, idealWidth: 965, minHeight: 530, idealHeight: 785)
       .onExitCommand { displays.expanded = false }
     #else
-      .presentationDetents([.large])
+      .preferredColorScheme(.dark)
     #endif
   }
 }
 
 private struct DisplayFace: View {
   let displays: CockpitDisplays
+  var mfd: Bool?
   var body: some View {
     Color.black.aspectRatio(4 / 3, contentMode: .fit)
       .overlay {
-        if let image = displays.screen(mfd: displays.mfd) {
+        if let image = displays.screen(mfd: mfd ?? displays.mfd) {
           Image(decorative: image, scale: 1).resizable().interpolation(.high)
         }
       }
+  }
+}
+
+/// Keep both images at the same scale. The taller layout makes use of the
+/// space above and below a single 4:3 display on a portrait phone.
+private struct DisplayPair: View {
+  let displays: CockpitDisplays
+  let size: CGSize
+  let fold: StudyFold?
+  @Binding var both: Bool
+
+  private let gap: CGFloat = 12
+  private let caption: CGFloat = 26
+  private var across: CGFloat { min((size.width - gap) / 2, (size.height - caption) * 4 / 3) }
+  private var stacked: CGFloat { min(size.width, ((size.height - gap) / 2 - caption) * 4 / 3) }
+  var width: CGFloat {
+    guard let fold else { return max(across, stacked) }
+    let height = min(fold.first.height, fold.second.height) - caption
+    return min(fold.first.width, fold.second.width, height * 4 / 3)
+  }
+
+  var body: some View {
+    if let fold {
+      ZStack {
+        screen(mfd: false).position(x: fold.first.midX, y: fold.first.midY)
+        screen(mfd: true).position(x: fold.second.midX, y: fold.second.midY)
+      }
+    } else {
+      let layout =
+        across > stacked
+        ? AnyLayout(HStackLayout(spacing: gap)) : AnyLayout(VStackLayout(spacing: gap))
+      layout {
+        screen(mfd: false)
+        screen(mfd: true)
+      }
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+  }
+
+  func screen(mfd: Bool) -> some View {
+    Button {
+      displays.mfd = mfd
+      both = false
+    } label: {
+      VStack(spacing: 0) {
+        DisplayFace(displays: displays, mfd: mfd)
+          .frame(width: width, height: width * 3 / 4)
+          .overlay(Rectangle().strokeBorder(.white.opacity(0.25)))
+        Label(mfd ? "MFD" : "PFD", systemImage: "arrow.up.left.and.arrow.down.right")
+          .font(.caption.weight(.semibold)).foregroundStyle(.white)
+          .frame(height: caption)
+      }
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityIdentifier(mfd ? "pairedMFD" : "pairedPFD")
   }
 }
 
@@ -216,8 +306,13 @@ private struct ExpandedDisplay: View {
         zoom = max(1, min(4, zoom + (direction == .increment ? 0.5 : -0.5)))
       }
     }
-    .background(Color.black)
     .toolbar {
+      if zoom > 1 {
+        ToolbarItem(placement: .navigation) {
+          Button("Fit display", systemImage: "arrow.down.right.and.arrow.up.left") { zoom = 1 }
+            .help("Fit display")
+        }
+      }
       ToolbarItemGroup(placement: .automatic) {
         Button("Zoom out", systemImage: "minus.magnifyingglass") { zoom = max(1, zoom - 0.5) }
           .disabled(zoom <= 1).keyboardShortcut("-")

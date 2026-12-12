@@ -2,6 +2,28 @@
 
 Tested December 11, 2026 on Apple silicon using Xcode 27.2 (27B52), the iOS 27.2 SDK, the Metal toolchain and iOS 27.2 simulators. The starting point was the Linux port at `2c73961` based on `c054393`. The [build and test instructions](README.md) include the screenshot comparison workflow.
 
+## iPhone Duo workspace
+
+Reviewed December 12, 2026 in Device Hub with Xcode 27.2 and the iOS 27.2 simulator. The physical Duo was unavailable. The layout follows [Apple’s iPhone Duo guidance](https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo) using the system toolbar edge and reserved fold region.
+
+On the portrait [cover](Validation/duo-study-cover.jpg), moving the 64-point study bar to the side increased the default SR20 Metal view from about 206 to 259 points high. The [IO-390 drives](Validation/duo-study-drives.jpg) leave the instruments visible. The shorter [landscape cover](Validation/duo-study-cover-wide.jpg) keeps the study bar under the model. Part search and the [library](Validation/duo-study-library.jpg) now open with visible search fields. The first run exposed a second search button on the vertical toolbar.
+
+The [pose test](README.md#iphone-duo) started with the SR20 paused and the right cabin door selected. It checked the selection, zoom and paused state in six consecutive poses, including the return to the cover. The app used the system’s 80-point reserved area, including margins, to clear the fold. The split became adjustable again when the device opened flat.
+
+| Duo position           | Aircraft study                                                                                    | Paired instruments                                          |
+| ---------------------- | ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| Partly open, landscape | [Book](Validation/duo-study-book.jpg)                                                             | [One display per side](Validation/duo-study-pair-fold.jpg)  |
+| Partly open, portrait  | [Tabletop](Validation/duo-study-tabletop.jpg)                                                     | [One display per half](Validation/duo-study-pair-table.jpg) |
+| Open flat              | [Portrait](Validation/duo-study-portrait.jpg) and [landscape](Validation/duo-study-landscape.jpg) | [Side by side](Validation/duo-study-pair-wide.jpg)          |
+
+The full-screen avionics viewer stacks the instruments on the [portrait cover](Validation/duo-study-paired.jpg) and gives each instrument about 428 points of width in flat landscape, up from 326 points in the first sheet prototype. In [book mode with the PFD zoomed](Validation/duo-study-zoom.jpg), the other pane keeps the MFD visible. A hosted test changed the heading bug and advanced the simulation for six ticks. The instrument image changed without sending refreshes to the covered 3D cockpit.
+
+All 16 hosted tests passed on Duo and 14 passed on Mac. All nine applicable iPhone UI workflows passed across the Duo runs. The landscape cover run skipped the divider check because the short window has a fixed split. The divider passed separately on the portrait cover and the open landscape display. The IO-390 menu test initially missed the last row on the landscape cover and passed after scrolling within the menu. The iPad-only window test skips on phones. Four targeted workflows passed on iPhone 18 Pro Simulator. Its first part-search run left the prior query in the field. The retry passed, and the UI test now waits for the empty result to disappear before entering the next query.
+
+A clean `npm ci`, `npm run ios:build` and `npm run ios:test` reproduced all 73 library files byte for byte. Verification covered 20 models, 165 views, 1,276 control changes and 1,818 display pages. The repository checks passed 5,502 unit tests, 141 compiled React tests, 99 trusted-preview tests and 33 offline deployment tests.
+
+The simulator reported 3× on both screens. The Metal test verified color and depth attachments at 960 × 540 and 540 × 960 pixels on each. The Duo Debug test rendered 50 offscreen 1280 × 960 orbit frames per model. Median and 95th percentile times through GPU completion were 1.51 and 10.62 ms for the SR22T and 3.17 and 15.25 ms for the IO-390. These timings exclude interactive presentation. Physical display scaling, sustained frame pacing and battery impact require hardware checks on this build.
+
 ## Study navigation
 
 Reviewed December 12, 2026 with Xcode 27.2. The [Mac release](Validation/navigation-mac.png) and [iPhone 18 Pro overview](Validation/navigation-home.jpg) show the SR20 systems in study order. [Flight controls](Validation/navigation-pitch.jpg) puts the three readings in one row above the sliders. The Falcon 6X opens directly to its controls because that model has no instrument readings.

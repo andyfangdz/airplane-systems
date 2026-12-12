@@ -47,7 +47,10 @@ struct Inspector: View {
   @Environment(\.dynamicTypeSize) private var typeSize
   @ScaledMetric(relativeTo: .body) private var systemColumnWidth = 340.0
   @State private var breakersOpen = false
-  @State private var group: String?
+  @Binding var group: String?
+  #if os(iOS)
+    @Environment(\.studyBarEdge) private var barEdge
+  #endif
   private var panel: InspectorValues { session.panel }
   private var showsSystems: Bool { system.id == "overview" && model.systems.count > 1 }
   private var sections: [String] {
@@ -189,13 +192,12 @@ struct Inspector: View {
       }
       #if os(iOS)
         .contentMargins(.top, 8, for: .scrollContent)
+        .contentMargins(.horizontal, barEdge == nil ? nil : 14, for: .scrollContent)
         .listSectionSpacing(short ? 8 : 16)
       #endif
       .onChange(of: session.selected) { _, index in
         if index != nil { proxy.scrollTo("part", anchor: .top) }
       }
-      .onChange(of: model.id) { _, _ in group = nil }
-      .onChange(of: system.id) { _, _ in group = nil }
       .id("\(model.id)/\(system.id)/\(session.walkIndex ?? -1)/\(current.rawValue)")
     }
   }
@@ -826,7 +828,11 @@ struct PartIndex: View {
         }
       }
     }
-    .searchable(text: $search, prompt: "Search all parts and notes")
+    #if os(iOS)
+      .searchable(text: $search, placement: .studySheet, prompt: "Search all parts and notes")
+    #else
+      .searchable(text: $search, prompt: "Search all parts and notes")
+    #endif
     .navigationTitle("Find a part")
     #if os(iOS)
       .navigationBarTitleDisplayMode(.inline)
