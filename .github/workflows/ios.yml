@@ -42,11 +42,11 @@ jobs:
           cargo test --locked
           cargo rustc --locked --lib --release --crate-type staticlib
       - run: npm run ios:build
-      - run: npm run ios:test -- --trace "$RUNNER_TEMP/wasm-frames.json"
+      - run: npm run ios:test -- --trace "$RUNNER_TEMP/wasm-frames.json" --gdu-trace "$RUNNER_TEMP/gdu.json"
       - name: Check Swift decoding, native Rust and camera framing
         run: |
           swiftc -import-objc-header ios/Simulation.h ios/AirplaneSystems/{Library,Transforms,Simulation}.swift ios/Tests/Verify.swift simulation/target/release/libairplane_sim.a -o "$RUNNER_TEMP/verify"
-          "$RUNNER_TEMP/verify" "$RUNNER_TEMP/wasm-frames.json"
+          "$RUNNER_TEMP/verify" "$RUNNER_TEMP/wasm-frames.json" "$RUNNER_TEMP/gdu.json"
       - name: Build SwiftUI and Metal for Simulator
         run: |
           xcodebuild -project ios/AirplaneSystems.xcodeproj -scheme AirplaneSystems \

@@ -85,8 +85,26 @@ struct Verify {
     )
   }
 
+  private static func verifyDisplayParity(_ path: String) throws {
+    struct Screen: Decodable {
+      let name, json: String
+      let mfd: Bool
+      let words: Data
+    }
+    let data = try Data(contentsOf: URL(fileURLWithPath: path))
+    let screens = try JSONDecoder().decode([Screen].self, from: data)
+    precondition(screens.contains { $0.mfd } && screens.contains { !$0.mfd })
+    for screen in screens {
+      let list = displayList(Data(screen.json.utf8), mfd: screen.mfd)
+      let bytes = list.withUnsafeBytes { Data($0) }
+      precondition(!list.isEmpty && screen.words == bytes, "GDU mismatch in \(screen.name)")
+    }
+    print("Matched \(screens.count) GDU display lists against WebAssembly")
+  }
+
   static func main() throws {
     if let path = CommandLine.arguments.dropFirst().first { try verifyNativeParity(path) }
+    if let path = CommandLine.arguments.dropFirst(2).first { try verifyDisplayParity(path) }
     let root = URL(fileURLWithPath: "ios/Library")
     func read(_ file: String) throws -> Data {
       try Data(contentsOf: root.appendingPathComponent(file))

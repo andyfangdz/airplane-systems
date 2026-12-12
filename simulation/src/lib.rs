@@ -72,6 +72,7 @@ mod autopilot;
 mod components;
 mod engine;
 mod flight;
+mod gdu;
 mod network;
 mod pitot;
 

@@ -56,9 +56,9 @@ export function indicated(s: Sim, fs: FlightState, sample: typeof live = live) {
   return { ias, alt, vs };
 }
 
-function data(s: Sim, E: Elec): FlightData {
-  const fs = live.fs,
-    ind = indicated(s, fs);
+function data(s: Sim, E: Elec, sample: typeof live): FlightData {
+  const fs = sample.fs,
+    ind = indicated(s, fs, sample);
   const dash: [string, string] = ["------", "------"];
   return flightData(
     { ...fs, ias: ind.ias, alt: ind.alt, vs: ind.vs },
@@ -75,10 +75,10 @@ function data(s: Sim, E: Elec): FlightData {
 }
 
 /** EIS strip: ENGINE page items for the 172S (CRG p. 5; POH Figure 2-3, 7-30 … 7-40). Red X when the GEA 71 has no power. */
-export function eisGauges(s: Sim, E: Elec): Gauge[] {
+export function eisGauges(s: Sim, E: Elec, sample = live): Gauge[] {
   const ok = E.engineData,
     v = (x: number) => (ok ? x : null);
-  const alt = live.fs.alt,
+  const alt = sample.fs.alt,
     top = alt < 5000 ? 2500 : alt < 10000 ? 2600 : 2700; // green arc top changes with altitude (POH 2-7)
   const iL = fuelInd(s.fuel.qL),
     iR = fuelInd(s.fuel.qR);
@@ -94,9 +94,9 @@ export function eisGauges(s: Sim, E: Elec): Gauge[] {
         [2100, top, "green"],
         [2700, 3000, "red"],
       ],
-      value: v(live.rpm),
+      value: v(sample.rpm),
       fmt: (x) => String(Math.round(x / 10) * 10),
-      alert: live.rpm >= 2780 ? "warning" : null,
+      alert: sample.rpm >= 2780 ? "warning" : null,
     },
     {
       key: "ff",
@@ -105,7 +105,7 @@ export function eisGauges(s: Sim, E: Elec): Gauge[] {
       min: 0,
       max: 20,
       bands: [[0, 12, "green"]],
-      value: v(live.ff),
+      value: v(sample.ff),
       fmt: (x) => x.toFixed(1),
     },
     {
@@ -119,9 +119,9 @@ export function eisGauges(s: Sim, E: Elec): Gauge[] {
         [50, 90, "green"],
         [115, 120, "red"],
       ],
-      value: v(live.oilP),
+      value: v(sample.oilP),
       fmt: (x) => String(Math.round(x)),
-      alert: ok && (live.oilP <= 20 || live.oilP >= 115) ? "warning" : null,
+      alert: ok && (sample.oilP <= 20 || sample.oilP >= 115) ? "warning" : null,
     },
     {
       key: "oilt",
@@ -133,9 +133,9 @@ export function eisGauges(s: Sim, E: Elec): Gauge[] {
         [100, 245, "green"],
         [245, 250, "red"],
       ],
-      value: v(live.oilT),
+      value: v(sample.oilT),
       fmt: (x) => String(Math.round(x)),
-      alert: live.oilT >= 245 ? "warning" : null,
+      alert: sample.oilT >= 245 ? "warning" : null,
     },
     {
       key: "egt",
@@ -143,7 +143,7 @@ export function eisGauges(s: Sim, E: Elec): Gauge[] {
       style: "bar",
       min: 1250,
       max: 1650,
-      value: v(Math.max(1250, live.egt)),
+      value: v(Math.max(1250, sample.egt)),
       fmt: (x) => String(Math.round(x / 10) * 10),
     },
     {
@@ -153,8 +153,8 @@ export function eisGauges(s: Sim, E: Elec): Gauge[] {
       min: 3,
       max: 7,
       bands: [[4.5, 5.5, "green"]],
-      value: v(Math.max(3, live.vac)),
-      fmt: (x) => (live.vac < 3 ? live.vac : x).toFixed(1),
+      value: v(Math.max(3, sample.vac)),
+      fmt: (x) => (sample.vac < 3 ? sample.vac : x).toFixed(1),
     },
     {
       key: "fuel",
@@ -177,26 +177,26 @@ export function eisGauges(s: Sim, E: Elec): Gauge[] {
       style: "text",
       min: 0,
       max: 1,
-      value: v(live.engHrs),
-      text: ok ? live.engHrs.toFixed(1) : undefined,
+      value: v(sample.engHrs),
+      text: ok ? sample.engHrs.toFixed(1) : undefined,
     },
     ...nav3ElecGauges({ ...E, mBus: ok ? E.mBus : null, eBus: ok ? E.eBus : null }),
   ];
   return ok ? gauges : gauges.map((g) => ({ ...g, value: null, value2: null, text: undefined }));
 }
 
-function pfdData(s: Sim, E: Elec): PfdData {
+function pfdData(s: Sim, E: Elec, sample = live): PfdData {
   return {
-    f: data(s, E),
+    f: data(s, E, sample),
     speeds: SPEEDS,
-    alerts: annunciations(s, E),
-    afcs: gfc700Annunc(live.afcs, live.fs, AFCS_CFG),
-    t: live.fs.t,
+    alerts: annunciations(s, E, sample),
+    afcs: gfc700Annunc(sample.afcs, sample.fs, AFCS_CFG),
+    t: sample.fs.t,
   };
 }
-const mfdData = (s: Sim, E: Elec, reversion: boolean): MfdData => ({
-  ...pfdData(s, E),
-  eis: eisGauges(s, E),
+export const mfdData = (s: Sim, E: Elec, reversion: boolean, sample = live): MfdData => ({
+  ...pfdData(s, E, sample),
+  eis: eisGauges(s, E, sample),
   eisTitle: "ENGINE",
   reversion,
 });

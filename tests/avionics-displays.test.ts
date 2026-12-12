@@ -5,7 +5,7 @@ import { drawPanel } from "@/aircraft/m20c/displays";
 import { initialSim as mooneySim, live as mooneyLive, solve as solveMooney } from "@/aircraft/m20c/model";
 import { recorder } from "./canvas-recorder";
 import { WHITE, RED, YEL } from "@/lib/avionics/g1000/draw";
-import { drawMfdScreen, drawStbyAlt, drawStbyAsi, eisGauges, pfdData } from "@/aircraft/da40/displays";
+import { drawMfdScreen, drawStbyAlt, drawStbyAsi, eisGauges, mfdData, pfdData } from "@/aircraft/da40/displays";
 import { initialSim as diamondSim, live as diamondLive, solve as solveDiamond } from "@/aircraft/da40/model";
 import { patched } from "./helpers";
 
@@ -89,6 +89,24 @@ describe("analog instrument indications", () => {
 });
 
 describe("DA40 display inputs", () => {
+  it("keeps the engine strip and restores the primary instruments in display backup", () => {
+    const data = mfdData(diamondSim, solveDiamond(diamondSim), false);
+    const labels = (reversion: boolean) => {
+      const r = recorder();
+      instruments.drawMFD(r.ctx, 640, 480, { ...data, f: { ...data.f, hdg: 7 }, reversion, t: 0 });
+      return r.texts.map((run) => run.s);
+    };
+    const map = labels(false);
+    expect(map).toContain("MAP - NAVIGATION MAP");
+    expect(map).toContain("FUEL QTY GAL");
+    expect(map).not.toContain("007°");
+    const backup = labels(true);
+    expect(backup).not.toContain("MAP - NAVIGATION MAP");
+    expect(backup).toContain("007°");
+    expect(backup).toContain("FUEL QTY GAL");
+    expect(labels(false)).toEqual(map);
+  });
+
   it("alternate static affects the G1000 and both pneumatic standby instruments consistently", () => {
     diamondLive.fs = initFlight({ ias: 110, alt: 4500 });
     const s = patched(diamondSim, { pitot: { altStatic: true } });

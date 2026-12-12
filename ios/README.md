@@ -13,6 +13,8 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin
 rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
 # Needed when editing the Rust sources
 rustup target add wasm32-unknown-unknown
+# Download the locked dependencies once before using the offline Xcode build.
+cargo fetch --locked --manifest-path simulation/Cargo.toml
 ```
 
 The [validation notes](VALIDATION.md) list tested versions and remaining gaps. If an archive already includes the `simulation/` crate and a current `ios/Library/` folder, open `ios/AirplaneSystems.xcodeproj`, select **AirplaneSystemsMac** for My Mac or **AirplaneSystems** for an iOS simulator and press ⌘R.
@@ -56,15 +58,27 @@ Choose a model in the sidebar and a system in the toolbar. Click a part to inspe
 - Space toggles playback, ⌘0 resets the camera, ⌘F opens part search, and ⌥⌘I toggles the inspector. Reduce Motion starts studies paused. Explicit playback is still available.
 - The inspector moves below the stage on tall or compact windows. In wide windows it sits alongside the stage. Hide it for a full-size view. Each window owns its simulation and camera. The last model, system and walk progress persist across launches. Live switch settings and camera adjustments last for the session.
 
+### Mini G1000 and Perspective+
+
+Open **Avionics** on the C172S, C182T, DA40, SR20 or SR22T. Tap either cockpit display to open it, or choose **PFD** or **MFD** in the inspector and tap its image. Pinch, double-tap or use the zoom buttons, then drag to pan. The enlarged view follows the running simulation. Use **Done** to return to the controls. **Flight readings** provides numeric values for VoiceOver.
+
+- Try **Display backup** to combine flight and engine instruments. Disconnect a display using the failure controls or its electrical feeds. The failed screen goes black and the remaining one switches layout. Selecting a black screen does not restore power.
+- The Cessnas and DA40 also show the instruments in **Autopilot**. Try changing the heading bug, selected altitude and CDI source. The C182T also has an EIS page selector in Avionics.
+- In the **Pitot-static** component, change **Panel** from **Six-pack** to **G1000** for the single PFD, ADC failure and independent altimeter settings.
+
+These are the website’s study displays. Terrain and waypoints are illustrative. The softkey labels depict the page, and the native controls operate the simulated selections. The app contains no navigation database.
+
 ## Development
 
 `ios/Export/` assembles the repository's scenes in Node. It exports indexed meshes, paint atlases, part identities, camera positions, sampled transforms, walk poses and reference text. It also produces `engines.json` with the settled Rust engine states, controls and field offsets. The other studies use a local adapter in `solver.js`. After Rust changes, run `npm run sim:build` before exporting. Xcode checks the exported layout and builds the static library under DerivedData with `ios/build-rust.sh`. Regenerate the ignored `ios/Library/` after changing the catalogues, scenes, export code or solvers. Keep POH references and solver changes in their source modules.
 
 `StudySession` uses Swift and native Rust directly for the standalone engine, carburetor and injector studies. Other studies load JavaScriptCore on demand for the remaining TypeScript model code and call the linked Rust library through `Simulation.swift`. WebAssembly is excluded from the app bundle. The [migration guide](../simulation/README.md) lists the remaining TypeScript responsibilities. The active window advances the simulation at a nominal 20 Hz. Each window sends motion directly to its Metal view. The inspector samples changed values up to five times per second and refreshes immediately after a user command, on pause or when reopened.
 
+The aircraft adapter supplies display inputs, including the aircraft-specific gauge ranges, reference values and custom number formats. Swift passes this snapshot to the native Rust display renderer through `airplane_gdu`. `G1000.swift` paints its commands with Core Graphics and Core Text. The cockpit texture and enlarged display share the same pair of 1024 × 768 images. Changes in model time alone do not trigger another rasterization. The display sample rate follows the inspector, including while the cockpit is visible with the inspector closed.
+
 While visible parts move, a display link targets 60 Hz. `MotionPlayback` keeps a short history and samples one simulation tick behind the display clock. The renderer interpolates the crank phase and other inputs before evaluating the authored transforms. This preserves fixed shaft pivots, turn counts and the direction of rotation. User commands, manual scrubbing and pause use the exact current pose immediately. Model switches discard the old history. Reduce Motion disables automatic interpolation.
 
-The clock stops while the scene is inactive, paused, in a walk or presenting a study sheet. It also stops when macOS reports that the window is fully covered. Each resumption starts a fresh clock without advancing through the hidden interval. During playback a camera gesture uses the same draw as the moving model. Static views redraw on demand.
+The clock stops while the scene is inactive, paused, in a walk or presenting the library, part finder or guide. It also stops when macOS reports that the window is fully covered. Each resumption starts a fresh clock without advancing through the hidden interval. During playback a camera gesture uses the same draw as the moving model. Static views redraw on demand.
 
 `StudyView` uploads only the current model, interpolates sampled poses, and draws on demand with three in-flight material buffers. On iPhone and iPad, the drawable follows the active screen’s native pixel scale. Recalculate it on layout because the Duo’s panels can report the same UIKit scale but have different native scales. Round the final pixel dimensions, keeping gestures in points. A one-pixel ID pass resolves taps. A camera object owned by the study survives replacement of the Metal view during window or display changes.
 
@@ -75,11 +89,11 @@ For engine parts that rotate at a constant ratio, the exporter checks a fixed sh
 Run the headless and generic simulator checks from the repository root after export.
 
 ```sh
-npm run ios:test -- --trace /tmp/wasm-frames.json
+npm run ios:test -- --trace /tmp/wasm-frames.json --gdu-trace /tmp/gdu.json
 (cd simulation && cargo test --locked && cargo rustc --locked --lib --release --crate-type staticlib)
 swiftc -import-objc-header ios/Simulation.h ios/AirplaneSystems/{Library,Transforms,Simulation}.swift \
   ios/Tests/Verify.swift simulation/target/release/libairplane_sim.a -o /tmp/verify-study
-/tmp/verify-study /tmp/wasm-frames.json
+/tmp/verify-study /tmp/wasm-frames.json /tmp/gdu.json
 xcodebuild -project ios/AirplaneSystems.xcodeproj -scheme AirplaneSystems \
   -configuration Debug -destination 'generic/platform=iOS Simulator' \
   CODE_SIGNING_ALLOWED=NO build

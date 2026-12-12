@@ -1,15 +1,7 @@
 import SwiftUI
 
-#if os(macOS)
-  private typealias DisplayColor = NSColor
-  private typealias DisplayFont = NSFont
-#else
-  private typealias DisplayColor = UIColor
-  private typealias DisplayFont = UIFont
-#endif
-
 extension FlightInstruments {
-  // Match pad3 in lib/avionics/g1000/draw.ts, including 360 for north.
+  // Match pad3 in simulation/src/gdu.rs, including 360 for north.
   var headingText: String? {
     guard let heading else { return nil }
     let degrees = (Int(heading.rounded()) % 360 + 360) % 360
@@ -17,73 +9,90 @@ extension FlightInstruments {
   }
 }
 
-/// An abbreviated instrument view. The bridge supplies indicated values, including
-/// unavailable channels, from the same aircraft runtime driving the scene.
+extension EnvironmentValues {
+  @Entry var instrumentPanelSize: CGSize?
+}
+
+/// The same display image is available at full size on a phone or iPad
+/// and in the inspector on a Mac. Keep numeric values available to VoiceOver.
 struct FlightPanel: View {
   let flight: FlightInstruments
-  @ScaledMetric(relativeTo: .callout) private var readoutWidth = 240.0
+  let displays: CockpitDisplays
+
+  @Environment(\.instrumentPanelSize) private var size
+  @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
-    if flight.powered {
-      ViewThatFits(in: .horizontal) {
-        HStack(spacing: 24) {
-          attitude.frame(minWidth: 200, maxWidth: 360)
-          readouts.frame(minWidth: readoutWidth)
-        }
+    // In a wide bottom inspector, let the controls and readings share a
+    // column so the entire compass and softkey row stay in view.
+    if let size, size.width >= 680, !typeSize.isAccessibilitySize, flight.gdu != nil {
+      HStack(spacing: 24) {
+        face.frame(width: min(size.width - 360, max(280, (size.height - 92) * 4 / 3)))
         VStack(spacing: 16) {
-          attitude
-          readouts
+          controls
+          powerStatus
+          if flight.powered { readouts }
         }
       }
       .padding(.vertical, 4)
     } else {
-      Label("Displays off", systemImage: "power")
+      if flight.gdu != nil {
+        VStack(spacing: 10) {
+          controls
+          face.frame(maxWidth: size.map { max(232, ($0.height - 128) * 4 / 3) })
+          powerStatus
+        }
+        .padding(.vertical, 4)
+      }
+      if flight.powered {
+        DisclosureGroup("Flight readings") { readouts }
+      } else if flight.gdu == nil {
+        Label("Displays off", systemImage: "power")
+      }
     }
   }
 
-  @ViewBuilder private var attitude: some View {
-    if let bank = flight.bank, let pitch = flight.pitch {
-      Canvas { context, size in
-        let half = CGPoint(x: size.width / 2, y: size.height / 2)
-        context.translateBy(x: half.x, y: half.y)
-        var horizon = context
-        horizon.rotate(by: .degrees(-bank))
-        horizon.translateBy(x: 0, y: pitch * size.height / 45)
-        let span = max(size.width, size.height) * 3
-        horizon.fill(
-          Path(CGRect(x: -span, y: -span, width: span * 2, height: span)),
-          with: .color(Color(red: 0.06, green: 0.38, blue: 0.72)))
-        horizon.fill(
-          Path(CGRect(x: -span, y: 0, width: span * 2, height: span)),
-          with: .color(Color(red: 0.47, green: 0.29, blue: 0.14)))
-        for level in stride(from: -30, through: 30, by: 5) {
-          let width: CGFloat = level == 0 ? span : level.isMultiple(of: 10) ? 28 : 14
-          let y = CGFloat(level) * size.height / 45
-          horizon.fill(
-            Path(CGRect(x: -width, y: y - 1, width: width * 2, height: 2)), with: .color(.white))
-        }
-        var marker = Path()
-        marker.move(to: CGPoint(x: -48, y: 0))
-        marker.addLine(to: CGPoint(x: -14, y: 0))
-        marker.addLine(to: CGPoint(x: 0, y: 7))
-        marker.addLine(to: CGPoint(x: 14, y: 0))
-        marker.addLine(to: CGPoint(x: 48, y: 0))
-        context.stroke(marker, with: .color(.black), lineWidth: 6)
-        context.stroke(marker, with: .color(.yellow), lineWidth: 3)
+  private var controls: some View {
+    HStack {
+      if flight.singleDisplay != true {
+        DisplayPicker(displays: displays)
+      } else {
+        Text("Primary flight display").font(.subheadline)
+        Spacer()
       }
-      .frame(height: 132)
-      .clipShape(.rect(cornerRadius: 12))
-      .accessibilityElement()
-      .accessibilityLabel("Attitude")
-      .accessibilityValue(
-        "Pitch \(pitch, specifier: "%.1f") degrees, bank \(bank, specifier: "%.1f") degrees")
-    } else {
-      Label("Attitude unavailable", systemImage: "exclamationmark.triangle")
+      Button("Enlarge display", systemImage: "arrow.up.left.and.arrow.down.right") {
+        displays.expanded = true
+      }.labelStyle(.iconOnly).buttonStyle(.borderless)
+        .frame(minWidth: 36, minHeight: 36).help("Enlarge display")
+    }
+  }
+
+  private var face: some View {
+    Button {
+      displays.expanded = true
+    } label: {
+      DisplayFace(displays: displays)
+        .clipShape(.rect(cornerRadius: 6))
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel(
+      displays.mfd ? "Enlarge multifunction display" : "Enlarge primary flight display"
+    )
+    .accessibilityIdentifier("enlargeDisplay")
+    .help("Enlarge display")
+  }
+
+  @ViewBuilder private var powerStatus: some View {
+    if (displays.mfd ? flight.mfd : flight.pfd) != true {
+      Label(displays.mfd ? "MFD off" : "PFD off", systemImage: "power").foregroundStyle(.secondary)
     }
   }
 
   private var readouts: some View {
     VStack(spacing: 12) {
+      instrument("Pitch", flight.pitch, "°")
+      instrument("Bank", flight.bank, "°")
       LabeledContent("Heading", value: flight.headingText.map { $0 + "°" } ?? "Unavailable")
         .monospacedDigit()
       instrument("Airspeed", flight.airspeed, " kt")
@@ -122,108 +131,93 @@ struct BusPanel: View {
   }
 }
 
-/// A compact study aid on the two authored screen planes. Use numeric bus
-/// readings in place of a navigation map. No synthetic route or terrain.
-struct CockpitDisplays: Equatable {
-  let pfd, mfd: Bool
-  let pitch, bank: Double?
-  let speed, heading, altitude: String
-  let buses: [[String]]
-
-  init(_ flight: FlightInstruments) {
-    func reading(_ n: Double?) -> String {
-      n.map { String(Int($0.rounded())) } ?? "—"
+private struct DisplayPicker: View {
+  @Bindable var displays: CockpitDisplays
+  var body: some View {
+    Picker("Display", selection: $displays.mfd) {
+      Text("PFD").tag(false)
+      Text("MFD").tag(true)
     }
-    pfd = flight.pfd == true
-    mfd = flight.mfd == true
-    pitch = flight.pitch.map { ($0 * 10).rounded() / 10 }
-    bank = flight.bank.map { ($0 * 10).rounded() / 10 }
-    speed = reading(flight.airspeed)
-    heading = flight.headingText ?? "—"
-    altitude = reading(flight.altitude)
-    buses = (flight.distribution ?? []).map { [$0.name, String(format: "%.1f V", $0.volts)] }
+    .labelsHidden().pickerStyle(.segmented)
+    .accessibilityIdentifier("displayPicker")
   }
+}
 
-  func image() -> CGImage? {
+struct DisplayViewer: View {
+  let displays: CockpitDisplays
+  var body: some View {
+    NavigationStack {
+      ExpandedDisplay(displays: displays)
+        .toolbar {
+          if !displays.singleDisplay {
+            ToolbarItem(placement: .principal) {
+              DisplayPicker(displays: displays).frame(idealWidth: 180)
+            }
+          }
+          ToolbarItem(placement: .confirmationAction) {
+            Button("Done") { displays.expanded = false }
+          }
+        }
+        #if os(iOS)
+          .navigationBarTitleDisplayMode(.inline)
+        #endif
+    }
     #if os(macOS)
-      guard
-        let ctx = CGContext(
-          data: nil, width: 768, height: 288, bitsPerComponent: 8,
-          bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
-          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-      else { return nil }
-      ctx.translateBy(x: 0, y: 288)
-      ctx.scaleBy(x: 1, y: -1)
-      NSGraphicsContext.saveGraphicsState()
-      defer { NSGraphicsContext.restoreGraphicsState() }
-      NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
-      draw(in: ctx)
-      return ctx.makeImage()
+      .frame(minWidth: 640, idealWidth: 965, minHeight: 530, idealHeight: 785)
+      .onExitCommand { displays.expanded = false }
     #else
-      let format = UIGraphicsImageRendererFormat()
-      format.scale = 1
-      format.opaque = true
-      return UIGraphicsImageRenderer(size: CGSize(width: 768, height: 288), format: format).image {
-        draw(in: $0.cgContext)
-      }.cgImage
+      .presentationDetents([.large])
     #endif
   }
+}
 
-  private func draw(in ctx: CGContext) {
-    func fill(_ rect: CGRect, _ color: DisplayColor) {
-      ctx.setFillColor(color.cgColor)
-      ctx.fill(rect)
-    }
-    func text(
-      _ string: String, _ x: CGFloat, _ y: CGFloat, _ size: CGFloat, _ color: DisplayColor = .white,
-      width: CGFloat = 375
-    ) {
-      (string as NSString).draw(
-        in: CGRect(x: x, y: y, width: width, height: size * 1.35),
-        withAttributes: [
-          .font: DisplayFont.monospacedDigitSystemFont(ofSize: size, weight: .semibold),
-          .foregroundColor: color,
-        ])
-    }
-    fill(CGRect(x: 0, y: 0, width: 768, height: 288), .black)
-    if pfd {
-      if let pitch, let bank {
-        ctx.saveGState()
-        ctx.clip(to: CGRect(x: 0, y: 0, width: 384, height: 288))
-        ctx.translateBy(x: 192, y: 144)
-        ctx.rotate(by: -bank * .pi / 180)
-        ctx.translateBy(x: 0, y: pitch * 288 / 45)
-        fill(
-          CGRect(x: -1000, y: -1000, width: 2000, height: 1000),
-          DisplayColor(red: 0.06, green: 0.38, blue: 0.72, alpha: 1))
-        fill(
-          CGRect(x: -1000, y: 0, width: 2000, height: 1000),
-          DisplayColor(red: 0.47, green: 0.29, blue: 0.14, alpha: 1))
-        fill(CGRect(x: -1000, y: -2, width: 2000, height: 4), .white)
-        for level in [-10, -5, 5, 10] {
-          let w: CGFloat = abs(level) == 10 ? 72 : 36
-          fill(CGRect(x: -w / 2, y: CGFloat(level) * 288 / 45 - 1, width: w, height: 2), .white)
+private struct DisplayFace: View {
+  let displays: CockpitDisplays
+  var body: some View {
+    Color.black.aspectRatio(4 / 3, contentMode: .fit)
+      .overlay {
+        if let image = displays.screen(mfd: displays.mfd) {
+          Image(decorative: image, scale: 1).resizable().interpolation(.high)
         }
-        ctx.restoreGState()
-        for x in [134, 204] { fill(CGRect(x: x, y: 141, width: 46, height: 6), .yellow) }
-      } else {
-        text("ATT", 168, 124, 25, .red)
       }
-      fill(CGRect(x: 0, y: 0, width: 384, height: 44), .black)
-      text("FLIGHT", 12, 7, 22, .cyan)
-      text(heading + "°", 161, 5, 26)
-      fill(CGRect(x: 0, y: 246, width: 384, height: 42), .black)
-      text(speed + " kt", 12, 249, 26)
-      text(altitude + " ft", 202, 249, 26)
+  }
+}
+
+private struct ExpandedDisplay: View {
+  let displays: CockpitDisplays
+  @State private var zoom = 1.0
+  @GestureState private var pinch = 1.0
+
+  var body: some View {
+    GeometryReader { proxy in
+      let size = proxy.size
+      let width = min(size.width, size.height * 4 / 3) * max(1, min(4, zoom * pinch))
+      ScrollView([.horizontal, .vertical]) {
+        DisplayFace(displays: displays)
+          .frame(width: width, height: width * 3 / 4)
+          .frame(minWidth: size.width, minHeight: size.height)
+          .onTapGesture(count: 2) { zoom = zoom > 1 ? 1 : 2 }
+      }
+      .defaultScrollAnchor(.center)
+      .simultaneousGesture(
+        MagnifyGesture().updating($pinch) { value, state, _ in state = value.magnification }
+          .onEnded { zoom = max(1, min(4, zoom * $0.magnification)) }
+      )
+      .accessibilityElement(children: .ignore)
+      .accessibilityIdentifier("expandedDisplay")
+      .accessibilityLabel(displays.mfd ? "Multifunction display" : "Primary flight display")
+      .accessibilityValue(zoom.formatted(.percent.precision(.fractionLength(0))))
+      .accessibilityAdjustableAction { direction in
+        zoom = max(1, min(4, zoom + (direction == .increment ? 0.5 : -0.5)))
+      }
     }
-    if mfd {
-      text("BUS VOLTAGE", 400, 10, 22, .cyan)
-      let spacing = min(38, 234 / CGFloat(max(1, buses.count)))
-      let font = min(17, spacing * 0.69)
-      for (i, bus) in buses.enumerated() {
-        let y = 47 + CGFloat(i) * spacing
-        text(bus[0], 400, y, font, width: 270)
-        text(bus[1], 675, y, font, .white, width: 90)
+    .background(Color.black)
+    .toolbar {
+      ToolbarItemGroup(placement: .automatic) {
+        Button("Zoom out", systemImage: "minus.magnifyingglass") { zoom = max(1, zoom - 0.5) }
+          .disabled(zoom <= 1).keyboardShortcut("-")
+        Button("Zoom in", systemImage: "plus.magnifyingglass") { zoom = min(4, zoom + 0.5) }
+          .disabled(zoom >= 4).keyboardShortcut("+")
       }
     }
   }

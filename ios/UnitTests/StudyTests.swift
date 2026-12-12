@@ -19,6 +19,98 @@ final class StudyTests: XCTestCase {
     return session
   }
 
+  func testGDUDisplaysAndElectricalReversion() throws {
+    let study = try session()
+    let displays = study.panel.displays
+    func halves() throws -> (Data, Data) {
+      let image = try XCTUnwrap(displays.image)
+      XCTAssertEqual(image.width, 2048)
+      XCTAssertEqual(image.height, 768)
+      let pixels = try XCTUnwrap(image.dataProvider?.data) as Data
+      var left = Data()
+      var right = Data()
+      // Sample both halves of the atlas, independently of row padding.
+      pixels.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
+        for y in stride(from: 2, to: image.height, by: 8) {
+          for x in stride(from: 2, to: image.width / 2, by: 8) {
+            let index = y * image.bytesPerRow + x * 4
+            left.append(contentsOf: bytes[index..<(index + 3)])
+            right.append(contentsOf: bytes[(index + 4096)..<(index + 4099)])
+          }
+        }
+      }
+      return (left, right)
+    }
+    for id in ["c172s", "c182t", "da40", "sr20", "sr22t"] {
+      let model = try XCTUnwrap(study.models.first { $0.id == id })
+      study.choose(model)
+      study.select(try XCTUnwrap(model.systems.first { $0.id == "avionics" }))
+      study.paused = true
+      let normal = try halves()
+      XCTAssertNotEqual(normal.0, normal.1, id)
+      XCTAssertTrue(
+        normal.0.contains(where: { $0 > 0 }) && normal.1.contains(where: { $0 > 0 }), id)
+      let atlas = try XCTUnwrap(displays.image)
+      displays.update(study.snapshot.flight)
+      XCTAssertTrue(displays.image === atlas, "Unchanged display should reuse the atlas")
+      #if os(macOS)
+        let attachment = XCTAttachment(
+          image: NSImage(cgImage: atlas, size: NSSize(width: atlas.width, height: atlas.height)))
+      #else
+        let attachment = XCTAttachment(image: UIImage(cgImage: atlas))
+      #endif
+      attachment.name = id + "-GDU"
+      attachment.lifetime = .keepAlways
+      add(attachment)
+      study.update(key: "avx.backup", value: 1)
+      let backup = try halves()
+      XCTAssertTrue(backup.0 == backup.1 && backup.0 != normal.0, id)
+      study.update(key: "avx.backup", value: 0)
+      study.inspector = false
+      study.update(key: "avx.pfdFail", value: 1)
+      let reverted = try halves()
+      XCTAssertFalse(reverted.0.contains(where: { $0 != 0 }), id)
+      XCTAssertTrue(reverted.1.contains(where: { $0 != 0 }), id)
+      XCTAssertTrue(displays.mfd)
+      study.inspector = true
+      if id.hasPrefix("sr") {
+        // Cirrus has two MFD feeds and no independent MFD failure switch.
+        study.select(try XCTUnwrap(model.systems.first { $0.id == "electrical" }))
+        study.update(key: "cb:MFD A", value: 1)
+        study.update(key: "cb:MFD B", value: 1)
+        study.select(try XCTUnwrap(model.systems.first { $0.id == "avionics" }))
+      } else {
+        study.update(key: "avx.mfdFail", value: 1)
+      }
+      let dark = try halves()
+      XCTAssertFalse(dark.0.contains(where: { $0 != 0 }) || dark.1.contains(where: { $0 != 0 }), id)
+      XCTAssertNil(study.error)
+    }
+  }
+
+  func testGDUAutopilotAndPitotStudy() throws {
+    let study = try session()
+    let plane = try XCTUnwrap(study.models.first { $0.id == "c172s" })
+    study.choose(plane)
+    study.select(try XCTUnwrap(plane.systems.first { $0.id == "autopilot" }))
+    let screens = study.panel.displays
+    let autopilot = try XCTUnwrap(screens.image)
+    study.update(key: "fs:hdgBug", value: 230)
+    XCTAssertFalse(screens.image === autopilot)
+    study.choose(try XCTUnwrap(study.models.first { $0.id == "pitot-static" }))
+    XCTAssertNil(screens.image)
+    study.update(key: "avionics", value: 1)
+    XCTAssertTrue(screens.singleDisplay)
+    XCTAssertFalse(screens.mfd)
+    let working = try XCTUnwrap(screens.image)
+    study.update(key: "adc", value: 1)
+    XCTAssertNil(study.snapshot.flight?.airspeed)
+    XCTAssertFalse(screens.image === working)
+    study.update(key: "avionics", value: 0)
+    XCTAssertNil(screens.image)
+    XCTAssertNil(study.error)
+  }
+
   private final class DisplayProbe: StudyDisplay {
     var cycles: [Float] = []
     var elapsedTimes: [Double] = []
@@ -548,7 +640,7 @@ final class StudyTests: XCTestCase {
         view.orbit.reset(for: study, system: system, assets: assets)
         if system.id == "avionics" {
           if model.id == "sr20" { XCTAssertEqual(study.snapshot.flight?.headingText, "360") }
-          view.updateDisplays(study.snapshot.flight)
+          view.updateDisplays(study.panel.displays)
         }
         #if os(macOS) && EXPORT_LIBRARY_PREVIEWS
           if system.id == "overview" {

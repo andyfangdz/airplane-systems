@@ -350,6 +350,11 @@ private struct Workspace: View {
           if session.inspector {
             Inspector(session: session, model: model, system: system)
               .frame(maxWidth: .infinity, maxHeight: .infinity)
+              .environment(
+                \.instrumentPanelSize,
+                layout.sideBySide
+                  ? CGSize(width: size.width - layout.stageWidth, height: size.height)
+                  : CGSize(width: size.width, height: size.height - layout.stageHeight))
               .scrollContentBackground(.hidden)
               .background {
                 UnevenRoundedRectangle(
@@ -484,6 +489,7 @@ private struct Workspace: View {
   }
 
   private var stage: some View {
+    @Bindable var displays = session.panel.displays
     // The walk uses authored close-ups. Float its navigation over the model,
     // and reserve the full control height when fitting a normal study.
     let layout =
@@ -561,6 +567,7 @@ private struct Workspace: View {
       .padding(.bottom, 16)
     }
     .background(StudyBackdrop(colors).color)
+    .sheet(isPresented: $displays.expanded) { DisplayViewer(displays: displays) }
   }
 }
 

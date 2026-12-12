@@ -122,3 +122,14 @@ final class EngineLibrary: Decodable {
     return (motion, panel)
   }
 }
+
+// Both SwiftUI and Metal use these commands from the native Rust renderer.
+func displayList(_ data: Data, mfd: Bool) -> [UInt32] {
+  data.withUnsafeBytes { bytes in
+    Array(unsafeUninitializedCapacity: 32768) { buffer, count in
+      count = airplane_gdu(
+        mfd ? 1 : 0, bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count,
+        buffer.baseAddress, buffer.count)
+    }
+  }
+}

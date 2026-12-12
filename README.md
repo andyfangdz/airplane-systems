@@ -12,7 +12,9 @@ The [shared simulation](simulation/README.md) runs Rust compiled to WebAssembly 
 
 ## Mac, iPhone and iPad
 
-The [native apps](ios/README.md) use SwiftUI and MetalKit. Install the Rust targets listed in the native build instructions. After `npm ci`, run `npm run ios:build` to generate the shared offline library. Open `ios/AirplaneSystems.xcodeproj` in Xcode 26 or later and choose the **AirplaneSystemsMac** scheme for macOS or **AirplaneSystems** for iPhone and iPad.
+The [native apps](ios/README.md) use SwiftUI and MetalKit. Install the Rust targets and fetch the locked crates listed in the native build instructions. After `npm ci`, run `npm run ios:build` to generate the shared offline library. Open `ios/AirplaneSystems.xcodeproj` in Xcode 26 or later and choose the **AirplaneSystemsMac** scheme for macOS or **AirplaneSystems** for iPhone and iPad.
+
+The mini G1000 and Perspective+ displays use the same Rust renderer on the web, Mac, iPhone and iPad. Open Avionics and select either cockpit screen to enlarge it in the native app. See [display controls and study limits](ios/README.md#mini-g1000-and-perspective).
 
 ## Getting started
 
@@ -246,7 +248,7 @@ lib/
   simStore.ts         Shared discrete store contract (state + derived solution)
   fleet-walk.ts       Preflight study walk: data types and pure logic (steps, part locations, camera framing, progress)
   fleet-walk-store.ts Preflight study walk: temporary runtime fork, view projection, saved progress, ?walk=N deep links
-  avionics/           G1000 / Perspective+ display drawing, flight-state integrator, GFC 700 and KAP 140 logic (pure functions)
+  avionics/           G1000 / Perspective+ inputs and Canvas player, flight-state integrator, GFC 700 and KAP 140 logic (pure functions)
   geometry.ts, materials.ts, math.ts, registry.ts, canvas.ts
 tests/                Vitest: fleet-wide invariants, electrical solvers, scenarios, GFC 700 and KAP 140 logic
 vendor/               robust-in-sphere: package.json overrides cdt2d's exact in-circle test with an adaptive one

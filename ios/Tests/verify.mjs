@@ -1,7 +1,9 @@
 // Run against the final bundle, in a realm with the same lack of browser globals as JSContext.
 import { nodeSimulation } from "../../simulation/node.mjs";
+import { displayList } from "../../simulation/wasm.ts";
 import assert from "node:assert/strict";
 import { readFileSync, statSync, writeFileSync } from "node:fs";
+import { parseArgs } from "node:util";
 import { runInNewContext } from "node:vm";
 import { resolve } from "node:path";
 
@@ -10,13 +12,19 @@ const read = (name) => readFileSync(file(name), "utf8");
 const library = JSON.parse(read("library.json"));
 // Optional differential test. Keep exact floating-point records, including
 // NaNs and infinities, for independent playback through the native C ABI.
-const traceFile = process.argv[2] === "--trace" ? process.argv[3] : undefined;
+const {
+  values: { trace: traceFile, "gdu-trace": gduTraceFile },
+} = parseArgs({
+  options: { trace: { type: "string" }, "gdu-trace": { type: "string" } },
+});
+const encode = (data) => Buffer.from(data.buffer, data.byteOffset, data.byteLength).toString("base64");
 const trace = [];
+const gduTrace = new Map();
 const counts = new Map();
+let displayPages = 0;
 const host = nodeSimulation();
 if (traceFile) {
   const run = host.__airplaneSim;
-  const encode = (data) => Buffer.from(data.buffer, data.byteOffset, data.byteLength).toString("base64");
   host.__airplaneSim = (op, data) => {
     const n = (counts.get(op) ?? 0) + 1;
     counts.set(op, n);
@@ -31,9 +39,27 @@ if (traceFile) {
 const native = JSON.parse(read("engines.json"));
 const script = read("solver.js");
 assert.ok(!script.includes("WebAssembly") && !script.includes("AGFzbQ"));
+assert.doesNotMatch(script, /\.fillText\(|\.createLinearGradient\(|\.drawImage\(/, "Keep canvas code out of JSContext");
 const program = runInNewContext(script + ";Study", host);
 assert.equal(Object.keys(native.models).length, 7);
-const frame = (id, sys, key = "", value = 0, dt = 0) => JSON.parse(program.frame(id, sys, dt, key, value));
+function frame(id, sys, key = "", value = 0, dt = 0) {
+  const state = JSON.parse(program.frame(id, sys, dt, key, value));
+  const json = state.flight?.gdu;
+  if (!json) return state;
+  // Validate the data for both layouts even when a screen is powered off.
+  // Save one sample per command/page, keeping the most recent tick in each view.
+  for (const screen of state.flight.singleDisplay ? ["pfd"] : ["pfd", "mfd"]) {
+    const mfd = screen === "mfd";
+    const words = displayList(json, mfd);
+    displayPages++;
+    if (gduTraceFile) {
+      const name = [id, sys, key || "tick", value, screen].join("/");
+      gduTrace.set(name, { name, json, mfd, words: encode(words) });
+    }
+  }
+  return state;
+}
+const gdu = ({ flight }) => JSON.parse(flight.gdu);
 const input = (state, key) => state.controls.find((c) => c.id === key)?.value;
 const models = new Set(library.map((m) => m.id));
 assert.equal(models.size, library.length);
@@ -182,12 +208,21 @@ frame("falcon6x", "cabin");
 assert.equal(frame("falcon6x", "cabin", "entry", 0.5).motion.entry, 0.5);
 for (const id of ["c172s", "c182t", "da40"]) {
   const set = (key = "", value = 0, dt = 0.05) => frame(id, "autopilot", key, value, dt);
-  set("$reset");
+  const sources = set("$reset").controls.find((control) => control.id === "fs:navSrc").options;
+  assert.deepEqual(sources, id === "da40" ? ["GPS", "LOC1", "VOR2"] : ["GPS", "VOR1", "LOC1", "VOR2"], id);
   set("cruise");
   for (let i = 0; i < 150; i++) set("", 0, 0.1);
   const readout = (key) => Object.fromEntries(set(key).readings);
   assert.equal(readout("ap:AP").Autopilot, "On", id);
   assert.match(readout("ap:HDG").Active, /HDG/, id);
+  // The GFC 700 status goes on the PFD. The C182T's KAP 140 has its own display.
+  const guided = gdu(set("fs:hdgBug", 211, 0));
+  assert.equal(guided.f.hdgBug, 211, id);
+  if (id === "c182t") assert.equal(guided.afcs, null);
+  else {
+    assert.equal(guided.afcs.ap, true, id);
+    assert.equal(guided.afcs.lat, "HDG", id);
+  }
   set(id === "c182t" ? "apFail:p" : "apFail:pitch", 1);
   assert.equal(readout().Autopilot, "Off", id);
   assert.ok(set().flight.powered);
@@ -210,10 +245,55 @@ for (const id of ["sr20", "sr22t", "c172s", "c182t", "da40"]) {
   const { flight } = frame(id, "avionics", "$reset");
   assert.ok(flight.pfd && flight.mfd && flight.distribution.length, id);
   assert.ok(Number.isFinite(flight.altitude), id);
+  const data = gdu({ flight });
+  assert.equal(data.style ?? "g1000", id.startsWith("sr") ? "perspective" : "g1000", id);
+  assert.equal(data.f.alt, flight.altitude, id);
+  assert.ok(
+    data.eis.some((g) => g.key === "rpm" && g.value > 0),
+    id,
+  );
+  assert.equal(data.reversion, false, id);
+  // DISPLAY BACKUP and automatic reversion while paused. The surviving
+  // screen needs the same PFD, EIS and annunciations as the web study.
+  assert.equal(gdu(frame(id, "avionics", "avx.backup", 1)).reversion, true, id);
+  frame(id, "avionics", "avx.backup", 0);
+  const failed = frame(id, "avionics", "avx.pfdFail", 1);
+  assert.ok(!failed.flight.pfd && failed.flight.mfd && gdu(failed).reversion, id);
+  frame(id, "avionics", "$reset");
 }
-frame("sr20", "avionics");
+frame("c182t", "avionics", "$reset");
+assert.equal(gdu(frame("c182t", "avionics", "avx.eisPage", 1)).eisTitle, "SYSTEM");
+frame("c172s", "avionics", "$reset");
+assert.equal(gdu(frame("c172s", "avionics", "fs:navSrc", 2)).f.navSrc, "LOC1");
+assert.equal(gdu(frame("c172s", "avionics", "avx.adcFail", 1)).f.fail.air, true);
+const mfdLost = frame("c172s", "avionics", "avx.mfdFail", 1);
+assert.ok(mfdLost.flight.pfd && !mfdLost.flight.mfd && gdu(mfdLost).reversion);
+assert.equal(frame("c172s", "avionics", "avx.pfdFail", 1).flight.powered, false);
+frame("sr22t", "avionics", "$reset");
+const switched = gdu(frame("sr22t", "avionics", "avx.fail.adahrs1", 1));
+assert.deepEqual(switched.reversionary, ["USING AHRS2", "USING ADC2"]);
+assert.ok(switched.comparators.some((c) => c.text === "VDI NO COMP"));
+assert.equal(gdu(frame("sr22t", "avionics", "avx.fail.adahrs2", 1)).f.fail.att, true);
+frame("sr20", "electrical", "$reset");
+frame("sr20", "electrical", "cb:ENGINE INSTR", 1);
+const noEis = gdu(frame("sr20", "avionics"));
+assert.equal(noEis.pctPower, null);
+assert.ok(noEis.eis.every((g) => g.value === null));
 frame("sr20", "avionics", "avx.dualAdahrs", 0);
 assert.equal(frame("sr20", "avionics", "avx.ahrs1Fail", 1).flight.bank, null);
+const panel = (key, value, dt) => frame("pitot-static", "overview", key, value, dt);
+assert.equal(panel("$reset").flight, undefined);
+const glass = panel("avionics", 1);
+assert.ok(glass.flight.singleDisplay && glass.flight.pfd && !glass.flight.mfd);
+assert.equal(gdu(glass).f.ias, glass.flight.airspeed);
+const adjusted = panel("baro", 30.02, 0.5);
+assert.equal(gdu(adjusted).f.baro, 30.02);
+assert.ok(adjusted.flight.altitude > glass.flight.altitude);
+const noAir = panel("adc", 1);
+assert.equal(gdu(noAir).f.fail.air, true);
+assert.equal(noAir.flight.airspeed, null);
+assert.ok(noAir.readings.some(([name]) => name === "Standby airspeed"));
+assert.equal(panel("avionics", 0).flight, undefined);
 const tick = (elapsed, key = "") => JSON.parse(program.frame("falcon6x", "cabin", elapsed, key, 1, true));
 assert.ok(tick(0).controls.length);
 assert.equal(tick(0.05).controls, undefined);
@@ -227,7 +307,10 @@ console.log(
   views,
   "views and",
   changes,
-  "control changes",
+  "control changes and",
+  displayPages,
+  "display pages",
 );
 
 if (traceFile) writeFileSync(traceFile, JSON.stringify(trace));
+if (gduTraceFile) writeFileSync(gduTraceFile, JSON.stringify([...gduTrace.values()]));

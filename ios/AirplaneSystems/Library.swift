@@ -78,6 +78,8 @@ struct BusReading: Decodable, Equatable {
 struct FlightInstruments: Decodable, Equatable {
   let powered: Bool
   let pfd, mfd: Bool?
+  let gdu: String?
+  let singleDisplay: Bool?
   let distribution: [BusReading]?
   let pitch, bank, heading, airspeed, altitude, verticalSpeed: Double?
 }

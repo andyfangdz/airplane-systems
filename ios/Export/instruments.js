@@ -1,12 +1,15 @@
-// Adapt the same key handlers and indicated values the web panels use. No independent
-// flight model or duplicate autopilot state. SwiftUI draws the abbreviated instruments.
-import { studyFlight as sr20Flight } from "@/aircraft/sr20/displays";
-import { studyFlight as sr22Flight } from "@/aircraft/sr22t/displays";
+// Build display inputs from this window's runtime, using the same aircraft
+// definitions as the web. The native renderer consumes the data in Rust.
+import { mfdData as sr20Data } from "@/aircraft/sr20/displays";
+import { mfdData as sr22tData } from "@/aircraft/sr22t/displays";
+import { mfdData as c172sData } from "@/aircraft/c172s/displays";
+import { mfdData as c182tData } from "@/aircraft/c182t/displays";
+import { mfdData as da40Data } from "@/aircraft/da40/displays";
+import { pfdData, pitchOf } from "@/components/engine/pitot-static/dials";
+import { displayJSON } from "@/lib/avionics/g1000/inputs";
+import { navReceiverValid } from "@/lib/avionics/flight";
 import { AFCS_CFG as c172 } from "@/aircraft/c172s/model";
 import { AFCS_CFG as da40 } from "@/aircraft/da40/model";
-import { indicated as c172Air } from "@/aircraft/c172s/displays";
-import { indicated as c182Air } from "@/aircraft/c182t/indications";
-import { indicated as da40Air } from "@/aircraft/da40/displays";
 import { kapView } from "@/aircraft/c182t/step";
 import { gfc700Key, gfc700Fail } from "@/lib/avionics/gfc700";
 import { kap140Key, kap140Fail, kap140Phase } from "@/lib/avionics/kap140";
@@ -28,38 +31,58 @@ export function distribution(id, s, E) {
   return rows.map(([key, name, source]) => ({ name, source, volts: (E.v ?? E)[key] }));
 }
 
-export function instruments(id, system, s, E, live, ui) {
-  if (!["avionics", "autopilot"].includes(system)) return;
-  const cirrus = { sr20: sr20Flight, sr22t: sr22Flight }[id];
-  const displays = { powered: E.pfd || E.mfd, pfd: E.pfd, mfd: E.mfd };
-  if (system === "avionics") displays.distribution = distribution(id, s, E);
-  if (cirrus) {
-    const f = cirrus(s, E);
-    ui.flight = {
-      ...displays,
-      pitch: f.fail?.att ? null : f.pitch,
-      bank: f.fail?.att ? null : f.roll,
-      heading: f.fail?.hdg ? null : f.hdg,
-      airspeed: f.fail?.air || live.capsT >= 0 ? null : f.ias,
-      altitude: f.fail?.air ? null : f.alt,
-      verticalSpeed: f.fail?.air ? null : f.vs,
-    };
+const glass = { sr20: sr20Data, sr22t: sr22tData, c172s: c172sData, c182t: c182tData, da40: da40Data };
+
+function displayInputs(data, pfd, mfd) {
+  const { f } = data;
+  return {
+    pfd,
+    mfd,
+    powered: pfd || mfd,
+    gdu: displayJSON(data),
+    pitch: f.fail?.att ? null : f.pitch,
+    bank: f.fail?.att ? null : f.roll,
+    heading: f.fail?.hdg ? null : f.hdg,
+    airspeed: f.fail?.air ? null : f.ias,
+    altitude: f.fail?.air ? null : f.alt,
+    verticalSpeed: f.fail?.air ? null : f.vs,
+  };
+}
+
+export function pitotDisplay(s, inputs) {
+  // Read the switch directly on a paused frame. The pressure solver keeps
+  // sampling the ADC even while the six-pack panel is selected.
+  const pfd = { ...s.pfd, valid: !inputs.failures.adc };
+  const data = pfdData({ pfd, baro: inputs.cockpit.baro, oat: s.oat, pitch: pitchOf(s) });
+  return { ...displayInputs(data, true, false), singleDisplay: true };
+}
+
+export function instruments(id, system, s, E, live, ui, time) {
+  if (!["avionics", "autopilot"].includes(system) || !glass[id]) return;
+  // In reversion both powered screens use the same composite PFD + EIS.
+  // Power remains independent, including while the simulation is paused.
+  const reversion = (E.pfd || E.mfd) && (s.avx.backup || !E.pfd || !E.mfd);
+  const { fs, afcs, kap } = live;
+  // A switch can change during pause, before the next fixed flight step.
+  const sample = fs
+    ? {
+        ...live,
+        fs: {
+          ...fs,
+          fail: { att: !E.ahrs, hdg: !E.ahrs, air: !E.adc },
+          navValid: navReceiverValid(fs.navSrc, E.gia1, E.gia2),
+        },
+      }
+    : live;
+  const data = glass[id](s, E, reversion, sample);
+  data.t ??= time;
+  ui.flight = displayInputs(data, E.pfd, E.mfd);
+  if (system === "avionics") ui.flight.distribution = distribution(id, s, E);
+  if (!fs) {
+    if (live.capsT >= 0) ui.flight.airspeed = null;
     return;
   }
-  const { fs, afcs, kap } = live;
-  const indicated = { c172s: c172Air, c182t: c182Air, da40: da40Air }[id];
-  if (!indicated) return;
-  const { ias, alt, vs = fs.vs } = indicated(s, fs, live);
-  ui.flight = {
-    ...displays,
-    pitch: E.ahrs ? fs.pitch : null,
-    bank: E.ahrs ? fs.roll : null,
-    heading: E.ahrs ? fs.hdg : null,
-    airspeed: E.adc ? ias : null,
-    altitude: E.adc ? alt : null,
-    verticalSpeed: E.adc ? vs : null,
-  };
-  if (system !== "autopilot") return;
+  if (system !== "autopilot") return selections(id, live, ui);
   const cfg = id === "da40" ? da40 : c172;
   const ap = kap ?? afcs;
   const group = kap ? "KAP 140" : "GFC 700";
@@ -117,22 +140,7 @@ export function instruments(id, system, s, E, live, ui) {
       group,
     );
   }
-  for (const [key, label, max, step] of [
-    ["hdgBug", "Heading bug (°)", 359, 1],
-    ["crs", "Course (°)", 359, 1],
-    ["selAlt", "G1000 altitude (ft)", 25000, 100],
-  ]) {
-    ui.control(
-      "fs:" + key,
-      label,
-      fs[key],
-      (v) => {
-        live.fs = { ...live.fs, [key]: Math.round(v / step) * step };
-      },
-      { max },
-      "Flight instruments",
-    );
-  }
+  selections(id, live, ui);
   const fault = id === "da40" ? live.afcsUser : ap.fail;
   for (const [key, label] of [
     [kap ? "p" : "pitch", "Pitch servo"],
@@ -153,4 +161,45 @@ export function instruments(id, system, s, E, live, ui) {
       "Failures",
     );
   }
+}
+
+// HDG, CRS, ALT and the CDI source are common to both study views.
+function selections(id, live, ui) {
+  const { fs } = live;
+  for (const [key, label, max, step] of [
+    ["hdgBug", "Heading bug (°)", 359, 1],
+    ["crs", "Course (°)", 359, 1],
+    ["selAlt", "G1000 altitude (ft)", 25000, 100],
+  ]) {
+    ui.control(
+      "fs:" + key,
+      label,
+      fs[key],
+      (v) => {
+        live.fs = { ...live.fs, [key]: Math.round(v / step) * step };
+      },
+      { max },
+      "Flight instruments",
+    );
+  }
+  // Match the web CDI cycle. NAV2 is always a VOR and only the Cessna
+  // studies let the user change the NAV1 tuning from LOC to VOR.
+  ui.control(
+    "fs:navSrc",
+    "CDI source",
+    fs.navSrc,
+    (navSrc) => {
+      live.fs = { ...live.fs, navSrc };
+    },
+    id === "da40" ? ["GPS", "LOC1", "VOR2"] : ["GPS", "VOR1", "LOC1", "VOR2"],
+    "Flight instruments",
+  );
+  ui.action(
+    "fs:sync",
+    "Sync heading",
+    () => {
+      live.fs = { ...live.fs, hdgBug: Math.round(live.fs.hdg) % 360, hdgTurn: undefined };
+    },
+    "Flight instruments",
+  );
 }

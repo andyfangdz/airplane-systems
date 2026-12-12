@@ -13,3 +13,12 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = "debuginfo"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+# Host proc macros must stay loadable by rustc under the Xcode linker.
+# Strip debug info only from the product library.
+[profile.release.build-override]
+strip = "none"

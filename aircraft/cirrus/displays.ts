@@ -99,24 +99,27 @@ type DisplayElec = { pfd: boolean; mfd: boolean };
 export const pfdReversion = (s: DisplaySim, E: DisplayElec) => E.pfd && (s.avx.backup || !E.mfd);
 export const mfdReversion = (s: DisplaySim, E: DisplayElec) => E.mfd && (s.avx.backup || !E.pfd);
 
-/** The PFD and MFD screens from the airplane's PFD data and Engine Strip; reversionary mode draws the MFD layout. */
-export function perspectiveScreens<S extends DisplaySim, E extends DisplayElec>(
-  pfdData: (s: S, E: E) => PfdData,
-  eisGauges: (s: S, E: E) => Gauge[],
+/** Shared by the browser's live facade and each native window's own simulation. */
+export function perspectiveData<S, E, L>(
+  pfdData: (s: S, E: E, sample?: L) => PfdData,
+  eisGauges: (s: S, E: E, sample?: L) => Gauge[],
 ) {
-  const mfdData = (s: S, E: E, reversion: boolean): MfdData => ({
-    ...pfdData(s, E),
-    eis: eisGauges(s, E),
+  return (s: S, E: E, reversion: boolean, sample?: L): MfdData => ({
+    ...pfdData(s, E, sample),
+    eis: eisGauges(s, E, sample),
     reversion,
     page: "Map - Navigation Map",
   });
-  return {
-    drawPfdScreen(ctx: Ctx, W: number, H: number, s: S, E: E) {
-      if (pfdReversion(s, E)) drawMFD(ctx, W, H, mfdData(s, E, true));
-      else drawPFD(ctx, W, H, pfdData(s, E));
-    },
-    drawMfdScreen(ctx: Ctx, W: number, H: number, s: S, E: E) {
-      drawMFD(ctx, W, H, mfdData(s, E, mfdReversion(s, E)));
-    },
+}
+
+/** Only a normal PFD uses the full-width layout. Either display can revert to the combined PFD and Engine Strip. */
+export function perspectiveScreen<S extends DisplaySim, E extends DisplayElec>(
+  mfdData: (s: S, E: E, reversion: boolean) => MfdData,
+  pfdData?: (s: S, E: E) => PfdData,
+) {
+  return (ctx: Ctx, W: number, H: number, s: S, E: E) => {
+    const reversion = pfdData ? pfdReversion(s, E) : mfdReversion(s, E);
+    if (pfdData && !reversion) drawPFD(ctx, W, H, pfdData(s, E));
+    else drawMFD(ctx, W, H, mfdData(s, E, reversion));
   };
 }

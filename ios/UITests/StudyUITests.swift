@@ -32,6 +32,36 @@ final class StudyUITests: XCTestCase {
     XCTAssertTrue(app.staticTexts["GSU 75 ADAHRS 1"].exists)
   }
 
+  func testGlassCockpitAndEnlargedDisplay() {
+    let app = start("c172s", "avionics")
+    let face = app.buttons["enlargeDisplay"]
+    XCTAssertTrue(face.waitForExistence(timeout: 10))
+    XCTAssertLessThanOrEqual(face.frame.maxY, app.windows.firstMatch.frame.maxY + 1)
+    let picker = app.segmentedControls["displayPicker"].firstMatch
+    let mfd = picker.buttons["MFD"]
+    XCTAssertTrue(mfd.waitForExistence(timeout: 5))
+    mfd.tap()
+    let selected = NSPredicate(format: "label CONTAINS %@", "multifunction")
+    let changed = XCTNSPredicateExpectation(predicate: selected, object: face)
+    XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed)
+    face.tap()
+    let expanded = app.descendants(matching: .any).matching(identifier: "expandedDisplay")
+      .firstMatch
+    XCTAssertTrue(expanded.waitForExistence(timeout: 10))
+    XCTAssertEqual(expanded.label, "Multifunction display")
+    let screen = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+    screen.name = "Enlarged MFD"
+    screen.lifetime = .keepAlways
+    add(screen)
+    picker.buttons["PFD"].tap()
+    XCTAssertEqual(expanded.label, "Primary flight display")
+    app.buttons["Zoom in"].tap()
+    XCTAssertEqual(expanded.value as? String, "150%")
+    app.buttons["Done"].tap()
+    XCTAssertTrue(face.waitForExistence(timeout: 5))
+    XCTAssertTrue(face.label.contains("primary"))
+  }
+
   func testPreflightAndSystemMenu() {
     let app = start("c172s", "overview", arguments: ["-walk.c172s", "0"])
     let walk = app.buttons["Preflight walk-around"].firstMatch

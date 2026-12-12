@@ -11,18 +11,18 @@ export async function solver(root, output, load) {
     configFile: false,
     plugins: [
       {
-        name: "cirrus-study-data",
+        name: "native-simulation",
         enforce: "pre",
-        transform(code, id) {
+        transform(_, id) {
           if (id.endsWith("/simulation/wasm.ts"))
             return `
             export function invoke(op,data) {
               if (!globalThis.__airplaneSim(op,data)) throw Error("Invalid simulation record " + op);
             }
+            export function displayList() {
+              throw Error("Native displays use the linked Rust library");
+            }
           `;
-          // Share the original cruise picture, control deflections and sensor
-          // invalidation rules without importing either canvas renderer.
-          if (/\/aircraft\/(sr20|sr22t)\/displays\.ts$/.test(id)) return code + "\nexport { flight as studyFlight };";
         },
       },
     ],

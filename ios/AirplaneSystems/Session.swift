@@ -21,6 +21,7 @@ import SwiftUI
   private(set) var note: String?
   private(set) var buses: [BusReading]?
   private(set) var flight: FlightInstruments?
+  let displays = CockpitDisplays()
 
   func apply(_ frame: Snapshot) {
     if !controls.elementsEqual(frame.controls, by: { $0.id == $1.id && $0.section == $1.section }) {
@@ -207,9 +208,12 @@ import SwiftUI
   }
 
   private func flushPanel() {
-    guard panelPending, inspector else { return }
-    panel.apply(snapshot)
-    panelPending = false
+    guard panelPending, inspector || system?.id == "avionics" else { return }
+    // Screen planes stay live even with the inspector closed. Compose once
+    // per instrument sample, independently of the display link and solver.
+    panel.displays.update(snapshot.flight)
+    if inspector { panel.apply(snapshot) }
+    panelPending = !inspector
     panelElapsed = 0
   }
 
@@ -217,7 +221,7 @@ import SwiftUI
     _ next: Snapshot?, motion nextMotion: [String: Float], elapsed: Double, immediate: Bool
   ) {
     let moved = motion != nextMotion
-    let cockpit = system?.id == "avionics" && next != nil && snapshot.flight != next?.flight
+    let previousImage = panel.displays.image
     if moved { motion = nextMotion }
     if let next, next != snapshot {
       snapshot = next
@@ -225,7 +229,9 @@ import SwiftUI
     }
     panelElapsed += elapsed
     if immediate || paused || panelElapsed >= 0.2 { flushPanel() }
-    if moved || cockpit || immediate { display?.refresh(self, elapsed: immediate ? 0 : elapsed) }
+    if moved || previousImage !== panel.displays.image || immediate {
+      display?.refresh(self, elapsed: immediate ? 0 : elapsed)
+    }
   }
 
   func update(_ elapsed: Double = 0, key: String = "", value: Double = 0) {

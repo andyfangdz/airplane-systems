@@ -88,7 +88,15 @@ extension Orbit {
     view.refresh(session)
     let id = assets.id
     view.onPick = { index in
-      if session.assets?.id == id && session.step == nil { session.inspect(index) }
+      guard session.assets?.id == id, session.step == nil else { return }
+      if let index, let screen = session.assets?.assembly.parts[index].screen,
+        session.system?.id == "avionics", session.panel.displays.image != nil
+      {
+        session.panel.displays.mfd = screen == "mfd"
+        session.panel.displays.expanded = true
+      } else {
+        session.inspect(index)
+      }
     }
     view.onReset = { session.orient(.original) }
     view.requestFrame()
@@ -176,7 +184,7 @@ final class StudyView: MTKView, StudyDisplay {
     let step = session.step
     var motion = step?.motion ?? session.motion
     motion["equipment"] = session.equipped ? 1 : 0
-    let screenChanged = system.id == "avionics" && updateDisplays(session.snapshot.flight)
+    let screenChanged = system.id == "avionics" && updateDisplays(session.panel.displays)
     if elapsed > 0, !session.paused, !reduceMotion, step == nil, window != nil,
       session.windowVisible, style?.system == system.id, style?.equipment == motion["equipment"],
       style?.wind == motion["wind"]
@@ -247,16 +255,17 @@ final class StudyView: MTKView, StudyDisplay {
   private var vertices, indices, morph: MTLBuffer?
   private var materials = [Appearance]()
   private var paint, cockpit: MTLTexture?
-  private var lastDisplays: CockpitDisplays?
-  @discardableResult func updateDisplays(_ flight: FlightInstruments?) -> Bool {
-    guard let flight, let device else { return false }
-    let displays = CockpitDisplays(flight)
-    guard displays != lastDisplays, let image = displays.image() else { return false }
+  private var lastImage: CGImage?
+  @discardableResult func updateDisplays(_ displays: CockpitDisplays) -> Bool {
+    guard let device, let image = displays.image, image !== lastImage else { return false }
     // Each command buffer retains its immutable texture until GPU completion.
-    cockpit = try? MTKTextureLoader(device: device).newTexture(
-      cgImage: image, options: [.SRGB: false, .generateMipmaps: true])
-    if cockpit != nil { lastDisplays = displays }
-    return cockpit != nil
+    guard
+      let texture = try? MTKTextureLoader(device: device).newTexture(
+        cgImage: image, options: [.SRGB: false, .generateMipmaps: true])
+    else { return false }
+    cockpit = texture
+    lastImage = image
+    return true
   }
 
   private var pickAt: CGPoint?

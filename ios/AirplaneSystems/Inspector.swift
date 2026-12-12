@@ -46,7 +46,7 @@ struct Inspector: View {
             Text(system.name).font(.title3.bold()).accessibilityAddTraits(.isHeader)
               .listRowBackground(Color.clear)
           }
-          FlightSections(panel: panel)
+          FlightSections(panel: panel, cirrus: model.id == "sr20" || model.id == "sr22t")
           if !panel.alerts.isEmpty {
             Section("Alerts") {
               ForEach(Array(panel.alerts.enumerated()), id: \.offset) { _, alert in
@@ -193,9 +193,12 @@ struct Inspector: View {
 
 private struct FlightSections: View {
   let panel: InspectorValues
+  let cirrus: Bool
   var body: some View {
     if let flight = panel.flight {
-      Section("Flight instruments") { FlightPanel(flight: flight) }
+      Section(cirrus ? "Perspective+" : "G1000") {
+        FlightPanel(flight: flight, displays: panel.displays)
+      }
     }
     if let buses = panel.buses, !buses.isEmpty {
       Section("Power distribution") { BusPanel(buses: buses) }
@@ -286,10 +289,11 @@ private struct ControlRow: View {
     case .slider:
       let maximum = control.max ?? 1
       let value = control.value ?? 0
+      let precision = control.id == "baro" || control.id == "kollsman" ? 2 : maximum > 100 ? 0 : 1
       let formatted =
         maximum == 1
         ? value.formatted(.percent.precision(.fractionLength(0)))
-        : value.formatted(.number.precision(.fractionLength(maximum > 100 ? 0 : 1)))
+        : value.formatted(.number.precision(.fractionLength(precision)))
       VStack {
         LabeledContent(control.label, value: formatted).monospacedDigit()
         Slider(value: Binding(get: { value }, set: send), in: (control.min ?? 0)...maximum)

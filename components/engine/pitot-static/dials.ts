@@ -6,7 +6,7 @@
  */
 import { drawStandbyAirspeed, drawStandbyAltimeter } from "@/lib/avionics/g1000/standby";
 import { D2R, WHITE, clamp, line, poly, txt } from "@/lib/avionics/g1000/draw";
-import { drawPFD } from "@/lib/avionics/g1000/pfd";
+import { drawPFD } from "@/lib/avionics/g1000/player";
 import type { PfdData, SpeedBands } from "@/lib/avionics/g1000/types";
 import type { Pfd, PSState } from "@/engines/components/pitot-static/model";
 import { PITOT_STATIC } from "@/engines/components/pitot-static/spec";
@@ -140,7 +140,7 @@ export interface PfdView {
   pitch: number;
 }
 
-const pfdData = (v: PfdView): PfdData => ({
+export const pfdData = (v: PfdView): PfdData => ({
   f: {
     pitch: v.pitch,
     roll: 0,

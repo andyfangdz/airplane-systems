@@ -9,7 +9,7 @@ import { type FlightData, type Gauge, type PfdData, type SpeedBands } from "@/li
 import { f0, f1, gauge, sgn } from "@/lib/avionics/g1000/gauges";
 import { drawMd302 } from "@/lib/avionics/md302";
 import { flightData } from "@/lib/avionics/flight";
-import { perspectiveScreens, pw, radioData } from "../cirrus/displays";
+import { perspectiveData, perspectiveScreen, pw, radioData } from "../cirrus/displays";
 import { greenArcTop, tasFrom } from "./flight";
 import { CANOPY_T, casMessages, live, mapInHg, powerNow, type Elec, type Sim } from "./model";
 
@@ -60,14 +60,14 @@ export function flight(s: Sim, E: Elec, l: typeof live = live): FlightData {
  * Percent power from manifold pressure, RPM, altitude, outside air temperature and fuel flow, the inputs the airplane uses
  * (POH 7-38), fitted to the POH 5-32 cruise table (flight.ts). Null without ENGINE INSTR power, like the rest of the engine data.
  */
-export const pctPower = (s: Sim, E: Elec) => (E.eisPwr ? powerNow(s, live.rpm, live.fs.alt).pct : null);
+export const pctPower = (s: Sim, E: Elec, sample = live) => (E.eisPwr ? powerNow(s, sample.rpm, sample.fs.alt).pct : null);
 
 // No AFCS status: the model has no autopilot sim, and with the flight director off the Perspective+ AFCS row is blank (PG Fig 2-1).
-const pfdData = (s: Sim, E: Elec): PfdData => ({
-  f: flight(s, E),
+const pfdData = (s: Sim, E: Elec, sample = live): PfdData => ({
+  f: flight(s, E, sample),
   speeds: SPEEDS,
   alerts: casMessages(s, E),
-  pctPower: pctPower(s, E),
+  pctPower: pctPower(s, E, sample),
   style: "perspective",
 });
 
@@ -79,14 +79,14 @@ const pfdData = (s: Sim, E: Elec): PfdData => ({
  * the ENGINE page, not the strip (POH 7-53), so they aren't drawn here (the Electrical panel shows them). Everything comes
  * through the Engine Airframe Unit (POH 7-33, 7-42, 7-53), so every item shows a red X when it loses ENGINE INSTR power.
  */
-export function eisGauges(s: Sim, E: Elec): Gauge[] {
+export function eisGauges(s: Sim, E: Elec, sample = live): Gauge[] {
   const ok = E.eisPwr,
     v = (x: number) => (ok ? x : null);
-  const rpm = Math.round(live.rpm / 10) * 10;
+  const rpm = Math.round(sample.rpm / 10) * 10;
   // fuel quantity: float sensors on the FUEL QTY breaker (MAIN BUS 1); red 0, yellow 0–10, green 10–28 gal (each tank's
   // pointer takes its band's colour); fuel flow beside it
   const fq = ok && pw(s, E, "main1", "FUEL QTY");
-  const { ff } = powerNow(s, live.rpm, live.fs.alt);
+  const { ff } = powerNow(s, sample.rpm, sample.fs.alt);
   const fuel: Gauge = {
     key: "fuel",
     label: "GAL",
@@ -100,9 +100,9 @@ export function eisGauges(s: Sim, E: Elec): Gauge[] {
     ],
     value: fq ? s.fuel.qL : null,
     value2: fq ? s.fuel.qR : null,
-    side: gauge("ff", "FFlow GPH", "bar", 0, 30, [[0, greenArcTop(live.fs.alt), "green"]], v(ff), f1),
+    side: gauge("ff", "FFlow GPH", "bar", 0, 30, [[0, greenArcTop(sample.fs.alt), "green"]], v(ff), f1),
   };
-  const pct = pctPower(s, E);
+  const pct = pctPower(s, E, sample);
   return [
     gauge("pwr", "% Pwr", "dial", 0, 100, [[0, 100, "green"]], pct == null ? null : Math.round(pct), f0),
     // RPM warning above 2,730 (POH 2-9 note a; the sim never gets there)
@@ -122,7 +122,7 @@ export function eisGauges(s: Sim, E: Elec): Gauge[] {
       ),
       alert: ok && rpm > 2730 ? "warning" : null,
     },
-    gauge("map", 'Man "Hg', "text", 10, 35, [[15, 29.5, "green"]], v(mapInHg(s, live.rpm, live.fs.alt)), f1),
+    gauge("map", 'Man "Hg', "text", 10, 35, [[15, 29.5, "green"]], v(mapInHg(s, sample.rpm, sample.fs.alt)), f1),
     fuel,
     gauge(
       "b1",
@@ -155,7 +155,9 @@ export function eisGauges(s: Sim, E: Elec): Gauge[] {
 }
 
 export { mfdReversion, pfdReversion } from "../cirrus/displays";
-export const { drawPfdScreen, drawMfdScreen } = perspectiveScreens(pfdData, eisGauges);
+export const mfdData = perspectiveData(pfdData, eisGauges);
+export const drawPfdScreen = /* @__PURE__ */ perspectiveScreen(mfdData, pfdData);
+export const drawMfdScreen = /* @__PURE__ */ perspectiveScreen(mfdData);
 
 /**
  * MD302 standby (lib/avionics/md302.ts): attitude, airspeed and altitude from the flight state, and the BARO box

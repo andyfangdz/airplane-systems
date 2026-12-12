@@ -1,6 +1,6 @@
 // Bundled into a single, local JavaScriptCore program. Only model inputs and numeric/text
 // snapshots cross the boundary. There is no JavaScript renderer or remote code loader.
-import { instruments, distribution } from "./instruments";
+import { instruments, distribution, pitotDisplay } from "./instruments";
 import { createSR20Simulation } from "@/aircraft/sr20/simulation";
 import { createSR22TSimulation, OXY_SCENARIOS } from "@/aircraft/sr22t/simulation";
 import { createC172Simulation } from "@/aircraft/c172s/simulation";
@@ -119,7 +119,19 @@ function aircraft(id) {
       for (const [p, name] of Object.entries(list)) edit(p, name, undefined, section);
     };
     if (system === "electrical") ui.buses = distribution(id, s, E);
-    instruments(id, system, s, E, live, ui);
+    instruments(id, system, s, E, live, ui, sim.time);
+    if (system === "avionics") {
+      edit("avx.eisPage", "EIS page", ["ENGINE", "SYSTEM"], "Avionics");
+      switches(
+        {
+          "avx.fail.adahrs1": "ADAHRS 1",
+          "avx.fail.adahrs2": "ADAHRS 2",
+          "avx.fail.mag1": "MAG 1",
+          "avx.fail.mag2": "MAG 2",
+        },
+        "Failures",
+      );
+    }
     if (id === "sr20") {
       motion.equipment = +s.avx.dualAdahrs;
       if (system === "avionics") {
@@ -453,6 +465,33 @@ function component(id) {
       s = pitot.initialState(PITOT_STATIC, inputs);
     return (dt, _, ui) => {
       pitot.step(PITOT_STATIC, s, inputs, dt);
+      const glass = inputs.avionics === "g1000";
+      ui.control(
+        "avionics",
+        "Panel",
+        glass ? "G1000" : "Six-pack",
+        (v) => {
+          inputs.avionics = v === "G1000" ? "g1000" : "six-pack";
+        },
+        ["Six-pack", "G1000"],
+      );
+      const [min, max] = PITOT_STATIC.handbook.kollsman;
+      const setting = (key, label) =>
+        ui.control(
+          key,
+          label,
+          inputs.cockpit[key],
+          (v) => {
+            inputs.cockpit[key] = Math.round(v * 100) / 100;
+          },
+          { min, max },
+        );
+      if (glass) {
+        ui.flight = pitotDisplay(s, inputs);
+        ui.field(inputs.failures, "adc", "ADC failure");
+        setting("baro", "PFD BARO (inHg)");
+      }
+      setting("kollsman", glass ? "Standby altimeter (inHg)" : "Altimeter (inHg)");
       ui.field(inputs.controls, "kcas", "Airspeed (kt)", { max: 180 });
       ui.field(inputs.controls, "alt", "Altitude (ft)", { max: 14000 });
       ui.field(inputs.cockpit, "pitotHeat", "Pitot heat");
@@ -460,9 +499,9 @@ function component(id) {
       ui.field(inputs.failures, "ram", "Ram inlet blocked");
       ui.field(inputs.failures, "drain", "Drain blocked");
       ui.field(inputs.failures, "portL", "Static port blocked");
-      ui.read("Airspeed", s.ias, " kt");
-      ui.read("Altitude", s.alt, " ft");
-      ui.read("Vertical speed", s.vsi, " ft/min");
+      ui.read(glass ? "Standby airspeed" : "Airspeed", s.ias, " kt");
+      ui.read(glass ? "Standby altitude" : "Altitude", s.alt, " ft");
+      if (!glass) ui.read("Vertical speed", s.vsi, " ft/min");
     };
   }
   if (id === "surefly") {
