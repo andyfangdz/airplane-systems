@@ -112,9 +112,7 @@ final class StudyUITests: XCTestCase {
     let mfd = picker.buttons["MFD"]
     XCTAssertTrue(mfd.waitForExistence(timeout: 5))
     mfd.tap()
-    let selected = NSPredicate(format: "label CONTAINS %@", "multifunction")
-    let changed = XCTNSPredicateExpectation(predicate: selected, object: face)
-    XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed)
+    XCTAssertTrue(face.wait(for: \.label, toEqual: "Enlarge multifunction display", timeout: 15))
     face.tap()
     let expanded = app.descendants(matching: .any).matching(identifier: "expandedDisplay")
       .firstMatch
