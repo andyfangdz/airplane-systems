@@ -271,11 +271,21 @@ final class StudyUITests: XCTestCase {
   }
 
   #if TEST_DUO_POSES
-    // Xcode 27.2 exposes the hinge in Device Hub. This opt-in run waits for
-    // those transitions and checks the same live study after each change.
+    // Device Hub or the x86Sim driver supplies the hinge transitions.
     func testDuoPoseChanges() async throws {
       let app = start("sr20", "overview")
       app.buttons["Pause"].tap()
+      let pages = app.segmentedControls["inspectorPages"]
+      pages.buttons["Controls"].tap()
+      let group = app.descendants(matching: .any).matching(identifier: "controlGroup").firstMatch
+      group.tap()
+      app.buttons["Power"].firstMatch.tap()
+      let battery = app.switches["elec.bat2"].firstMatch
+      XCTAssertEqual(battery.value as? String, "1")
+      battery.tap()
+      XCTAssertEqual(battery.value as? String, "0")
+      pages.buttons["Systems"].tap()
+
       let scene = app.descendants(matching: .any)["studyScene"]
       let grip = app.descendants(matching: .any)["resizeInspector"]
       let selected = app.buttons["Deselect"]
@@ -284,9 +294,10 @@ final class StudyUITests: XCTestCase {
       scene.tap()
       XCTAssertTrue(selected.waitForExistence(timeout: 5))
       let camera = try XCTUnwrap(scene.value as? String)
+      XCTAssertFalse(camera.hasSuffix(", 100 percent"))
 
       func check(_ pose: String, inner: Bool, folded: Bool, portrait: Bool) async throws {
-        print("Duo ready for " + pose)
+        XCTContext.runActivity(named: "Duo ready for " + pose) { _ in }
         let until = ContinuousClock.now.advanced(by: .seconds(90))
         while ContinuousClock.now < until {
           let frame = window.frame
@@ -320,6 +331,10 @@ final class StudyUITests: XCTestCase {
       try await check("Open portrait", inner: true, folded: false, portrait: true)
       try await check("Open landscape", inner: true, folded: false, portrait: false)
       try await check("Closed again", inner: false, folded: false, portrait: true)
+      selected.tap()
+      pages.buttons["Controls"].tap()
+      XCTAssertEqual(battery.value as? String, "0")
+      XCTAssertTrue(group.label.contains("Power") || group.value as? String == "Power")
     }
   #endif
 

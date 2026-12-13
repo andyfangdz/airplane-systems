@@ -24,6 +24,16 @@ A clean `npm ci`, `npm run ios:build` and `npm run ios:test` reproduced all 73 l
 
 The simulator reported 3× on both screens. The Metal test verified color and depth attachments at 960 × 540 and 540 × 960 pixels on each. The Duo Debug test rendered 50 offscreen 1280 × 960 orbit frames per model. Median and 95th percentile times through GPU completion were 1.51 and 10.62 ms for the SR22T and 3.17 and 15.25 ms for the IO-390. These timings exclude interactive presentation. Physical display scaling, sustained frame pacing and battery impact require hardware checks on this build.
 
+### Linux Duo regression run
+
+Tested December 12–13, 2026 on a separate iPhone Duo simulator using x86Sim 0.13.2 and iOS 27.2. In light appearance on the cover, the UI tests switched models, recovered from an empty search with the study still paused, and navigated preflight stations and the system menu. In dark appearance on the inner display, the tests resized the inspector, retained a part selection through rotation, adjusted the heading bug by one degree, and switched, enlarged and zoomed the cockpit displays.
+
+The first enlarged-display run timed out while XCTest was reading the preview label. The captured screen and accessibility tree both showed the selected MFD. Waiting for the preview’s full label passed with the simulation running.
+
+On the portrait cover, tapping the BAT 2 label or the space between it and the switch originally left the battery on. After expanding the label’s tap area, taps on the label, the switch and the middle of the row each changed its value once. The six-pose test retained the paused SR20, selected right cabin door and 122% zoom. On returning to the cover, BAT 2 was still off and the inspector still showed the Power group.
+
+On the 678 × 466 point landscape cover, the SR20 avionics toolbar fit beneath the cockpit and the display picker remained visible in the inspector. In the enlarged viewer, **Both** stayed selected from flat to book to tabletop, with one instrument on each side of the fold. x86Sim occasionally blurred one half after a direct fold. Rotating the folded simulator cleared it. XCTest also waited for animation completion after closing the device before it delivered the next tap.
+
 ## Study navigation
 
 Reviewed December 12, 2026 with Xcode 27.2. The [Mac release](Validation/navigation-mac.png) and [iPhone 18 Pro overview](Validation/navigation-home.jpg) show the SR20 systems in study order. [Flight controls](Validation/navigation-pitch.jpg) puts the three readings in one row above the sliders. The Falcon 6X opens directly to its controls because that model has no instrument readings.

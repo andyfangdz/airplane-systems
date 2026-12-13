@@ -139,7 +139,9 @@ xcodebuild -project ios/AirplaneSystems.xcodeproj -scheme AirplaneSystems \
 xcrun xcresulttool export attachments --path /tmp/Duo.xcresult --output-path /tmp/Duo-images
 ```
 
-Choose **Partially Open** for Book, **Rotate Right** for Tabletop, **Open** for Open portrait, **Rotate Right** for Open landscape, then **Closed** and rotate back to upright. The test checks the selection, zoom and playback state in one continuous SR20 study. Its attachments include the active screen at each step. This test is separate from unattended runs because it requires hinge input in Device Hub.
+Choose **Partially Open** for Book, **Rotate Right** for Tabletop, **Open** for Open portrait, **Rotate Right** for Open landscape, then **Closed** and rotate back to upright. The test checks selection, zoom and playback at each step. Back on the cover, it checks that BAT 2 is still off and the Power control group is still selected. Its attachments include the active screen at each step.
+
+On Linux with x86Sim, boot an iPhone Duo that is free for testing and run `ios/Tests/duo-poses.sh DEVICE` with its name. The script builds the opt-in suite in separate DerivedData, installs it on that simulator and drives the hinge and rotation from the XCTest activity log. It finishes on the upright cover. The x86Sim results directory printed at the end contains the screenshots and JUnit report.
 
 ### Refresh library previews
 

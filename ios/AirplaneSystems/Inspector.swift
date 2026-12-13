@@ -554,7 +554,18 @@ private struct ControlRow: View {
           maxWidth: .infinity, alignment: control.id.hasPrefix("ap:") ? .center : .leading)
       }
     case .switch:
-      Toggle(control.label, isOn: Binding(get: { control.value == 1 }, set: { send($0 ? 1 : 0) }))
+      let isOn = Binding(get: { control.value == 1 }, set: { send($0 ? 1 : 0) })
+      Toggle(isOn: isOn) {
+        #if os(iOS)
+          // A Form row otherwise responds only on the switch itself.
+          Text(control.label)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .onTapGesture { isOn.wrappedValue.toggle() }
+        #else
+          Text(control.label)
+        #endif
+      }
     case .choice:
       let options = control.options ?? []
       Picker(
