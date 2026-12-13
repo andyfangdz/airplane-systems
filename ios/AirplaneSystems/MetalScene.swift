@@ -32,7 +32,10 @@ struct StudyBackdrop {
 #endif
 
 extension Orbit {
-  @MainActor mutating func reset(for study: StudySession, system: StudySystem, assets: StudyAssets)
+  @MainActor mutating func reset(
+    for study: StudySession, system: StudySystem, assets: StudyAssets,
+    preserveViewAngleAndZoom: Bool = false
+  )
   {
     let parts = assets.assembly.parts
     let engine = study.model?.category == "Engines"
@@ -49,7 +52,8 @@ extension Orbit {
     reset(
       study.step?.cam ?? system.cam, mode: study.camera,
       focus: study.focused.map { parts[$0] }, overview: overview,
-      centerGroup: !isolated.isEmpty, exploded: group && study.motion["explode"] == 1)
+      centerGroup: !isolated.isEmpty, exploded: engine && study.motion["explode"] == 1,
+      preserveViewAngleAndZoom: preserveViewAngleAndZoom)
   }
 }
 
@@ -63,7 +67,6 @@ extension Orbit {
     let view = StudyView(frame: .zero, device: MTLCreateSystemDefaultDevice())
     do {
       view.cameraState = session.viewState
-      view.study = session
       try view.prepare(assets, engine: session.model?.category == "Engines")
     } catch {
       Task { @MainActor in session.error = error.localizedDescription }
@@ -73,19 +76,15 @@ extension Orbit {
 
   private func update(_ view: StudyView) {
     guard let system = session.system, assets.id == session.assets?.id else { return }
-    if view.cameraState.revision != session.cameraRevision {
-      view.orbit.reset(for: session, system: system, assets: assets)
-      view.cameraState.revision = session.cameraRevision
-    }
-    view.describeZoom(
-      "\(session.part?.name ?? system.name), \(Int((100 / view.orbit.zoomScale).rounded())) percent"
-    )
     let dark = colors == .dark
     view.clearColor = StudyBackdrop(colors).clear
     view.dark = dark
     view.reduceMotion = reduceMotion
     session.display = view
     view.refresh(session)
+    view.describeZoom(
+      "\(session.part?.name ?? system.name), \(Int((100 / view.orbit.zoomScale).rounded())) percent"
+    )
     let id = assets.id
     view.onPick = { index in
       guard session.assets?.id == id, session.step == nil else { return }
@@ -111,6 +110,10 @@ private struct Uniforms {
   var projection: Matrix
   var eye, pass: SIMD4<Float>
 }
+private struct GridUniforms {
+  var projection: Matrix
+  var color, plane: SIMD4<Float>
+}
 
 private func rgba(_ rgb: Int, alpha: Float = 1) -> SIMD4<Float> {
   SIMD4(
@@ -119,10 +122,17 @@ private func rgba(_ rgb: Int, alpha: Float = 1) -> SIMD4<Float> {
 
 final class StudyView: MTKView, StudyDisplay {
   fileprivate var dark = false
-  fileprivate var reduceMotion = false
+  var reduceMotion = false
 
-  fileprivate weak var study: StudySession?
+  private weak var study: StudySession?
   private var playback = MotionPlayback()
+  private var explosion: AssemblyTransition?
+  private var cameraFrom: Orbit?
+  private var progress: Float = 1
+  var presentedOrbit: Orbit {
+    cameraFrom.map { orbit.moving(from: $0, fraction: progress) } ?? orbit
+  }
+  var assemblySeparation: Float? { previousMotion["explode"] }
   private var link: CADisplayLink?
   private var pendingDraw = false
 
@@ -141,6 +151,8 @@ final class StudyView: MTKView, StudyDisplay {
       invalidateSurface()
     }
     playback = MotionPlayback()
+    explosion = nil
+    cameraFrom = nil
   }
 
   private func animate() {
@@ -156,19 +168,33 @@ final class StudyView: MTKView, StudyDisplay {
   }
 
   @objc private func advance(_ clock: CADisplayLink) {
-    guard let session = study, session.display === self, let end = playback.end,
-      window != nil, session.windowVisible, !session.paused, session.step == nil
+    displayFrame(at: clock.targetTimestamp)
+  }
+
+  func displayFrame(at timestamp: Double) {
+    guard let session = study, session.display === self, let parts = session.assets?.assembly.parts,
+      window != nil, session.windowVisible, !reduceMotion, session.step == nil
     else {
       stopPlayback()
       return
     }
     // Display one solver interval behind real time. Sample on the refresh
     // timeline so main-thread scheduling jitter doesn't modulate shaft speed.
-    let time = clock.targetTimestamp - 1.0 / 60 - StudySession.tickSeconds
-    if let motion = playback.pose(at: time), motion != previousMotion,
-      let parts = session.assets?.assembly.parts,
-      updateTransforms(parts, motion: motion, playing: true)
-    {
+    let time = timestamp - 1.0 / 60 - StudySession.tickSeconds
+    var motion = playback.pose(at: time) ?? previousMotion
+    if let explosion {
+      progress = explosion.progress(at: timestamp)
+      motion["explode"] = explosion.value(at: progress)
+      pendingDraw = true
+      if progress == 1 {
+        self.explosion = nil
+        cameraFrom = nil
+      }
+    } else if let assemblySeparation, motion["explode"] != assemblySeparation {
+      // A solver sample can predate the last frame of the presentation.
+      motion["explode"] = assemblySeparation
+    }
+    if motion != previousMotion, updateTransforms(parts, motion: motion, playing: true) {
       pendingDraw = true
     }
     if pendingDraw {
@@ -176,28 +202,54 @@ final class StudyView: MTKView, StudyDisplay {
       draw()
     }
     // Allow a late solver tick without tearing down the link every third frame.
-    if time > end + StudySession.tickSeconds / 2 { stopPlayback() }
+    if let end = playback.end, time > end + StudySession.tickSeconds / 2 {
+      playback = MotionPlayback()
+    }
+    if playback.end == nil && explosion == nil { stopPlayback() }
   }
 
   func refresh(_ session: StudySession, elapsed: Double = 0) {
     guard let assets = session.assets, let system = session.system else { return }
+    study = session
     let step = session.step
     var motion = step?.motion ?? session.motion
     motion["equipment"] = session.equipped ? 1 : 0
+    let now = CACurrentMediaTime()
+    let sameSystem = style?.system == system.id && step == nil
+    let canAnimate = sameSystem && !reduceMotion && window != nil && session.windowVisible
+    let goal = motion["explode"]
+    let previousGoal = explosion?.to ?? assemblySeparation
+    let toggled = sameSystem && goal != nil && previousGoal != nil && goal != previousGoal
+    if !canAnimate { stopPlayback() }
+    if cameraState.revision != session.cameraRevision {
+      let origin = presentedOrbit
+      orbit.reset(for: session, system: system, assets: assets, preserveViewAngleAndZoom: toggled)
+      cameraState.revision = session.cameraRevision
+      cameraFrom = canAnimate && toggled ? origin : nil
+    }
+    if canAnimate, toggled, let goal, let from = assemblySeparation {
+      explosion = AssemblyTransition(from: from, to: goal, start: now)
+      progress = 0
+      animate()
+    }
     let screenChanged = system.id == "avionics" && updateDisplays(session.panel.displays)
-    if elapsed > 0, !session.paused, !reduceMotion, step == nil, window != nil,
-      session.windowVisible, style?.system == system.id, style?.equipment == motion["equipment"],
+    if elapsed > 0, canAnimate, !session.paused, style?.equipment == motion["equipment"],
       style?.wind == motion["wind"]
     {
       let last = playback.target ?? previousMotion
-      if visibleInputs.contains(where: { last[$0] != motion[$0] }) {
-        playback.append(motion, from: previousMotion, at: CACurrentMediaTime(), elapsed: elapsed)
+      if visibleInputs.contains(where: { $0 != "explode" && last[$0] != motion[$0] }) {
+        playback.append(motion, from: previousMotion, at: now, elapsed: elapsed)
         animate()
       }
       if screenChanged { requestFrame() }
       return
     }
-    stopPlayback()
+    if let explosion {
+      playback = MotionPlayback()
+      motion["explode"] = explosion.value(at: progress)
+    } else {
+      stopPlayback()
+    }
     let moved = updateAppearance(
       assets.assembly.parts, system: system, xray: session.xray, dark: dark,
       selected: session.selected, step: step, motion: motion,
@@ -251,6 +303,8 @@ final class StudyView: MTKView, StudyDisplay {
   var onReset: (() -> Void)?
   private var queue: MTLCommandQueue?
   private var pipeline: MTLRenderPipelineState?
+  private var gridPipeline: MTLRenderPipelineState?
+  private var groundY: Float?
   private var opaqueDepth, transparentDepth: MTLDepthStencilState?
   private var vertices, indices, morph: MTLBuffer?
   private var materials = [Appearance]()
@@ -275,6 +329,14 @@ final class StudyView: MTKView, StudyDisplay {
 
   func prepare(_ assets: StudyAssets, engine: Bool) throws {
     self.engine = engine
+    // Standalone engines have no authored runway height. Keep a fixed grid
+    // beneath both the installed and separated parts throughout the transition.
+    groundY = assets.assembly.groundY
+    if engine {
+      groundY = assets.assembly.parts.map {
+        $0.center[1] - $0.extent[1] + min(0, $0.motion["explode"]?.last?[1] ?? 0)
+      }.min()
+    }
     guard let device, let library = device.makeDefaultLibrary(),
       let queue = device.makeCommandQueue()
     else { throw StudyError.gpu }
@@ -315,6 +377,11 @@ final class StudyView: MTKView, StudyDisplay {
     attachment.sourceRGBBlendFactor = .sourceAlpha
     attachment.destinationRGBBlendFactor = .oneMinusSourceAlpha
     pipeline = try device.makeRenderPipelineState(descriptor: descriptor)
+    if groundY != nil {
+      descriptor.vertexFunction = library.makeFunction(name: "gridVertex")
+      descriptor.fragmentFunction = library.makeFunction(name: "gridFragment")
+      gridPipeline = try device.makeRenderPipelineState(descriptor: descriptor)
+    }
     let depth = MTLDepthStencilDescriptor()
     depth.depthCompareFunction = .lessEqual
     depth.isDepthWriteEnabled = true
@@ -512,13 +579,16 @@ final class StudyView: MTKView, StudyDisplay {
 
   private func zoomBy(_ factor: Float) {
     orbit.zoom(by: factor)
+    cameraFrom?.zoom(by: factor)
     describeZoom("\(Int((100 / orbit.zoomScale).rounded())) percent")
     requestFrame()
   }
 
   private func moveCamera(_ delta: CGPoint, pan: Bool) {
     if pan {
-      orbit.pan(Float(delta.x), Float(delta.y), height: Float(max(1, bounds.height)))
+      let height = Float(max(1, bounds.height))
+      orbit.pan(Float(delta.x), Float(delta.y), height: height)
+      cameraFrom?.pan(Float(delta.x), Float(delta.y), height: height)
     } else {
       orbit.yaw -= Float(delta.x) * 0.009
       orbit.pitch = min(1.569, max(-1.569, orbit.pitch + Float(delta.y) * 0.009))
@@ -658,7 +728,7 @@ final class StudyView: MTKView, StudyDisplay {
   }
 
   // The test target drives the very same passes into a readable offscreen texture.
-  func render(_ descriptor: MTLRenderPassDescriptor, pick point: CGPoint? = nil)
+  func render(_ descriptor: MTLRenderPassDescriptor, pick point: CGPoint? = nil, includeGrid: Bool = true)
     -> MTLCommandBuffer?
   {
     guard !materials.isEmpty, let device, let command = queue?.makeCommandBuffer(),
@@ -672,6 +742,8 @@ final class StudyView: MTKView, StudyDisplay {
     }
     command.label = "Study model"
     command.addCompletedHandler { [available] _ in available.signal() }
+    let camera = presentedOrbit
+    let projection = camera.projection
     func encode(_ descriptor: MTLRenderPassDescriptor, passes: [SIMD4<Float>]) {
       guard let encoder = command.makeRenderCommandEncoder(descriptor: descriptor) else { return }
       encoder.setRenderPipelineState(pipeline)
@@ -690,12 +762,28 @@ final class StudyView: MTKView, StudyDisplay {
               originX: 0, originY: 0, width: 1, height: 1,
               znear: near, zfar: near + 0.5))
         }
-        var frame = Uniforms(projection: orbit.projection, eye: SIMD4(orbit.eye, 1), pass: pass)
+        var frame = Uniforms(projection: projection, eye: SIMD4(camera.eye, 1), pass: pass)
         encoder.setVertexBytes(&frame, length: MemoryLayout<Uniforms>.stride, index: 2)
         encoder.setDepthStencilState(pass.x == 1 ? transparentDepth : opaqueDepth)
         encoder.drawIndexedPrimitives(
           type: .triangle, indexCount: indices.length / 4, indexType: .uint32, indexBuffer: indices,
           indexBufferOffset: 0)
+        if pass.x == 0, includeGrid, let groundY, let gridPipeline, let style {
+          let spacing: Float = engine ? 0.2 : 1
+          let close = simd_smoothstep(Float(2), Float(8), camera.distance / spacing)
+          let spotlight = style.focusing || style.step != nil
+          let strength: Float =
+            spotlight ? 0.08 : style.system == "overview" ? 1 : style.xray ? 0.16 : 0.4
+          let opacity = strength * (style.dark ? 0.8 : 1) * (0.2 + 0.8 * close)
+          var grid = GridUniforms(
+            projection: projection, color: rgba(style.dark ? 0x344956 : 0xB9C4CB, alpha: opacity),
+            plane: [groundY, spacing, 0, 0])
+          encoder.setRenderPipelineState(gridPipeline)
+          encoder.setDepthStencilState(transparentDepth)
+          encoder.setVertexBytes(&grid, length: MemoryLayout<GridUniforms>.stride, index: 2)
+          encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+          encoder.setRenderPipelineState(pipeline)
+        }
       }
       encoder.endEncoding()
     }

@@ -321,6 +321,64 @@ final class StudyTests: XCTestCase {
       XCTAssertEqual(probe.elapsedTimes, [0])
     }
 
+    func testExplodeAndReassembleWhilePaused() async throws {
+      let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+      let scene = try XCTUnwrap(scenes.first { $0.activationState == .foregroundActive } ?? scenes.first)
+      let window = try XCTUnwrap(scene.keyWindow ?? scene.windows.first)
+      let study = try session()
+      let model = try XCTUnwrap(study.models.first { $0.id == "io390" })
+      study.choose(model)
+      await study.loadModel()
+      study.select(try XCTUnwrap(model.systems.first { $0.id == "overview" }))
+      study.paused = true
+      let assets = try XCTUnwrap(study.assets)
+      let view = StudyView(
+        frame: CGRect(x: 0, y: 0, width: 240, height: 180), device: MTLCreateSystemDefaultDevice())
+      try view.prepare(assets, engine: true)
+      window.addSubview(view)
+      defer { view.removeFromSuperview() }
+      study.display = view
+      view.refresh(study)
+      view.orbit.yaw += 0.2
+      view.orbit.zoom(by: 1.2)
+      let installed = view.orbit
+      let cycle = study.motion["cycle"]
+      let start = CACurrentMediaTime()
+      study.update(key: "explode", value: 1)
+      let destination = view.orbit
+      XCTAssertGreaterThan(destination.distance, installed.distance)
+      XCTAssertEqual(destination.yaw, installed.yaw)
+      XCTAssertEqual(destination.zoomScale, installed.zoomScale)
+      XCTAssertEqual(view.assemblySeparation, 0)
+      XCTAssertEqual(view.presentedOrbit.distance, installed.distance, accuracy: 0.0001)
+      view.displayFrame(at: start + 0.175)
+      XCTAssertEqual(try XCTUnwrap(view.assemblySeparation), 0.0625, accuracy: 0.02)
+      view.displayFrame(at: start + 0.35)
+      let halfway = try XCTUnwrap(view.assemblySeparation)
+      XCTAssertEqual(halfway, 0.5, accuracy: 0.03)
+      let midway = view.presentedOrbit.distance
+      XCTAssertEqual(
+        midway, installed.distance + (destination.distance - installed.distance) * halfway,
+        accuracy: 0.0001)
+
+      // Reverse between frames and refresh the inspector during the return.
+      let turn = CACurrentMediaTime()
+      study.update(key: "explode", value: 0)
+      view.refresh(study)
+      XCTAssertEqual(view.assemblySeparation, halfway)
+      XCTAssertEqual(view.presentedOrbit.distance, midway, accuracy: 0.0001)
+      view.displayFrame(at: turn + 0.35)
+      XCTAssertEqual(try XCTUnwrap(view.assemblySeparation), halfway / 2, accuracy: 0.03)
+      view.displayFrame(at: turn + 1)
+      XCTAssertEqual(view.assemblySeparation, 0)
+      XCTAssertEqual(study.motion["cycle"], cycle)
+
+      view.reduceMotion = true
+      study.update(key: "explode", value: 1)
+      XCTAssertEqual(view.assemblySeparation, 1)
+      XCTAssertEqual(view.presentedOrbit.distance, destination.distance, accuracy: 0.0001)
+    }
+
     func testMetalDrawableMatchesActiveDisplay() async throws {
       let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
       let scene = try XCTUnwrap(
@@ -684,13 +742,14 @@ final class StudyTests: XCTestCase {
       target.depthAttachment.loadAction = .clear
       return target
     }
-    func capture(_ view: StudyView, in target: MTLRenderPassDescriptor, name: String) async throws
-      -> (CGImage, [UInt32])
+    func capture(
+      _ view: StudyView, in target: MTLRenderPassDescriptor, name: String, includeGrid: Bool = true
+    ) async throws -> (CGImage, [UInt32])
     {
       let color = try XCTUnwrap(target.colorAttachments[0].texture)
       let width = color.width
       let height = color.height
-      let command = try XCTUnwrap(view.render(target))
+      let command = try XCTUnwrap(view.render(target, includeGrid: includeGrid))
       command.commit()
       await command.completed()
       XCTAssertEqual(command.status, .completed, name)
@@ -751,7 +810,7 @@ final class StudyTests: XCTestCase {
             view.updateAppearance(
               parts, system: system, xray: false, dark: false, selected: nil, step: nil,
               motion: study.motion, walkIndex: nil, playing: true)
-            let (image, pixels) = try await capture(view, in: previewTarget, name: name)
+            let (image, pixels) = try await capture(view, in: previewTarget, name: name, includeGrid: false)
             try writePreview(model.id, image: image, pixels: pixels, to: previews)
           }
         #endif
@@ -778,7 +837,19 @@ final class StudyTests: XCTestCase {
           await fulfillment(of: [picked], timeout: 5)
           view.onPick = nil
         }
-        let (image, _) = try await capture(view, in: target, name: name)
+        let (image, pixels) = try await capture(view, in: target, name: name)
+        if assets.assembly.groundY != nil || model.category == "Engines" {
+          // Verify the model itself still renders independently of the floor.
+          let (_, isolated) = try await capture(view, in: target, name: name, includeGrid: false)
+          if system.id == "overview" && ["sr20", "io390"].contains(model.id) {
+            let background = isolated[0]
+            let lines = pixels.indices.filter { isolated[$0] == background && pixels[$0] != background }
+            XCTAssertGreaterThan(lines.count, width, name)
+            let solid = pixels.indices.filter { isolated[$0] != background }
+            let unobscured = solid.filter { pixels[$0] == isolated[$0] }
+            XCTAssertGreaterThan(unobscured.count, solid.count * 99 / 100, name)
+          }
+        }
         autoreleasepool {
           #if os(macOS)
             let attachment = XCTAttachment(image: NSImage(cgImage: image, size: rect.size))

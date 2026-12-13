@@ -56,6 +56,7 @@ struct WalkStep: Decodable, Sendable {
 }
 
 struct Assembly: Decodable, Sendable {
+  let groundY: Float?
   let parts: [Part]
   let walk: [WalkStep]
   let standardWalk: [WalkStep]?

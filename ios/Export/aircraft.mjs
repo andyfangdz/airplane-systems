@@ -14,7 +14,8 @@ export async function airplane(meta, load, output) {
   const { CAT, TAIL_SHELLS = [], PROP, DOOR_POSE } = await source("parts/index.ts");
   const { Model } = await source("Airplane.tsx");
   // The SR22T sets the cabin skin and glass in a frame callback, after mounting.
-  const doorPaint = id === "sr22t" ? (await source("geometry.ts")).paintSkin : undefined;
+  const { GROUND_Y, paintSkin } = await source("geometry.ts");
+  const doorPaint = id === "sr22t" ? paintSkin : undefined;
   useView.setState({ ac: id, xray: true, labels: false, sys: "overview" });
   const runtime =
     id === "falcon6x"
@@ -202,7 +203,7 @@ export async function airplane(meta, load, output) {
       }
     }
     await paint(id, rows, output);
-    await writeMesh(output, id, rows, walk, standardWalk);
+    await writeMesh(output, id, rows, { walk, standardWalk, groundY: GROUND_Y });
     return {
       ...meta,
       category: "Airplanes",

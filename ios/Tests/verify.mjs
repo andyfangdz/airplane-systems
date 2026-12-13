@@ -68,7 +68,8 @@ let views = 0,
   changes = 0;
 for (const model of library) {
   const { id } = model;
-  const { parts, walk } = JSON.parse(read(id + ".json"));
+  const { parts, walk, groundY } = JSON.parse(read(id + ".json"));
+  assert.equal(Number.isFinite(groundY), model.category === "Airplanes", id + " aircraft ground height");
   const vertices = statSync(file(id + ".vertices")).size / 24;
   assert.ok(Number.isInteger(vertices) && vertices > 0);
   const buffer = readFileSync(file(id + ".indices"));

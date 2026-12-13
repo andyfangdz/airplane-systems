@@ -86,7 +86,7 @@ struct Orbit {
 
   mutating func reset(
     _ positions: [[Float]], mode: CameraMode, focus: Part?, overview: [Part],
-    centerGroup: Bool = false, exploded: Bool = false
+    centerGroup: Bool = false, exploded: Bool = false, preserveViewAngleAndZoom: Bool = false
   ) {
     func center(of part: Part) -> Point3 {
       // The exported exploded pose is a translation of the entire assembly.
@@ -94,7 +94,7 @@ struct Orbit {
       if exploded, let pose = part.motion["explode"]?.last { point += Point3(point: pose) }
       return point
     }
-    zoomScale = 1
+    if !preserveViewAngleAndZoom { zoomScale = 1 }
     target = Point3(point: positions[1])
     var offset = Point3(point: positions[0]) - target
     radius = simd_length(offset)
@@ -110,8 +110,10 @@ struct Orbit {
       target = center(of: focus)
       radius = max(0.06, focus.size * 2)
     }
-    yaw = atan2(offset.x, offset.z)
-    pitch = asin(max(-1, min(1, simd_normalize(offset).y)))
+    if !preserveViewAngleAndZoom {
+      yaw = atan2(offset.x, offset.z)
+      pitch = asin(max(-1, min(1, simd_normalize(offset).y)))
+    }
     projectedBounds.removeAll(keepingCapacity: true)
     if focus == nil {
       let x = right
@@ -138,6 +140,15 @@ struct Orbit {
     target += (up * y - right * x) * (2 * distance * tangent / height)
   }
 
+  // The destination retains its fitted bounds for resizing. Only the rendered
+  // pivot and distance travel with the assemblies.
+  func moving(from origin: Orbit, fraction: Float) -> Orbit {
+    var pose = self
+    pose.target = origin.target + (target - origin.target) * fraction
+    pose.fitted = (origin.distance + (distance - origin.distance) * fraction) / zoomScale
+    return pose
+  }
+
   var projection: Matrix {
     let near = max(0.0005, min(0.05, distance * 0.002))
     let far = distance + 300
@@ -150,6 +161,22 @@ struct Orbit {
     let basis = Matrix(columns: (SIMD4(right, 0), SIMD4(up, 0), SIMD4(direction, 0), [0, 0, 0, 1]))
     return perspective * basis.transpose * translate(-eye)
   }
+}
+
+// Matches MovingGroup in the web engine study. The display clock drives this
+// transition even when the user has paused the crankshaft.
+struct AssemblyTransition {
+  let from, to: Float
+  let start: Double
+
+  func progress(at time: Double) -> Float {
+    let t = Float(min(1, max(0, (time - start) / 0.7)))
+    if t < 0.5 { return 4 * t * t * t }
+    let u = 1 - t
+    return 1 - 4 * u * u * u
+  }
+
+  func value(at progress: Float) -> Float { from + (to - from) * progress }
 }
 
 private struct Pose {

@@ -4,7 +4,7 @@ import { Box3, Matrix4, Vector3, Quaternion, Color } from "three";
 
 // One indexed Metal buffer per model. Positions are in assembled coordinates, normals in signed bytes.
 // The fourth byte is reserved. The final two words store a part index and normalized paint UVs.
-export async function writeMesh(directory, id, rows, walk = [], standardWalk = []) {
+export async function writeMesh(directory, id, rows, { walk = [], standardWalk = [], groundY } = {}) {
   let vertexCount = 0,
     indexCount = 0;
   for (const { mesh } of rows) {
@@ -74,7 +74,7 @@ export async function writeMesh(directory, id, rows, walk = [], standardWalk = [
   await Promise.all([
     writeFile(
       join(directory, id + ".json"),
-      JSON.stringify({ parts, walk, standardWalk: standardWalk.length ? standardWalk : undefined }, (_, v) =>
+      JSON.stringify({ parts, walk, standardWalk: standardWalk.length ? standardWalk : undefined, groundY }, (_, v) =>
         typeof v === "number" ? +v.toFixed(7) : v,
       ),
     ),

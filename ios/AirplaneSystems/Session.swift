@@ -281,7 +281,7 @@ import SwiftUI
       if let next = try engines?.frame(model.id, elapsed, key, value) {
         // An exploded assembly can move beyond the entire close-up. Reframe
         // only when the user changes that switch, keeping an active part focus.
-        if key == "explode", model.category == "Engines", system.id != "overview",
+        if key == "explode", model.category == "Engines",
           next.motion["explode"] != motion["explode"]
         {
           // The old group framing would now center the wrong position.

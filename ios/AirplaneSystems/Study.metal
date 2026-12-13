@@ -1,6 +1,37 @@
 #include <metal_stdlib>
 using namespace metal;
 
+struct GridUniforms {
+    float4x4 projection;
+    float4 color;
+    float4 plane; // Ground height and minor spacing in metres.
+};
+struct GridRaster {
+    float4 position [[position]];
+    float2 cell;
+    float4 color [[flat]];
+};
+
+vertex GridRaster gridVertex(uint id [[vertex_id]], constant GridUniforms &grid [[buffer(2)]]) {
+    float2 cell = float2((id & 1) ? 20 : -20, (id & 2) ? 20 : -20);
+    float2 world = cell * grid.plane.y;
+    return {grid.projection * float4(world.x, grid.plane.x, world.y, 1), cell, grid.color};
+}
+
+float gridLines(float2 cell, float2 pixel, float width) {
+    float2 distance = abs(fract(cell - 0.5) - 0.5) / max(pixel, 1e-6);
+    return saturate(1 - min(distance.x, distance.y) / width);
+}
+
+fragment float4 gridFragment(GridRaster in [[stage_in]]) {
+    float2 pixel = fwidth(in.cell);
+    float minorFade = 1 - smoothstep(0.12, 0.3, max(pixel.x, pixel.y));
+    float minor = gridLines(in.cell, pixel, 1.25) * minorFade;
+    float major = gridLines(in.cell / 5, pixel / 5, 1.75);
+    float fade = 1 - smoothstep(5.4, 18.0, length(in.cell));
+    return float4(in.color.rgb, in.color.a * max(0.7 * minor, major) * fade);
+}
+
 // Matches Export/mesh.mjs. Adjacent vertices from the same part share a transform.
 struct Vertex {
     packed_float3 point;
