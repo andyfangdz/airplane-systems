@@ -2,12 +2,14 @@
 import { selectSys } from "@/lib/fleet";
 import { sysColor } from "@/lib/systems";
 import { useView } from "@/lib/view";
-import { mfdReversion, pfdReversion } from "../displays";
-import { cabinLit, extLit } from "../model";
+import { refreshLiveSnapshot, useLiveSnapshot } from "@/lib/useLiveSnapshot";
+import { flight, mfdReversion, pfdReversion } from "../displays";
+import { cabinLit, extLit, live, powerNow } from "../model";
 import { CAT } from "../parts";
-import { useSR20 } from "../store";
+import { startFrom, useSR20 } from "../store";
 import { SYS } from "../systems";
 import {
+  BtnRow,
   Caution,
   Check,
   Ctl,
@@ -389,6 +391,51 @@ export function Lighting() {
   );
 }
 
+/** What the displays are showing, and where the airplane starts from. */
+function FlightPicture() {
+  const snapshot = useLiveSnapshot(live, 200);
+  const s = useSR20((x) => x.s),
+    E = useSR20((x) => x.E);
+  const f = flight(s, E, snapshot),
+    { pct, ff } = powerNow(s, snapshot.rpm, snapshot.fs.alt);
+  const from = (name: "cruise" | "ground") => () => {
+    startFrom(name);
+    refreshLiveSnapshot(live);
+  };
+  return (
+    <>
+      <H3>Flight picture</H3>
+      <Ctl>
+        <BtnRow>
+          <button type="button" className="btn" onClick={from("cruise")}>
+            Start in cruise
+          </button>
+          <button type="button" className="btn" onClick={from("ground")}>
+            Start on the ground
+          </button>
+        </BtnRow>
+        <Readouts
+          items={[
+            ["Airspeed", snapshot.fs.onGround ? "On the ground" : f.ias ? Math.round(f.ias) + " KIAS" : "—"],
+            ["True airspeed", Math.round(f.tas ?? 0) + " KTAS"],
+            ["Altitude", Math.round(snapshot.fs.alt / 20) * 20 + " ft"],
+            ["Vertical speed", Math.round(snapshot.fs.vs / 50) * 50 + " fpm"],
+            ["Power", Math.round(pct) + "%"],
+            ["Fuel flow", ff.toFixed(1) + " GPH"],
+          ]}
+        />
+      </Ctl>
+      <Small>
+        Change the power lever, mixture, flaps or yokes and the displays follow. With the yokes centred the airplane
+        holds level. When the power can&apos;t hold that, it descends at 92 KIAS with the flaps up, the 2,600 lb best
+        glide speed (POH 3-16), or slower with flaps. Speeds, climb and power are fitted to the POH Section 5 tables at
+        2,600 lb. Handling, angle of attack and ground roll are illustrative, there is no wind, and the ground is at sea
+        level.
+      </Small>
+    </>
+  );
+}
+
 export function Avionics() {
   const s = useSR20((x) => x.s),
     E = useSR20((x) => x.E),
@@ -431,6 +478,7 @@ export function Avionics() {
           ]}
         />
       </Ctl>
+      <FlightPicture />
       <H3>Dual power paths</H3>
       <Facts
         rows={[
@@ -517,7 +565,7 @@ export function Avionics() {
       <p>
         Installing Perspective+ in an older SR20 does not change its engine or sensors. Garmin reports that factory G6
         aircraft have a manifold-air-temperature sensor needed for ROP/LOP fuel-flow guidance; earlier aircraft may lack
-        it. This model shows the G6 sensor, while its fuel-flow and percent-power readings remain illustrative.{" "}
+        it. This model shows the G6 sensor, while its fuel-flow and percent-power readings are fits to the POH tables.{" "}
         <a
           href="https://forum.cirruspilots.org/t/perspective-to-perspective-upgrade-for-cirrus-sr20-sr22-coming-soon/288014/358"
           target="_blank"

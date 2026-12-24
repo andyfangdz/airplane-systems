@@ -260,11 +260,11 @@ describe("SR20 pitot/static and independent standby branches (POH Fig 7-16 7-72)
     expect(p[0]).toEqual(STALL_INLET);
     expect(p).toContainEqual(STALL_TRAP);
     expect(p.at(-1)).toEqual(STALL_SWITCH);
-    expect(rates(patched(initialSim, { stall: { aoa: 14 } })).stall).toBe(-1);
-    const unpowered = patched(initialSim, { stall: { aoa: 14 }, cb: { "STALL WARNING": true } });
+    expect(rates(patched(initialSim, { ann: { stall: true } })).stall).toBe(-1);
+    const unpowered = patched(initialSim, { ann: { stall: true }, cb: { "STALL WARNING": true } });
     expect(rates(unpowered).stall).toBe(-1);
     expect(rates(unpowered).stallSignal).toBe(0);
-    const failed = rates(patched(initialSim, { stall: { aoa: 14, fault: true } }));
+    const failed = rates(patched(initialSim, { ann: { stall: true }, stall: { fault: true } }));
     expect(failed.stall).toBe(0);
     expect(failed.stallSignal).toBe(0);
   });
