@@ -20,7 +20,16 @@ export type Vent = "P" | "PF" | "PFW" | "W";
 export type CabinSwitch = "OFF" | "ON" | "AUTO";
 
 export interface Sim {
-  eng: { running: boolean; key: Key; lever: number; mix: number; altAir: boolean; filterBlocked: boolean };
+  eng: {
+    running: boolean;
+    key: Key;
+    lever: number;
+    mix: number;
+    altAir: boolean;
+    filterBlocked: boolean;
+    /** First start of the day: needs priming (POH 4-10). Any start warms the engine. */
+    cold: boolean;
+  };
   elec: {
     bat1: boolean;
     bat2: boolean;
@@ -58,7 +67,7 @@ export interface Sim {
 }
 
 export const initialSim: Sim = {
-  eng: { running: true, key: "BOTH", lever: 0.72, mix: 0.85, altAir: false, filterBlocked: false },
+  eng: { running: true, key: "BOTH", lever: 0.72, mix: 0.85, altAir: false, filterBlocked: false, cold: false },
   elec: {
     bat1: true,
     bat2: true,
@@ -99,9 +108,16 @@ export const initialLive = () => ({
   capsPlaying: false,
   startTimer: 0,
   crankT: 0,
+  /** Seconds of priming fuel flow delivered since the engine last ran. */
+  prime: 0,
+  /** Seconds the engine will still run on its starting charge with the mixture in CUTOFF. */
+  startCharge: 0,
   starve: 0,
 });
 export const live = initialLive();
+
+/** BAT 2 alone keeps the PFD going "approximately 30 minutes" (POH 3-13). */
+const BAT2_LIFE = 30;
 
 export interface Elec extends Record<BusId, number> {
   alt1: boolean;
@@ -143,8 +159,10 @@ export interface Elec extends Record<BusId, number> {
 /**
  * Electrical solver (POH 7-49 – 7-53, Figure 7-10 Electrical System Schematic).
  * Diode-ORed distribution buses in the MCU; CB-panel buses hang off them. Pulled breakers
- * remove individual loads. Battery endurance uses the Costanzo training deck's rule of thumb:
- * ALT 1 fail → BAT 1 carries MDB 1 ~30 min; dual ALT fail → BAT 1 ~15 min, then BAT 2 ~45 min.
+ * remove individual loads. BAT 2 alone lasts approximately 30 min (POH 3-13). The POH gives no time for BAT 1, so that
+ * uses the Costanzo training deck's rule of thumb: ALT 1 fail → BAT 1 carries MDB 1 ~30 min; dual ALT fail → ~15 min.
+ * BAT 2's time counts from when BAT 1 stops carrying the load. The solver sees only the present switch positions, so
+ * BAT 1 OFF or failed means it never carried the load.
  * Nothing here latches, so the previous solution (`prev`, as every airplane's solver takes it) is not used.
  */
 export function solve(s: Sim, _prev?: Elec): Elec {
@@ -157,7 +175,8 @@ export function solve(s: Sim, _prev?: Elec): Elec {
   const bat1Life = alt2 ? 30 : 15;
   // time on batteries counts whether or not the engine turns (stopping it must not bring a flat battery back)
   const bat1Dead = e.fail.bat1 || (!alt1 && t >= bat1Life);
-  const bat2Dead = !alt1 && !alt2 && t >= 60;
+  const bat2From = e.bat1 && !e.fail.bat1 ? bat1Life : 0;
+  const bat2Dead = !alt1 && !alt2 && t >= bat2From + BAT2_LIFE;
   const bat1ok = e.bat1 && !bat1Dead;
   const bat2ok = e.bat2 && !bat2Dead && cb("BAT 2");
   const D = 0.7; // diode drop
@@ -182,7 +201,8 @@ export function solve(s: Sim, _prev?: Elec): Elec {
     ess2: r(ess2),
     ...distributionBranches({ mdb1: r(mdb1), mdb2: r(mdb2) }),
     avx: 0,
-    conv: bat1Dead ? 0 : 24.4,
+    // BAT 1 ahead of its relay (Fig 7-10): the charging voltage while ALT 1 charges it through the closed relay
+    conv: bat1Dead ? 0 : alt1 && bat1ok ? r(mdb1) : 24.4,
   };
   buses.avx = e.avionics && breakerPowered("avionics", buses, s.cb) ? buses[BREAKERS.avionics.bus] : 0;
   const powered = (load: Parameters<typeof loadPowered>[0]) => loadPowered(load, buses, s.cb, s.avx);
@@ -216,7 +236,7 @@ export function solve(s: Sim, _prev?: Elec): Elec {
     rollTrim: powered("rollTrim"),
     navPwr: powered("nav"),
     strobePwr: powered("strobe"),
-    // landing light: Main Dist Bus 1 (POH 7-48), breaker on MAIN BUS 3; ice lights on MAIN BUS 1 (Figs 7-10, 7-11)
+    // landing light: Main Dist Bus 1 (POH 7-51), breaker on MAIN BUS 3; ice lights on MAIN BUS 1 (Figs 7-10, 7-11)
     landPwr: powered("landing"),
     icePwr: powered("ice"),
     eisPwr: powered("eis"),
@@ -231,7 +251,29 @@ export const fuelAvail = (s: Sim) => s.fuel.sel !== "OFF" && (s.fuel.sel === "L"
 export const inductionAvailable = (s: Sim) => !s.eng.filterBlocked || s.eng.altAir;
 export const mapInHg = (s: Sim, rpm: number) =>
   rpm < 200 ? 29.9 : +(11.5 + s.eng.lever * 17.8 - (s.eng.altAir ? 0.6 : 0)).toFixed(1);
-export const bladeAngle = (s: Sim) => 14 + s.eng.lever * 20;
+
+/** Seconds of stable fuel flow that prime a cold engine: the low end of the POH's 3–5 (4-11). */
+export const PRIME_SECONDS = 3;
+/** Fuel to start on: a warm engine needs no priming; an under-primed cold one will not fire (POH 4-10). */
+export const readyToFire = (s: Sim, prime: number) => !s.eng.cold || prime >= PRIME_SECONDS;
+
+/** RPM the governor is set to: 2,500 through cruise, rising to 2,700 at full power (POH 7-34). */
+export const governorTarget = (lever: number) => (lever < 0.93 ? 2500 : 2500 + ((lever - 0.93) / 0.07) * 200);
+/** Below this lever position the engine cannot reach the governed RPM. */
+export const GOVERNING_LEVER = 0.14;
+const LOW_PITCH = 14;
+/**
+ * Illustrative blade angle (deg) at a fixed airspeed. On the low-pitch stop when stopped or below governing RPM; then more
+ * power at a constant RPM needs more pitch; then a higher governor setting lowers the pitch to let RPM rise (POH 7-40).
+ */
+export const bladeAngle = (s: Sim) => {
+  const { lever, running } = s.eng;
+  if (!running || lever <= GOVERNING_LEVER) return LOW_PITCH;
+  const governed = Math.min(lever, 0.93);
+  return (
+    LOW_PITCH + ((governed - GOVERNING_LEVER) / (0.93 - GOVERNING_LEVER)) * 18 - (governorTarget(lever) - 2500) / 80
+  );
+};
 
 export function cabinLit(s: Sim, E: Elec) {
   const L = s.lights,

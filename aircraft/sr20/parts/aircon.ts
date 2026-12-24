@@ -187,6 +187,7 @@ part(() => cyl(0.007, 0.016, "y", 10), ["environment"], {
   id: "parts.aircon.evaporator-condensate-drain.012",
   pos: AC.drain,
   color: "#92ADBD",
+  solidColor: "#9AA1A7",
   name: "Evaporator condensate drain",
   pin: true,
   ext: true,

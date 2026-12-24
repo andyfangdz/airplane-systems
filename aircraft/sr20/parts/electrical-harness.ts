@@ -130,7 +130,7 @@ for (const side of ["L", "R"] as const)
     side === "L" ? "wing.-1" : "wing.1",
     `Wing harness (${side}H)`,
     WING_HARNESS[side],
-    "Panel to the combined NAV and STROBE assembly on the fixed wingtip. Separate breakers on NON ESS BUS feed these two lighting circuits (POH 7-47–48, Fig 7-11).",
+    "Panel to the combined NAV and STROBE assembly on the fixed wingtip. Separate breakers on NON ESS BUS feed these two lighting circuits (POH 7-51, Figs 7-10 and 7-11).",
     "lighting",
   );
 run(

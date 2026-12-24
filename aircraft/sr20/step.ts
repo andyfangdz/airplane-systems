@@ -4,23 +4,41 @@
  */
 import type { Sim, Elec } from "./model";
 import { clamp, lerp } from "@/lib/math";
-import { fuelAvail, inductionAvailable, live as presentationLive } from "./model";
+import {
+  GOVERNING_LEVER,
+  fuelAvail,
+  governorTarget,
+  inductionAvailable,
+  live as presentationLive,
+  readyToFire,
+} from "./model";
 import type { SimulationContext } from "@/lib/simulation";
+
+/** Run time on the starting charge before the mixture must come up. Illustrative: the POH gives no figure. */
+const START_CHARGE = 6;
 
 export function stepModel(context: SimulationContext<Sim, Elec, typeof presentationLive>, dt: number) {
   const { store: sim, live } = context;
   const { s, E, update } = sim.getState();
   const g = s.eng;
 
+  // Priming: pump on and mixture out of CUTOFF with the engine stopped (POH 4-11 steps 8-10)
+  if (!g.running && s.fuel.boost && E.boostPwr && fuelAvail(s) && g.mix > 0.05)
+    live.prime = Math.min(5, live.prime + dt);
+
   // ignition key START is spring-loaded: cranks while held, then returns to BOTH
   if (g.key === "START") {
     live.startTimer -= dt;
     if (E.starterPwr && !g.running) {
       live.crankT += dt;
-      if (live.crankT > 1.3 && fuelAvail(s) && inductionAvailable(s) && g.mix > 0.05)
+      if (live.crankT > 1.3 && fuelAvail(s) && inductionAvailable(s) && readyToFire(s, live.prime)) {
+        live.prime = 0;
+        live.startCharge = START_CHARGE;
         update((d) => {
           d.eng.running = true;
+          d.eng.cold = false;
         });
+      }
     }
     if (live.startTimer <= 0) {
       live.crankT = 0;
@@ -30,7 +48,9 @@ export function stepModel(context: SimulationContext<Sim, Elec, typeof presentat
     }
   }
   const cur = sim.getState().s;
-  if (cur.eng.running && (cur.eng.key === "OFF" || cur.eng.mix <= 0.05))
+  // It fires with the mixture in CUTOFF and needs it advanced to RICH to keep going (POH 4-11 steps 10-12)
+  if (cur.eng.running) live.startCharge = cur.eng.mix > 0.05 ? 0 : Math.max(0, live.startCharge - dt);
+  if (cur.eng.running && (cur.eng.key === "OFF" || (cur.eng.mix <= 0.05 && live.startCharge === 0)))
     update((d) => {
       d.eng.running = false;
     });
@@ -50,7 +70,7 @@ export function stepModel(context: SimulationContext<Sim, Elec, typeof presentat
   let target = 0;
   if (now.s.eng.running) {
     const L = now.s.eng.lever;
-    target = L < 0.14 ? 700 + (L / 0.14) * 1750 : L < 0.93 ? 2500 : 2500 + ((L - 0.93) / 0.07) * 200;
+    target = L < GOVERNING_LEVER ? 700 + (L / GOVERNING_LEVER) * 1750 : governorTarget(L);
     if (now.s.eng.key === "L" || now.s.eng.key === "R") target -= 60;
   } else if (now.s.eng.key === "START" && now.E.starterPwr) target = 260;
   live.rpm = lerp(live.rpm, target, clamp(dt * (target > live.rpm ? 2.2 : 1.1), 0, 1));

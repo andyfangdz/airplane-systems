@@ -1,6 +1,14 @@
 /** G6 optional GSU 75 redundancy (POH 7-72/7-76) and manual alternate air (7-34/7-39). */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { inductionAvailable, initialSim, live, solve, type Sim } from "@/aircraft/sr20/model";
+import {
+  bladeAngle,
+  governorTarget,
+  inductionAvailable,
+  initialSim,
+  live,
+  solve,
+  type Sim,
+} from "@/aircraft/sr20/model";
 import { useSR20 } from "@/aircraft/sr20/store";
 import { simTick } from "@/aircraft/sr20/tick";
 import { flowRates } from "@/aircraft/sr20/flows";
@@ -19,7 +27,7 @@ let keptLive: typeof live;
 beforeEach(() => {
   kept = state();
   keptLive = { ...live };
-  Object.assign(live, { rpm: 2500, starve: 0, startTimer: 0, crankT: 0 });
+  Object.assign(live, { rpm: 2500, starve: 0, startTimer: 0, crankT: 0, prime: 0, startCharge: 0 });
   set();
 });
 afterEach(() => {
@@ -111,5 +119,102 @@ describe("SR20 blocked induction and pilot-controlled alternate air", () => {
     advance(4);
     expect(state().s.eng.running).toBe(true);
     expect(state().E).toMatchObject({ eisPwr: false, boostPwr: false, starterPwr: false });
+  });
+});
+
+describe("SR20 engine start (POH 4-10–4-11)", () => {
+  const stopped: Patch<Sim> = { eng: { running: false, lever: 0.05, mix: 0 }, fuel: { boost: false } };
+  const ready = (cold: boolean) => {
+    set({ ...stopped, eng: { ...stopped.eng, cold } });
+    live.rpm = 0;
+  };
+  const mixture = (mix: number) =>
+    state().update((d) => {
+      d.eng.mix = mix;
+    });
+  const crank = () => {
+    live.startTimer = 1.8;
+    live.crankT = 0;
+    state().update((d) => {
+      d.eng.key = "START";
+    });
+    advance(2);
+  };
+  const prime = (seconds: number) => {
+    state().update((d) => {
+      d.fuel.boost = true;
+      d.eng.mix = 1;
+    });
+    advance(seconds);
+    mixture(0);
+  };
+
+  it("fires with the mixture in CUTOFF and keeps running once it is advanced to RICH", () => {
+    ready(false);
+    crank();
+    expect(state().s.eng).toMatchObject({ running: true, key: "BOTH" });
+    mixture(1);
+    advance(20);
+    expect(state().s.eng.running).toBe(true);
+  });
+
+  it("quits if the mixture is never advanced", () => {
+    ready(false);
+    crank();
+    advance(10);
+    expect(state().s.eng.running).toBe(false);
+  });
+
+  it("a cold engine needs 3 to 5 seconds of stable fuel flow before it will fire", () => {
+    ready(true);
+    crank();
+    expect(state().s.eng.running).toBe(false);
+    prime(1);
+    crank();
+    expect(state().s.eng.running).toBe(false);
+    prime(3);
+    crank();
+    expect(state().s.eng).toMatchObject({ running: true, cold: false });
+  });
+
+  it("does not prime with the boost pump off, unpowered or with the mixture in CUTOFF", () => {
+    for (const patch of [
+      { eng: { mix: 1 }, fuel: { boost: false } },
+      { eng: { mix: 1 }, fuel: { boost: true }, elec: { bat1: false, bat2: false, alt1: false, alt2: false } },
+      { eng: { mix: 0 }, fuel: { boost: true } },
+    ] satisfies Patch<Sim>[]) {
+      set(patched(patched(initialSim, { eng: { running: false, cold: true } }), patch));
+      live.prime = 0;
+      advance(4);
+      expect(live.prime).toBe(0);
+    }
+  });
+
+  it("the mixture at CUTOFF still stops a running engine at once (POH 4-23)", () => {
+    set({ eng: { mix: 1 } });
+    advance(1);
+    mixture(0);
+    advance(0.25);
+    expect(state().s.eng.running).toBe(false);
+  });
+});
+
+describe("SR20 propeller governing (POH 7-34, 7-40)", () => {
+  const angle = (lever: number, running = true) => bladeAngle(patched(initialSim, { eng: { lever, running } }));
+
+  it("holds 2,500 RPM through cruise and rises to 2,700 at full power", () => {
+    expect(governorTarget(0.5)).toBe(2500);
+    expect(governorTarget(0.93)).toBe(2500);
+    expect(governorTarget(1)).toBeCloseTo(2700);
+  });
+
+  it("raises pitch with power at a constant RPM, then lowers it as the RPM setting rises", () => {
+    expect(angle(0.8)).toBeGreaterThan(angle(0.4));
+    expect(angle(1)).toBeLessThan(angle(0.93));
+  });
+
+  it("rests on the low-pitch stop when stopped or below governing RPM", () => {
+    expect(angle(0.8, false)).toBe(angle(0.05));
+    for (const lever of [0.2, 0.5, 0.93, 1]) expect(angle(lever)).toBeGreaterThan(angle(0));
   });
 });

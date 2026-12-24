@@ -944,6 +944,10 @@ dl.facts dd {
   gap: 6px;
   font-size: 14px;
 }
+.notes + dl.facts,
+dl.facts + .notes {
+  margin-top: 10px;
+}
 .falcon-reference-photo {
   margin: 1rem 0;
 }

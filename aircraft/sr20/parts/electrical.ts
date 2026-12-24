@@ -74,6 +74,7 @@ part(() => box(0.038, 0.03, 0.035), ["electrical"], {
 part(() => box(0.08, 0.07, 0.02), ["electrical"], {
   id: "electrical.externalPower",
   pos: GROUND_POWER,
+  solidColor: "#454A4F",
   name: "Ground service receptacle",
   note: "Left side just aft of the cowl; regulated 28 VDC and BAT 1 ON required (POH 7-56). Three contacts: two longer power contacts and a short relay-control contact, so the relay closes only after reliable connection. An isolation diode prevents reversed polarity from engaging it (AMM 24-40 p. 1). The AMM calls it integral to the MCU; this external position follows the POH. External power is explanatory hardware, not an interactive source.",
   ext: true,

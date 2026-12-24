@@ -58,6 +58,7 @@ export const SR20: AircraftDef = {
   ...SR20_META,
   groundY: GROUND_Y,
   pivotX: 1,
+  whitePaint: true,
   Model,
   Overlay,
   panels: {

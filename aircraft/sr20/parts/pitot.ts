@@ -22,6 +22,7 @@ part(
   ["pitot"],
   {
     id: "parts.pitot.pitot-mast.001",
+    solidColor: "#9AA1A7",
     name: "Pitot mast",
     note: "L-shaped mast with integral heated pitot on LH wing just inboard of wingtip. Bracket, electrical connector and pitot line are accessible with the left wingtip removed (POH 11934-005 7-69; AMM 12137-002 Rev A1 34-10 pp. 1, 8, Fig 34-10-1 p. 20). Span, bracket shape and mast height approximate.",
     ext: true,
@@ -29,6 +30,7 @@ part(
 );
 part(() => cyl(0.011, PITOT_TIP_LEN, "x"), ["pitot"], {
   id: "parts.pitot.heated-pitot-tube.002",
+  solidColor: "#9AA1A7",
   pos: [PITOT_TIP.bend[0] + PITOT_TIP_LEN / 2, PITOT_TIP.bend[1], PITOT_Z],
   name: "Heated pitot tube",
   note: "3.6 in (91.4 mm) entry-tip length to bend, lower-forward drain hole 1.1 in (27.9 mm) aft of tip and upper-aft drain hole (AMM 12137-002 Rev A1 Fig 34-10-2 p. 21). 7.5 A PITOT HEAT breaker, NON-ESSENTIAL BUS; current sensor drives PITOT HEAT FAIL. PITOT HEAT REQD appears when heat is OFF below 5 °C (POH 11934-005 7-69–7-70).",
@@ -45,6 +47,7 @@ export const STATIC_PORT = (s: number): Vec3 => [SPX, statR.cy, s * statR.hw];
     id: "parts.pitot.part.003",
     pos: STATIC_PORT(s),
     color: "#3A9448",
+    solidColor: "#9AA1A7",
     name: "Static port (" + (s > 0 ? "R" : "L") + ")",
     note: "Dual external static ports on LH and RH fuselage behind the aft cabin bulkhead; each has a directly mounted sump before its line joins the bulkhead tee (POH 11934-005 7-69; AMM 12137-002 Rev A1 34-10 p. 1, Fig 34-10-1 p. 19). Position approximate.",
     pin: s > 0,
@@ -83,6 +86,7 @@ part(() => sph(0.025), ["pitot"], {
   id: "parts.pitot.stall-warning-inlet.006",
   pos: STALL_INLET,
   color: "#3A9448",
+  solidColor: "#2A3036",
   name: "Stall warning inlet",
   note: "RH leading-edge pneumatic port: increasing angle of attack brings upper-wing low pressure around the leading edge. Negative pressure operates the diaphragm switch, causing horn and red STALL. About 5 kt above stall, full flaps/power off/wings level; larger margin in turning or accelerated flight (POH 11934-005 7-69; AMM 12137-002 Rev A1 27-31 p. 1).",
   pin: true,
