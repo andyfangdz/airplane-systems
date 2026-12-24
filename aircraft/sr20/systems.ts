@@ -27,8 +27,8 @@ export const SYS: SysDef[] = [
     name: "Flight controls",
     pg: "7-6",
     cam: [
-      [-7.57, 5.39, 9.8],
-      [-0.4, -0.1, 1.4],
+      [-9.3, 6.2, 11.2],
+      [-0.9, -0.1, 1.2],
     ],
     blurb: "Cables, push rods, spring trim",
   },
@@ -97,8 +97,8 @@ export const SYS: SysDef[] = [
     name: "Electrical",
     pg: "7-49",
     cam: [
-      [4.6, 3.0, 4.9],
-      [1.6, -0.1, 0],
+      [5.5, 3.3, 5.4],
+      [1.9, -0.15, 0],
     ],
     blurb: "2 alts, 2 batteries, 10 buses",
   },
@@ -107,8 +107,8 @@ export const SYS: SysDef[] = [
     name: "Lighting",
     pg: "7-59",
     cam: [
-      [-6.33, 4.42, 12.65],
-      [0.3, 0, 1.6],
+      [-6.6, 4.8, 14.0],
+      [0.5, 0, 1.9],
     ],
     blurb: "Wingtip, landing, ice and cabin lights",
   },

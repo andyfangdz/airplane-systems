@@ -44,6 +44,8 @@ export interface AircraftDef extends AircraftMeta {
   groundY: number;
   /** x (m) about which the root group rotates; also the scene origin offset. */
   pivotX: number;
+  /** Light the solid view for a mostly white livery, so its upper surfaces keep their shape instead of clipping. */
+  whitePaint?: boolean;
   /** Scene content in airplane coordinates (rendered inside the picking group). */
   Model: ComponentType;
   /**

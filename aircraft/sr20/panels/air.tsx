@@ -107,6 +107,7 @@ export function Environment() {
           ]}
         />
       </Ctl>
+      <Caution title="Limitation">Recirculation mode is prohibited in flight (POH 2-24, 4-13).</Caution>
       <Caution title="Smoke & fumes">If the source is forward of the firewall, turn the airflow selector OFF.</Caution>
       <H3>Valves, ducts and outlets</H3>
       <Notes

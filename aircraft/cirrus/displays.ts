@@ -92,7 +92,7 @@ type DisplaySim = { avx: { backup: boolean } };
 type DisplayElec = { pfd: boolean; mfd: boolean };
 
 /**
- * Reversionary mode: losing one display puts PFD symbology plus the Engine Strip on the other automatically (SR20 POH 7-72,
+ * Reversionary mode: losing one display puts PFD symbology plus the Engine Strip on the other automatically (SR20 POH 7-75,
  * SR22T POH 7-74), and DISPLAY BACKUP puts both displays in reversionary mode (PG p. 12, Fig 1-6). `E.pfd` is false when
  * the PFD has failed.
  */

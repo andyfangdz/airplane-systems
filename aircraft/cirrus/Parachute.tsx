@@ -65,6 +65,26 @@ export const CAPS_PROFILE: ParachuteProfile = {
   canopyR: 5.5,
 };
 
+/** The canopy: a sphere cut off at the skirt, in this many gore facets around and rings from crown to skirt. */
+const CANOPY = { gores: 32, rings: 12, skirt: Math.PI * 0.42 };
+
+/** Seams every second facet and every third ring, along the canopy's own edges so that no seam sinks into a facet. */
+export function canopySeams(R: number) {
+  const { gores, rings, skirt } = CANOPY;
+  const r = R + 0.02;
+  const at = (gore: number, ring: number) => {
+    const around = (gore / gores) * Math.PI * 2,
+      down = (ring / rings) * skirt;
+    return V(-Math.cos(around) * Math.sin(down) * r, Math.cos(down) * r, Math.sin(around) * Math.sin(down) * r);
+  };
+  const pts: THREE.Vector3[] = [];
+  for (let gore = 0; gore < gores; gore += 2)
+    for (let ring = 0; ring < rings; ring++) pts.push(at(gore, ring), at(gore, ring + 1));
+  for (let ring = 3; ring <= rings; ring += 3)
+    for (let gore = 0; gore < gores; gore++) pts.push(at(gore, ring), at(gore + 1, ring));
+  return new THREE.BufferGeometry().setFromPoints(pts);
+}
+
 /** Notify Three.js after the frame callback has rewritten suspension-line positions. */
 function updateLines(geometry: THREE.BufferGeometry) {
   geometry.attributes.position.needsUpdate = true;
@@ -107,10 +127,7 @@ export function Parachute({
     g.setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array(3 * 2 * (16 + 3 + 1)), 3));
     return g;
   }, []);
-  const goreGeo = useMemo(
-    () => new THREE.EdgesGeometry(new THREE.SphereGeometry(R + 0.02, 16, 4, 0, Math.PI * 2, 0, Math.PI * 0.42)),
-    [R],
-  );
+  const goreGeo = useMemo(() => canopySeams(R), [R]);
   const wasOn = useRef(false);
   useEffect(
     () => () => {
@@ -175,7 +192,7 @@ export function Parachute({
     const pos = lineGeo.attributes.position as THREE.BufferAttribute;
     let i = 0;
     const rimR = R * Math.sin(Math.PI * 0.42) * (0.15 + 0.85 * inf),
-      rimY = canopy.current.position.y + R * Math.cos(Math.PI * 0.42) * (0.25 + 0.75 * inf);
+      rimY = canopy.current.position.y + R * Math.cos(CANOPY.skirt) * (0.25 + 0.75 * inf);
     const junction = V(canopy.current.position.x, lerp(packPos.y - 1, (hp[0].y + hp[1].y + hp[2].y) / 3 + 2, inf), 0),
       conf = junction.clone().add(V(0, 1.2 * inf, 0));
     for (let k = 0; k < 16; k++) {
@@ -213,7 +230,7 @@ export function Parachute({
   return (
     <group ref={group} visible={false}>
       <mesh ref={canopy} raycast={() => {}}>
-        <sphereGeometry args={[R, 32, 12, 0, Math.PI * 2, 0, Math.PI * 0.42]} />
+        <sphereGeometry args={[R, CANOPY.gores, CANOPY.rings, 0, Math.PI * 2, 0, CANOPY.skirt]} />
         <meshStandardMaterial color="#F2F2EE" side={THREE.DoubleSide} roughness={0.8} transparent opacity={0.95} />
         <lineSegments geometry={goreGeo}>
           <lineBasicMaterial color="#D32640" />

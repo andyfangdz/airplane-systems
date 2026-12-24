@@ -38,6 +38,7 @@ export const ECS_CONTROLLER: Vec3 = [2.42, 0.24, 0.228];
 
 part(() => box(0.1, 0.03, 0.02), ["environment"], {
   id: "parts.environment.naca-fresh-air-inlet.001",
+  solidColor: "#2A3036",
   pos: FRESH_INLET,
   name: "NACA fresh-air inlet",
   ext: true,

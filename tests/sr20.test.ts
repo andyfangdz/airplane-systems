@@ -70,7 +70,7 @@ describe("SR20 electrical solve", () => {
     expect(at(30).ess1).toBeGreaterThan(24.5); // ALT 2 still carries the essential buses
   });
 
-  it("dual alternator failure: BAT 1 lasts ~15 min, then BAT 2 alone keeps ESS BUS 1 and 2 alive until ~60 min", () => {
+  it("dual alternator failure: BAT 1 lasts ~15 min, then BAT 2 alone keeps ESS BUS 1 and 2 alive for ~30 min (POH 3-13)", () => {
     expect(E(DUAL_ALT_FAIL(14)).bat1ok).toBe(true);
     const e = E(DUAL_ALT_FAIL(20));
     expect(e.bat1Dead).toBe(true);
@@ -84,10 +84,26 @@ describe("SR20 electrical solve", () => {
     expect(texts(DUAL_ALT_FAIL(20))).toEqual(
       expect.arrayContaining(["ESS BUS", "M BUS 1", "M BUS 2", "ALT 1", "ALT 2"]),
     );
-    const dead = E(DUAL_ALT_FAIL(60));
+    expect(E(DUAL_ALT_FAIL(44)).pfd).toBe(true);
+    const dead = E(DUAL_ALT_FAIL(45));
     expect(dead.bat2Dead).toBe(true);
     expect(dead.ess1 + dead.ess2 + dead.edb).toBe(0);
     expect(dead.pfd).toBe(false);
+  });
+
+  it.each([
+    ["BAT 1 failed", { fail: { alt1: true, alt2: true, bat1: true } }],
+    ["ALT 1, ALT 2 and BAT 1 switched OFF for smoke or fire", { alt1: false, alt2: false, bat1: false }],
+  ])("%s: BAT 2 keeps the PFD going for approximately 30 minutes (POH 3-13)", (_, elec) => {
+    const at = (tBat: number) => E({ elec: { ...elec, tBat } });
+    expect(at(29)).toMatchObject({ bat2Supplying: true, pfd: true });
+    expect(at(30)).toMatchObject({ bat2Dead: true, pfd: false, ess1: 0 });
+  });
+
+  it("CONV follows BAT 1: charging voltage with ALT 1 on line, battery voltage otherwise (Fig 7-10)", () => {
+    expect(E().conv).toBe(27.7);
+    expect(E(ALT1_FAIL).conv).toBe(24.4);
+    expect(E({ elec: { bat1: false } }).conv).toBe(24.4);
   });
 
   it("battery time keeps counting with the engine stopped: stopping it does not revive a flat BAT 1", () => {
@@ -172,7 +188,7 @@ describe("SR20 lights", () => {
   });
 });
 
-describe("SR20 CAPS harness (POH 7-94)", () => {
+describe("SR20 CAPS harness (POH 7-97, 7-98)", () => {
   it("is three-point: both forward straps end at the firewall, the aft strap at the aft baggage bulkhead", () => {
     expect(HARNESS.fwdL[0]).toBe(FW);
     expect(HARNESS.fwdR[0]).toBe(FW);
@@ -233,7 +249,7 @@ describe("SR20 CAPS harness (POH 7-94)", () => {
   });
 });
 
-describe("SR20 CAPS stowed straps (POH 7-94, 7-95)", () => {
+describe("SR20 CAPS stowed straps (POH 7-97, 7-98)", () => {
   afterEach(() => {
     live.capsT = -1;
   });

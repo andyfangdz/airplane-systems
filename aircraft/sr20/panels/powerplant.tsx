@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useLiveSnapshot } from "@/lib/useLiveSnapshot";
-import { bladeAngle, fuelAvail, live, mapInHg, powerNow } from "../model";
+import { PRIME_SECONDS, bladeAngle, fuelAvail, governorTarget, live, mapInHg, powerNow, readyToFire } from "../model";
 import { CAT } from "../parts";
 import { useSR20 } from "../store";
 import { engineOperation } from "../operation";
@@ -109,6 +109,29 @@ export function Engine() {
           fmt={(v) => (v <= 0.05 ? "CUTOFF" : v > 0.95 ? "FULL RICH" : "Leaned")}
         />
         <Check
+          id="engineBoost"
+          label="BOOST PUMP on"
+          checked={s.fuel.boost}
+          onChange={(v) =>
+            up((d) => {
+              d.fuel.boost = v;
+            })
+          }
+        />
+        {!g.running && (
+          <Check
+            id="coldEngine"
+            label="Cold engine (first start of the day)"
+            checked={g.cold}
+            onChange={(v) => {
+              live.prime = 0;
+              up((d) => {
+                d.eng.cold = v;
+              });
+            }}
+          />
+        )}
+        <Check
           id="altAir"
           label="ALT AIR pulled (bypass filter)"
           checked={g.altAir}
@@ -141,6 +164,16 @@ export function Engine() {
                     ? ["START — NO STARTER POWER", "bad"]
                     : ["STOPPED", "bad"],
             ],
+            [
+              "Prime",
+              g.running
+                ? "—"
+                : !g.cold
+                  ? "NOT NEEDED · WARM"
+                  : readyToFire(s, snapshot.prime)
+                    ? "PRIMED"
+                    : [`${snapshot.prime.toFixed(0)} of ${PRIME_SECONDS} s`, "warnc"],
+            ],
             ["RPM", rpm10(snapshot.rpm)],
             ["MAP in", mapInHg(s, snapshot.rpm, snapshot.fs.alt).toFixed(1)],
             ["Power", Math.round(powerNow(s, snapshot.rpm, snapshot.fs.alt).pct) + "%"],
@@ -162,9 +195,22 @@ export function Engine() {
         RPM follows the POH governor schedule (2,500 target from idle through cruise, 2,700 at full power); actual idle
         RPM depends on available power. MAP, percent power and fuel flow follow altitude and mixture, fitted to the POH
         5-32 cruise table and the 4-15 maximum-power fuel flows; the lever and mixture curves between those points are
-        illustrative. Starting needs BAT 1, selected-tank fuel, mixture out of cutoff and an available air source. With
-        the normal filter blocked, pull ALT AIR to admit warm unfiltered air manually. Shutdown after blockage is a
+        illustrative. Starting needs BAT 1, selected-tank fuel, an available air source and, for a cold engine, priming.
+        With the normal filter blocked, pull ALT AIR to admit warm unfiltered air manually. Shutdown after blockage is a
         simplified demonstration, not a timed POH procedure.
+      </Small>
+      <H3>Engine start (POH 4-10–4-11)</H3>
+      <Notes
+        items={[
+          "Power lever open ¼ inch, mixture CUTOFF. Leave both alternators OFF until the engine is running, to avoid high electrical loads.",
+          "Cold engine: BOOST PUMP on, mixture to RICH until fuel flow is stable (3–5 seconds), then back to CUTOFF. A warm engine needs no priming.",
+          "Ignition to START with the mixture still in CUTOFF. Release after the engine starts, then smoothly advance the mixture to RICH.",
+          "Hold 1,000 RPM, check oil pressure, pump off, then ALT 1, ALT 2 and AVIONICS on. Limit cranking to 10 seconds with 30 seconds of cooling between attempts.",
+        ]}
+      />
+      <Small>
+        The model gives about 6 seconds to advance the mixture before the engine quits; that time is illustrative.
+        Over-priming, starter cooling and oil pressure are not simulated.
       </Small>
       <H3>Ignition wiring</H3>
       <Facts
@@ -275,22 +321,25 @@ export function Propeller() {
         />
         <Readouts
           items={[
-            ["Governor target", s.eng.lever >= 0.93 ? "2,700" : "2,500"],
+            ["Governor target", (Math.round(governorTarget(s.eng.lever) / 10) * 10).toLocaleString("en-US")],
             ["RPM", rpm10(snapshot.rpm)],
             ["Blade angle", bladeAngle(s).toFixed(0) + "°"],
           ]}
         />
       </Ctl>
       <Small>
-        Blade angle is illustrative. POH 7-34 commands 2,500 RPM through the cruise range and 2,700 at full power; AMM
-        61-00 p. 1 additionally describes approximately 1,900 RPM at lower power. The model follows the POH target
-        schedule and lets actual RPM fall when there is insufficient power to govern.
+        Blade angle is illustrative and assumes a fixed airspeed. It shows two effects: at a constant 2,500 RPM, more
+        power needs more pitch to hold RPM; near full power the governor setting rises and the blades move to lower
+        pitch to let RPM climb. POH 7-34 commands 2,500 RPM through the cruise range and 2,700 at full power; AMM 61-00
+        p. 1 additionally describes approximately 1,900 RPM at lower power. The model follows the POH target schedule
+        and lets actual RPM fall when there is insufficient power to govern.
       </Small>
       <H3>How the hub moves</H3>
       <Notes
         items={[
-          "Lever forward: governor meters less high-pressure oil to the hub; centrifugal force twists blades to lower pitch for higher RPM.",
-          "Lever back: more oil to the hub forces blades to higher pitch and lower RPM.",
+          "Raising the RPM setting (lever forward): the governor meters less high-pressure oil to the hub; centrifugal force twists the blades to lower pitch for higher RPM (POH 7-40).",
+          "Lowering the RPM setting (lever back): more oil to the hub forces the blades to higher pitch and lower RPM (POH 7-40).",
+          "While the setting stays at 2,500 RPM, moving the lever changes power, and the governor changes pitch to hold RPM.",
           "The hub piston, pitch-change rod and fork move the three blades together. Governor oil pushes high pitch; a spring and centrifugal twisting moment drive low pitch when oil drains (AMM 61-10 p. 1).",
           "Loss of governor oil pressure moves the blades toward their low-pitch stop. The propeller is non-feathering; the spring also brings it to low pitch when stationary (AMM 61-00 and 61-10 p. 1).",
           "In steady flight, any change in airspeed or load is absorbed by a pitch change, not an RPM change.",
@@ -321,7 +370,8 @@ export function Fuel() {
       <p className="lead">
         Each wing holds three communicating fuel bays between its main spar and rear shear web. Fuel flows through two
         screened outlets to the collector at that wing’s root. The engine-driven pump pulls from whichever collector the
-        selector points at; the electric boost pump is for priming, vapor suppression and backup.
+        selector points at; the electric boost pump is for priming, vapor suppression and backup, and is required on for
+        several phases of flight.
       </p>
       <H3>Try it</H3>
       <Ctl>
@@ -424,6 +474,13 @@ export function Fuel() {
         Select Tabs to bring the fuel surface to the filler tab. Move one tank slider from empty to full and watch its
         inboard float rise first as fuel reaches the higher, outboard bay.
       </Small>
+      <H3>Operating limits (POH 2-17)</H3>
+      <Facts
+        rows={[
+          ["Boost pump ON", "Takeoff, climb, maneuvering flight, landing and switching fuel tanks"],
+          ["Fuel imbalance", "7.5 gal maximum"],
+        ]}
+      />
       <H3>Annunciations</H3>
       <Facts
         rows={[

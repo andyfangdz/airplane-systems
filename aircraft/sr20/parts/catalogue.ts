@@ -23,6 +23,11 @@ export { chanOfKey };
 export const CAT = new Catalogue(
   "sr20",
   {
+    priority: {
+      fuel: ["Fuel selector valve", "Electric boost pump", "Gascolator"],
+      electrical: ["ALT 1 — 100 A", "ALT 2 — 70 A"],
+      lighting: ["Wingtip landing light", "Ice inspection light"],
+    },
     quiet: {
       airframe: ["Spar cover", "Belly closeout panel"],
       avionics: [

@@ -32,8 +32,8 @@ export function Electrical() {
       </Ctl>
       <Small>
         Currents are illustrative, anchored to a normal G6 readout (ALT 1 +23 A, ALT 2 +13 A, BAT 1 +1 A, ESS 28.0 V, M1
-        27.7 V, M2 28.7 V). Battery times use the Costanzo training deck&apos;s rule of thumb — actual endurance depends
-        on load shedding.
+        27.7 V, M2 28.7 V). BAT 2&apos;s time is from POH 3-13; BAT 1&apos;s times are the Costanzo training deck&apos;s
+        rule of thumb, because the POH gives none. Actual endurance depends on load shedding.
       </Small>
       <PowerFlow title="Power distribution (Figure 7-10)">
         <PowerDiagram
@@ -52,12 +52,13 @@ export function Electrical() {
         ESS BUS 2 back through ESSENTIAL POWER (POH 7-52–7-55). Pull ESSENTIAL POWER, BAT 2 or AVIONICS below, or flip a
         switch, to watch it change.
       </Small>
-      <H3>Battery endurance (rule of thumb)</H3>
+      <H3>Battery endurance (approximate)</H3>
       <Facts
         rows={[
           ["ALT 2 fails", "ALT 1 powers Main Dist Bus 2 through the diode — no time limit"],
           ["ALT 1 fails", "BAT 1 carries Main Dist Bus 1 ≈ 30 min, then it drops off"],
-          ["Both fail", "BAT 1 carries both main buses ≈ 15 min, then BAT 2 carries the essential buses ≈ 45 min"],
+          ["Both fail", "BAT 1 carries both main buses ≈ 15 min, then BAT 2 carries the essential buses ≈ 30 min"],
+          ["BAT 2 alone", "≈ 30 min with BAT 1 off or failed from the start (POH 3-13)"],
         ]}
       />
       <H3>Circuit-breaker buses</H3>
@@ -121,6 +122,7 @@ export function Electrical() {
         />
         <Notes
           items={[
+            "Source disagreement: POH 3-13 says BAT 2 keeps the PFD operating for approximately 30 minutes; the training deck says about 45. The model uses the POH.",
             "Source disagreement: POH 7-51 text specifies an 80 A ALT 2 output fuse, while Fig 7-10 (7-50) and SR20 AMM 24-30 p. 1 / 24-50 p. 1 specify 60 A. The model uses the POH text and records the disagreement; it does not imply a maintenance replacement rating.",
             "Both SR20 IO-390 alternators are belt driven. The right-front 100 A and left-front 70 A units use separate schematic belt lanes. SR22T alternator drives and voltage settings are not substituted.",
             "MCU component positions, harness lanes and cable sizes are schematic. Relays glow with control power; digital data and electrical power use separate paths. External power hardware is shown, but connecting a ground source is not simulated.",

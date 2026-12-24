@@ -382,8 +382,8 @@ export function Lighting() {
           ["Instrument/panel/reading/dome", "5 A CABIN LIGHTS, MAIN BUS 1"],
           ["Convenience lights", "5 A CONV LIGHTS, CONV bus"],
           ["Nav / strobe", "NON ESS BUS"],
-          ["Landing", "LANDING LIGHTS, MAIN BUS 3 (Main Dist Bus 1, POH 7-47, 7-48, 7-51)"],
-          ["Ice inspection", "ICE LIGHTS, MAIN BUS 1 (POH 7-47, 7-51)"],
+          ["Landing", "LANDING LIGHTS, MAIN BUS 3 (Main Dist Bus 1, POH 7-51, Fig 7-10)"],
+          ["Ice inspection", "ICE LIGHTS, MAIN BUS 1 (Main Dist Bus 2, POH 7-51, Fig 7-10)"],
           ["Exterior detail", "Spectra wing tip light supplement"],
         ]}
       />

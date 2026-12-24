@@ -454,6 +454,25 @@ function AircraftScene({ def, owner }: { def: AircraftDef; owner: AircraftSessio
   );
 }
 
+/** Pre-r155 light intensities × π for physically-based lighting. */
+const LIGHTS = {
+  standard: { sky: 0.85, ground: "#445566", key: 0.9, fill: 0.35 },
+  /** For white paint: keeps upward-facing skin below pure white and lifts the underside. */
+  whitePaint: { sky: 0.5, ground: "#8894A0", key: 0.5, fill: 0.2 },
+};
+
+function SceneLights({ whitePaint }: { whitePaint?: boolean }) {
+  const xray = useView((x) => x.xray);
+  const { sky, ground, key, fill } = LIGHTS[whitePaint && !xray ? "whitePaint" : "standard"];
+  return (
+    <>
+      <hemisphereLight args={["#ffffff", ground, sky * Math.PI]} />
+      <directionalLight position={[6, 10, 5]} intensity={key * Math.PI} />
+      <directionalLight position={[-6, 3, -6]} intensity={fill * Math.PI} />
+    </>
+  );
+}
+
 export default function Scene({ owner }: { owner: AircraftSessionOwner }) {
   const def = useAircraft();
   const rendering = useSceneRendering();
@@ -486,10 +505,7 @@ export default function Scene({ owner }: { owner: AircraftSessionOwner }) {
       aria-label={`3D model of the ${def.name} and its systems`}
     >
       <color attach="background" args={[pal.scene]} />
-      {/* pre-r155 light intensities × π for physically-based lighting */}
-      <hemisphereLight args={["#ffffff", "#445566", 0.85 * Math.PI]} />
-      <directionalLight position={[6, 10, 5]} intensity={0.9 * Math.PI} />
-      <directionalLight position={[-6, 3, -6]} intensity={0.35 * Math.PI} />
+      <SceneLights whitePaint={def.whitePaint} />
       <MaterialSync />
       <AircraftScene def={def} owner={owner} />
       <OrbitControls

@@ -249,7 +249,7 @@ for (const side of ["L", "R"] as const)
     `wingLights${side}`,
     WING_HARNESS[side],
     `${side}H wingtip lighting bundle`,
-    "Shows an active feed when NAV or STROBE has power. The two circuits have independent switches and breakers (POH 7-47–48, Fig 7-11)",
+    "Shows an active feed when NAV or STROBE has power. The two circuits have independent switches and breakers (POH 7-51, Figs 7-10 and 7-11)",
     ["electrical", "lighting"],
     { tube: false, pcolor: "#FFD34D", count: 14 },
   );

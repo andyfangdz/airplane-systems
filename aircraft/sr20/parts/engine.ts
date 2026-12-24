@@ -142,7 +142,7 @@ part(() => cyl(0.07, 0.12, "x"), ["electrical", "engine"], {
   color: "#D9960F",
   anim: altAnim("alt1"),
   name: "ALT 1 — 100 A",
-  note: "Belt-driven, right front. Regulated to 27.7 V. Feeds Main Distribution Bus 1 (POH 7-48–7-49). Geometry approximate.",
+  note: "Belt-driven, right front. Regulated to 27.7 V. Feeds Main Distribution Bus 1 (POH 7-49, 7-51). Geometry approximate.",
   pin: true,
   groups: [],
 });
@@ -152,7 +152,7 @@ part(() => cyl(0.06, 0.11, "x"), ["electrical", "engine"], {
   color: "#D9960F",
   anim: altAnim("alt2"),
   name: "ALT 2 — 70 A",
-  note: "Belt-driven, left front. Regulated to 28.7 V, so it carries the loads shared with ALT 1 (POH 7-48–7-49). Geometry approximate.",
+  note: "Belt-driven, left front. Regulated to 28.7 V, so it carries the loads shared with ALT 1 (POH 7-49, 7-51). Geometry approximate.",
   pin: true,
   groups: [],
 });
