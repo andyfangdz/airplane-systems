@@ -25,7 +25,7 @@ concurrency:
 
 jobs:
   simulator:
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -47,6 +47,8 @@ jobs:
         run: |
           swiftc -import-objc-header ios/Simulation.h ios/AirplaneSystems/{Library,Transforms,Simulation}.swift ios/Tests/Verify.swift simulation/target/release/libairplane_sim.a -o "$RUNNER_TEMP/verify"
           "$RUNNER_TEMP/verify" "$RUNNER_TEMP/wasm-frames.json" "$RUNNER_TEMP/gdu.json"
+      - name: Install the Metal compiler if the image lacks it
+        run: xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
       - name: Build SwiftUI and Metal for Simulator
         run: |
           xcodebuild -project ios/AirplaneSystems.xcodeproj -scheme AirplaneSystems \
