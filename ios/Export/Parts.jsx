@@ -21,19 +21,19 @@ export function Pin() {
   return null;
 }
 
-// Retain the authored physical placement and picking description only. The two
-// displays get a native study texture at runtime, never the browser canvas.
+// Retain the authored physical placement and picking description only. The
+// displays and instrument faces get native textures at runtime, never the browser canvas.
 export function Screens({ screens }) {
-  return screens
-    .filter((s) => s.key === "pfd" || s.key === "mfd")
-    .map((s) => (
-      <mesh
-        key={s.key}
-        position={s.pos}
-        rotation={s.rot ?? [0, -Math.PI / 2, 0]}
-        userData={{ pick: { screen: s.key, name: s.name, note: s.note, sys: s.sys, color: "#11151a" } }}
-      >
-        <planeGeometry args={s.size} />
-      </mesh>
-    ));
+  return screens.map((s) => (
+    <mesh
+      key={s.key}
+      position={s.pos}
+      rotation={s.rot ?? [0, -Math.PI / 2, 0]}
+      userData={{
+        pick: { screen: s.key, px: s.px, size: s.size, name: s.name, note: s.note, sys: s.sys, color: "#11151a" },
+      }}
+    >
+      <planeGeometry args={s.size} />
+    </mesh>
+  ));
 }

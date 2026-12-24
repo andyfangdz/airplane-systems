@@ -6,10 +6,12 @@
  * Sources: POH 13772-007 7-13, Fig 7-4 (7-15), 7-61 … 7-66, Fig 7-13 (7-62); AMM 13773-002 Rev 7 21-20 (Fig 21-20-1), 21-40,
  * 21-60.
  */
+import { airOutlet, climateKnobs } from "@/aircraft/cirrus/cockpit";
+import { defrostSlot } from "@/aircraft/cirrus/glareshield";
 import type { PartAnim } from "@/lib/catalogue";
 import { mergeGeos } from "@/lib/geometry";
 import type { Vec3 } from "@/lib/math";
-import { FW, box, cyl, sph } from "../geometry";
+import { FW, box, cyl } from "../geometry";
 import type { Elec, Sim, Vent } from "../model";
 import { useSR22T } from "../store";
 import { part } from "./catalogue";
@@ -196,13 +198,14 @@ part(() => box(0.02, 0.075, 0.052), ["environment"], {
   note: "Lower RH side of the instrument panel (AMM 21-40 PDF p. 486, 21-60 PDF p. 524, serials 22T-1460, 1471, 1473 thru 22T-9749 (AMM 21-00 PDF p. 448); POH 7-64: RH instrument panel; POH Fig 7-4 item 5, right of the MFD): airflow selector OFF – 0 – 1 – 2 – 3, the Panel, Panel-Foot, Panel-Foot-Windshield and Windshield vent buttons, the temperature selector, and with A/C the snowflake (AC) and recirculation buttons (POH 7-65, 7-66, Fig 7-15). 2 A CABIN AIR CONTROL breaker, MAIN BUS 1 (POH 7-61). Without that power the electrically driven valves and the blower speed stay at their last selections (model assumption; the POH does not say).",
   pin: true,
 });
+part(climateKnobs, ["environment"], { id: "parts.environment.ecs-controls", pos: ECS_PANEL, color: "#606568" });
 /**
  * ECS controller: AMM Fig 21-60-1 sheet 1 Detail A (PDF p. 535) draws it on a bracket straight forward of the
  * ECS display panel, and its locator puts both just forward of the windshield; it comes out with the glareshield removed
  * (AMM 21-60 PDF p. 529). Placed forward of the control panel under the glareshield, above GIA 2 and the MFD cooling fan.
  * The figure gives no dimensions: offset and size approximate; bracket offset fitted aft under the skin, retaining clearance above the MFD fan.
  */
-export const ECS_CONTROLLER: Vec3 = [ECS_PANEL[0] + 0.15, 0.24, ECS_PANEL[2]];
+export const ECS_CONTROLLER: Vec3 = [ECS_PANEL[0] + 0.14, 0.24, ECS_PANEL[2] - 0.02];
 part(() => box(0.08, 0.04, 0.12), ["environment"], {
   id: "parts.environment.ecs-controller.016",
   pos: ECS_CONTROLLER,
@@ -252,7 +255,7 @@ export const PAX_FLOOR_VENT = (s: number): Vec3 => [
   (s * (PAX_TRIM.zArm + PAX_TRIM.zIn)) / 2,
 ];
 /** Defrost vent on the glareshield C-channel, on the centreline (AMM Fig 21-20-1 sheets 1 and 2, Detail A). */
-export const DEFROST_VENT: Vec3 = [2.32, 0.352, 0];
+export const DEFROST_VENT: Vec3 = [2.38, 0.296, 0];
 const EYE = "#9AA3AA";
 /** Trim geometry for side s, relative to its part position: the upper wall slab and the armrest bulge below it. */
 const paxTrimGeo = (s: number) => {
@@ -277,29 +280,32 @@ for (const s of [-1, 1]) {
     note: "Forward end of the rear cabin side trim, aft of the door: the passenger panel air vent sits in its upper wall and the passenger floor vent outlet sleeve in the underside of its armrest bulge, with the passenger floor duct behind it (AMM 13773-002 Rev 7 Fig 21-20-1 sheet 6 Detail I, PDF p. 479; POH 13772-007 7-64). Modelled only where the vents mount; shape, size and position approximate.",
     pin: s < 0,
   });
-  part(() => sph(0.018), ["environment"], {
+  part(() => airOutlet(), ["environment"], {
     instance: [s],
     id: "parts.environment.bolster-eyeball-outlet.018",
     pos: CREW_PANEL_VENT(s),
     color: EYE,
+    solidColor: "#15191D",
     name: "Bolster eyeball outlet",
     note: 'Crew panel air vent (AMM 21-20 "Crew Panel Air Vent"): one of the "additional vents … at LH and RH crew panels" fitted on serials 22T-1460, 22T-1471, 22T-1473 thru 22T-9749 (AMM 21-20 PDF p. 454), in the bolster trim (Fig 21-20-1 sheet 6 Detail F, PDF p. 479), fed by its own crew panel duct from the distribution manifold (sheet 1 items 3 and 14, PDF p. 474). POH 7-64: "inboard on the RH and LH bolster panels". Placed from POH Fig 7-4 (2 of 2) item 4, lower pair, either side of the avionics stack. Always fed; the occupant rotates the nozzle from off to maximum (POH 7-66).',
     pin: s < 0,
   });
-  part(() => sph(0.018), ["environment"], {
+  part(() => airOutlet(), ["environment"], {
     instance: [s],
     id: "parts.environment.panel-eyeball-outlet.019",
     pos: CREW_DISPLAY_VENT(s),
     color: EYE,
+    solidColor: "#15191D",
     name: "Panel eyeball outlet",
     note: 'Crew display air vent (AMM 21-20): in the instrument panel (Fig 21-20-1 sheet 6 Detail H, PDF p. 479), fed by the crew display duct from the distribution manifold (sheet 1 items 16 and 17, PDF p. 474). POH 7-13, 7-64: "on the outboard section of the instrument panel". Placed from POH Fig 7-4 (2 of 2) item 4, upper pair, just outboard of the display bezel near its top. Always fed; the occupant rotates the nozzle from off to maximum (POH 7-66).',
     pin: s < 0,
   });
-  part(() => sph(0.016), ["environment"], {
+  part(() => airOutlet(s), ["environment"], {
     instance: [s],
     id: "parts.environment.armrest-eyeball-outlet.020",
     pos: PAX_PANEL_VENT(s),
     color: EYE,
+    solidColor: "#15191D",
     name: "Armrest eyeball outlet",
     note: 'Passenger panel air vent: "chest high outlets mounted in the armrests integral to the LH and RH cabin wall trim panels" (POH 7-64); in the forward upper end of the rear cabin side trim (AMM Fig 21-20-1 sheet 6 Detail I, PDF p. 479), fed by the passenger panel duct along the console and fuselage (AMM 21-20 PDF p. 462; sheet 1 items 6 and 9). Always fed (POH 7-66). The figure is not dimensioned: its height (chest high, below the rear window) and the inboard offset of the trim are approximate.',
     pin: s < 0,
@@ -309,6 +315,7 @@ for (const s of [-1, 1]) {
     id: "parts.environment.kick-plate-floor-outlet.021",
     pos: CREW_FLOOR_VENT(s),
     color: EYE,
+    solidColor: "#15191D",
     name: "Kick-plate floor outlet",
     note: "Crew floor air vent, mounted to the bottom of each kick plate and adjustable (POH 7-64, 7-65; AMM Fig 21-20-1 sheet 6 Detail G, PDF p. 479), fed by the crew floor duct (sheet 1 items 2 and 15). Placed from POH Fig 7-4 (2 of 2) item 8: under the instrument panel's lower edge, between each pilot's pedals near the outboard one; z set from the model's pedals, as the figure is in perspective, so z approximate. Fed when the floor butterfly is open (POH 7-66).",
     pin: s < 0,
@@ -318,6 +325,7 @@ for (const s of [-1, 1]) {
     id: "parts.environment.foot-warmer-diffuser.022",
     pos: PAX_FLOOR_VENT(s),
     color: EYE,
+    solidColor: "#15191D",
     name: "Foot-warmer diffuser",
     note: "Passenger floor air vent: a vent outlet sleeve on the bottom portion of the LH and RH cabin wall trim panels, non-adjustable (POH 7-64, 7-65); at the forward bottom of the rear cabin side trim, below the passenger panel vent (AMM Fig 21-20-1 sheet 6 Detail I, PDF p. 479), fed by the passenger floor duct (sheet 1 items 7 and 8). Fed when the floor butterfly is open (POH 7-66). The figure is not dimensioned: the sleeve's height and inboard offset follow the approximate trim, position approximate.",
     pin: s < 0,
@@ -325,10 +333,10 @@ for (const s of [-1, 1]) {
 }
 // AMM 13773-002 Fig 21-20-1 sheet 2 Detail A (PDF p. 475): compact housing fed from below,
 // bridging to the glareshield slot. All dimensions/offsets approximate: the figure is undimensioned.
-part(() => mergeGeos([box(0.03, 0.008, 0.52), box(0.03, 0.03, 0.1).translate(0, -0.015, 0)]), ["environment"], {
+part(defrostSlot, ["environment"], {
   id: "parts.environment.windshield-diffuser.023",
   pos: DEFROST_VENT,
-  color: EYE,
+  color: "#4A5157",
   name: "Windshield diffuser",
   note: "Defrost vent in the glareshield assembly, directing conditioned air to the base of the windshield (POH 7-64); bolted to the glareshield C-channel on the centreline and fed by the single defrost duct (AMM 21-20 PDF p. 470; Fig 21-20-1 sheets 1 and 2 Detail A, PDF pp. 474–475). Fed when the defrost butterfly is open (POH 7-66). The compact central housing bridges the supply to the slot from under the glareshield. Housing dimensions and offset, and slot length, are approximate: the figures are undimensioned.",
   pin: true,

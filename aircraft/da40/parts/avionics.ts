@@ -318,7 +318,9 @@ part(
     id: "parts.avionics.part.022",
     instance: [instance6],
 
-    pos: [x as number, topY(x as number) + 0.01, 0],
+    // Seated on the sloping roof, so its forward edge doesn't dip through the skin.
+    pos: [x as number, topY(x as number) + 0.012, 0],
+    rot: [0, 0, Math.atan2(topY(x + 0.045) - topY(x - 0.045), 0.09)],
     color: ANT,
     solidColor: "#E3E6E8",
     name: name as string,

@@ -16,6 +16,7 @@ import { insideSolid } from "./winding-number";
 import { faceCandidates } from "./helpers/faceCandidates";
 import { CROSSINGS, ENGINE_CROSSINGS } from "./sr22t-flow-crossings-ledger";
 import { cylOrigin } from "@/aircraft/sr22t/parts/engine";
+import { withoutCabinTrim } from "./helpers";
 
 /** Flow → solids it crossed on main before the re-routes; each must stay clear. */
 const FIXED: Record<string, string[]> = {
@@ -66,7 +67,9 @@ const placedSolid = (p: (typeof CAT.parts)[number]): Solid => {
     box: new Box3().setFromPoints(mesh.flat()),
   };
 };
-const SOLIDS = CAT.parts.filter((p) => !p.parent).map(placedSolid);
+const SOLIDS = withoutCabinTrim(CAT.parts)
+  .filter((p) => !p.parent)
+  .map(placedSolid);
 const ENGINE_SOLIDS = [...SOLIDS, ...CAT.parts.filter((p) => p.parent?.startsWith("cyl:")).map(placedSolid)];
 
 type Run = { depth: number; at: Vector3; terminal: boolean; solid: string };

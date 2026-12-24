@@ -104,13 +104,13 @@ const thetaAt = (x: number, y: number) => {
 };
 
 /** Loft of open ring arcs th0(x)..th1(x) between stations x0 > x1, with side-projected UVs. */
-function arcLoft(x0: number, x1: number, th: (x: number) => [number, number], step = 0.05, N = 40) {
+function arcLoft(x0: number, x1: number, th: (x: number) => [number, number], step = 0.05, N = 40, scale = 1) {
   const secs: Ring[] = [];
   const n = Math.max(2, Math.ceil((x0 - x1) / step));
   for (let i = 0; i <= n; i++) {
     const x = lerp(x0, x1, i / n),
       [a, b] = th(x);
-    secs.push(fRing(x, 1, N, a, b, false));
+    secs.push(fRing(x, scale, N, a, b, false));
   }
   const g = loft(secs, { closed: false, caps: false });
   // Ring arcs run nose to tail: reverse the inward winding before lighting.
@@ -149,7 +149,10 @@ export function fuselageGeos() {
   const rearRoof = arcLoft(DOOR.x0, DOOR.x1, (x) => [PI / 2, PI - hingeTh(x)], 0.04, 12);
   const rightFrame = rearFrameGeo(1);
   const tail = arcLoft(DOOR.x1, FUSE.xTail, () => [0, 2 * PI]);
-  return [nose, lower, post, rearLower, rearRoof, rightFrame, tail];
+  // The finely curved frame and the coarser tail ring meet at DOOR.x1. A lap strip just under the skin closes the slivers
+  // of daylight between their chords, as the bonded joint does.
+  const lap = arcLoft(DOOR.x1 + 0.045, DOOR.x1 - 0.02, () => [PI / 2 - 0.75, PI / 2 + 0.75], 0.02, 60, 0.994);
+  return [nose, lower, post, rearLower, rearRoof, rightFrame, lap, tail];
 }
 
 /* ---------- wing: Wortmann FX 63-137, 5° dihedral, ~1° LE sweep (AFM 1.4) ---------- */

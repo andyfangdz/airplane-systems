@@ -49,3 +49,5 @@ import "./hardware-detail";
 import "./control-routing";
 
 export { DOOR_POSE } from "./mechanisms";
+
+import "./cabin-finish";

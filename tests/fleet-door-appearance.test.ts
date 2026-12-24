@@ -59,7 +59,8 @@ it.each(["Right cabin door", "Right door window", "Baggage door panel"])(
     useView.setState({ ac: "c172s", sys: "electrical", xray: false, spot: null, focus: null, labels: false });
     const finish = spec.solidMaterial!();
     expect(draw(spec)).toBe(finish);
-    expect(finish.side).toBe(THREE.DoubleSide);
+    // From the cabin, door glass is clear and the painted panels show trim.
+    expect(finish.side).toBe(name.includes("window") ? THREE.FrontSide : THREE.DoubleSide);
     if (name.includes("window")) expect(finish.map).toBeNull();
     else expect(finish.map).not.toBeNull();
     useView.setState({ focus: name });

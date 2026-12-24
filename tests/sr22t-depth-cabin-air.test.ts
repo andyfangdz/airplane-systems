@@ -18,7 +18,7 @@ import {
   valveEnv,
 } from "@/aircraft/sr22t/parts";
 import { useSR22T } from "@/aircraft/sr22t/store";
-import { patched, type Patch } from "./helpers";
+import { patched, type Patch, withoutCabinTrim } from "./helpers";
 
 const sim = (p: Patch<Sim> = {}) => patched(initialSim, p);
 const rates = (p: Patch<Sim> = {}) => flowRates(sim(p), solve(sim(p)));
@@ -83,7 +83,7 @@ describe("SR22T cabin air path", () => {
       g.computeBoundingBox();
       return g;
     };
-    const others = CAT.parts
+    const others = withoutCabinTrim(CAT.parts)
       .filter((p) => !p.sys.includes("environment"))
       .map((p) => ({ name: p.name ?? "?", geometry: world(p) }));
     const names = [

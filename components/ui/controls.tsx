@@ -9,7 +9,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import type { Catalogue } from "@/lib/catalogue";
+import { solidFinish, type Catalogue } from "@/lib/catalogue";
 import { sysColor, type SysId } from "@/lib/systems";
 import { create } from "zustand";
 import { selectSys } from "@/lib/fleet";
@@ -361,7 +361,7 @@ export function PartsList({ cat, sys }: { cat: Catalogue; sys: SysId }) {
                     if (useView.getState().focus === p.name) useView.setState({ focus: null });
                     return;
                   }
-                  const color = (!useView.getState().xray && p.solidColor) || p.color || sysColor(p.sys[0], theme);
+                  const color = (!useView.getState().xray && solidFinish(p)) || p.color || sysColor(p.sys[0], theme);
                   useAircraftHover.setState({ hover: null, selected: { name: p.name!, note: p.note ?? "", color } });
                   focusPart(p.name!);
                 }}

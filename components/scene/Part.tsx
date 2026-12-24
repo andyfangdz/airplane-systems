@@ -4,8 +4,19 @@ import { useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import * as THREE from "three";
 import { useBuiltParts } from "@/lib/build";
-import { specGeo, type Catalogue, type PartSpec, type ShellSpec } from "@/lib/catalogue";
-import { dimSolidMat, finishMat, ghostMat, mats, plateMat, seeMat, shellMat, skinMat, solidMat } from "@/lib/materials";
+import { solidFinish, specGeo, type Catalogue, type PartSpec, type ShellSpec } from "@/lib/catalogue";
+import {
+  cabinSkinMat,
+  dimSolidMat,
+  finishMat,
+  ghostMat,
+  mats,
+  plateMat,
+  seeMat,
+  shellMat,
+  skinMat,
+  solidMat,
+} from "@/lib/materials";
 import { geoCentreZ, SPOT_COLOR, spotsAt, spotsPart } from "@/lib/spot";
 import { palette, sysColor, type SysId } from "@/lib/systems";
 import { studyMaterial } from "@/lib/scene/study-materials";
@@ -76,7 +87,7 @@ export function Part({ spec, cat }: { spec: PartSpec; cat: Catalogue }) {
   const spot = useView((x) => x.spot);
   const narrow = useNarrowLayout();
 
-  const color = (!xray && spec.solidColor) || spec.color || sysColor(spec.sys[0], theme);
+  const color = (!xray && solidFinish(spec)) || spec.color || sysColor(spec.sys[0], theme);
   // a walk-around spot highlights its parts and dims every other part, the shown system's included (X-ray still shows it)
   const spotted = spotsPart(spot, spec, geo, cat);
   const all = sys === "overview" && !spot;
@@ -129,6 +140,7 @@ export function Part({ spec, cat }: { spec: PartSpec; cat: Catalogue }) {
       ref={ref}
       geometry={geo}
       material={material}
+      visible={!spec.concealed || xray || focused}
       renderOrder={ghost ? 2 : 0}
       position={spec.pos}
       rotation={spec.rot}
@@ -160,7 +172,12 @@ export function Shell({ spec }: { spec: ShellSpec }) {
   const spotted = useView((x) => spotsAt(x.spot, spec.name, geoCentreZ(geo), spec.id));
   const selected = useAircraftHover((x) => !!spec.name && x.selected?.name === spec.name);
   const spotOn = useView((x) => !!x.spot);
-  const solid = !xray && spec.skin ? skinMat(spec.skin) : spec.finish ? finishMat[spec.finish] : solidMat;
+  const solid =
+    !xray && spec.skin
+      ? (spec.cabin ? cabinSkinMat : skinMat)(spec.skin)
+      : spec.finish
+        ? finishMat[spec.finish]
+        : solidMat;
   const frameColor = palette(theme).frame;
   const material = xray
     ? spotted

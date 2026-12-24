@@ -1,4 +1,21 @@
-import { DOOR, FW, PANEL_X, ROLLBAR_X, box, fs, onSkin, sph, tubeGeo, ventGlassGeo, wingP } from "../geometry";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { densify, mergeGeos } from "@/lib/geometry";
+import type { Vec3 } from "@/lib/math";
+import {
+  DOOR,
+  FW,
+  PANEL_X,
+  ROLLBAR_X,
+  WIN,
+  box,
+  cyl,
+  fs,
+  onSkin,
+  sph,
+  tubeGeo,
+  ventGlassGeo,
+  wingP,
+} from "../geometry";
 import { part, sim, rel, relTo } from "./catalogue";
 import { CANOPY_HINGE, DOOR_HINGE, glazing } from "./airframe";
 import type { PartAnim } from "@/lib/catalogue";
@@ -45,9 +62,9 @@ part(() => box(0.08, 0.1, 0.18), ["environment"], {
   pin: true,
 });
 // on top of the glareshield (y 0.20–0.26) along its forward edge, where the canopy starts
-part(() => box(0.04, 0.012, 0.44), ["environment"], {
+part(() => box(0.04, 0.012, 0.2), ["environment"], {
   id: "parts.environment.defrost-outlet.005",
-  pos: [DEFROST_X, 0.267, 0],
+  pos: [DEFROST_X, 0.248, 0],
   color: "#149C94",
   solidColor: "#33383E",
   name: "Defrost outlet",
@@ -104,8 +121,14 @@ part(() => rel(ventGlassGeo(), ventHinge.toArray()), ["environment", "cabin"], {
 });
 part(
   () => {
-    const catchAt = onSkin(fs(2.075), 0.147, -1, 0.985).sub(ventHinge);
-    return box(0.045, 0.012, 0.014).translate(catchAt.x, catchAt.y, catchAt.z);
+    // A dark seal around the pane carries the catch, whose handle turns on a round boss at the upper edge.
+    const seal = densify(WIN.vent, 0.02).map(([x, y]) => onSkin(x, y, -1, 0.995).sub(ventHinge).toArray() as Vec3);
+    const at = onSkin(fs(2.075), 0.145, -1, 0.98).sub(ventHinge);
+    return mergeGeos([
+      tubeGeo([...seal, seal[0]], 0.0045),
+      cyl(0.013, 0.012, "z", 20).translate(at.x, at.y, at.z),
+      new RoundedBoxGeometry(0.052, 0.013, 0.012, 1, 0.005).translate(at.x - 0.014, at.y, at.z + 0.009),
+    ]);
   },
   ["environment", "cabin"],
   {

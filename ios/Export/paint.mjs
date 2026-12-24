@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 // Run the catalogue's own painters once, outside the mounted React scene. Combine
 // the painted sheets into one texture so all the meshes can share a Metal draw call.
-export async function paint(id, rows, output) {
+export async function paint(id, rows, output, SKIN_INTERIOR) {
   const sheets = new Map();
   const cache = new Map();
   let width = 0,
@@ -18,6 +18,9 @@ export async function paint(id, rows, output) {
       const spec = row.source;
       if (!spec) continue;
       const solid = spec.solidMaterial?.();
+      // Painted doors show plain trim, not reversed livery, on their cabin side.
+      if (solid?.userData?.interior) row.metadata.interior = parseInt(solid.userData.interior.slice(1), 16);
+      if (spec.cabin) row.metadata.interior = parseInt(SKIN_INTERIOR.slice(1), 16);
       if (solid?.color && !solid.map) row.metadata.solid = solid.color.getHex();
       let map = solid?.map;
       if (typeof spec.skin === "function") {

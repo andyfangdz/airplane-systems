@@ -18,6 +18,19 @@ func installSimulation(in context: JSContext) {
   context.setObject(run, forKeyedSubscript: "__airplaneSim" as NSString)
 }
 
+// The recorded instrument faces arrive in one typed array.
+func displayWords(_ value: JSValue?) -> [UInt32] {
+  guard let value, let ctx = value.context?.jsGlobalContextRef, let ref = value.jsValueRef,
+    JSValueGetTypedArrayType(ctx, ref, nil) == kJSTypedArrayTypeUint32Array,
+    let array = JSValueToObject(ctx, ref, nil)
+  else { return [] }
+  let count = JSObjectGetTypedArrayLength(ctx, array, nil)
+  let offset = JSObjectGetTypedArrayByteOffset(ctx, array, nil)
+  guard count > 0, let base = JSObjectGetTypedArrayBytesPtr(ctx, array, nil) else { return [] }
+  let words = base.advanced(by: offset).assumingMemoryBound(to: UInt32.self)
+  return Array(UnsafeBufferPointer(start: words, count: count))
+}
+
 // The five engines and their two accessory studies have no scripting runtime.
 // Swift holds the current record and Rust mutates it in place. The exported
 // offsets and starting records come from the same layouts used by Wasm.

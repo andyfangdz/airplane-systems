@@ -20,3 +20,7 @@ export function patched<T>(base: T, patch: Patch<T> = {}): T {
   merge(out as Record<string, unknown>, patch as Record<string, unknown>);
   return out;
 }
+
+/** Catalogue parts without the fixed cabin trim: a thin skin over the systems, which fittings and runs may cross. */
+export const withoutCabinTrim = <T extends { id: string }>(parts: readonly T[]) =>
+  parts.filter((p) => !p.id.includes("cabin-trim."));

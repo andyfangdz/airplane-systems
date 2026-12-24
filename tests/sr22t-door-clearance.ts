@@ -23,6 +23,7 @@ import { CAT, CYLS, cylOrigin, PROP, NOSE_GEAR, NOSE_CASTER, YOKES, YOKE_X, YOKE
 import { ETT, CARR, AIL_SECTOR, RUD_HORN, PULLEYS, rigPose } from "@/aircraft/sr22t/rig";
 import { doorHinge, doorRotation } from "@/aircraft/sr22t/geometry";
 import { live, initialSim } from "@/aircraft/sr22t/model";
+import { withoutCabinTrim } from "./helpers";
 // The installed BVH supports indirect indexing; its older declarations omit that option.
 const BVH_OPTIONS = { indirect: true, setBoundingBox: true };
 const material = new MeshBasicMaterial({ side: DoubleSide });
@@ -159,7 +160,9 @@ export const auditDoorClearance = (fractions: number[]) => {
   describe("SR22T door follow-up clearance", () => {
     it("jamb arms, opening panels and struts clear every other-system solid and rendered flow tube through opening", () => {
       const saved = { ...live.doors };
-      const fixed = CAT.parts.filter((p) => !p.sys.includes("doors")).map((p) => solid(p));
+      const fixed = withoutCabinTrim(CAT.parts)
+        .filter((p) => !p.sys.includes("doors"))
+        .map((p) => solid(p));
       const surfaces = CAT.surfaces.map((sf) =>
         solid({ id: sf.key, name: sf.name, sys: sf.sys, geo: sf.geo, pos: sf.pivot }, false),
       );

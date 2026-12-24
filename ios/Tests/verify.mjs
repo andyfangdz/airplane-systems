@@ -39,9 +39,39 @@ if (traceFile) {
 const native = JSON.parse(read("engines.json"));
 const script = read("solver.js");
 assert.ok(!script.includes("WebAssembly") && !script.includes("AGFzbQ"));
-assert.doesNotMatch(script, /\.fillText\(|\.createLinearGradient\(|\.drawImage\(/, "Keep canvas code out of JSContext");
+// Shared instrument drawing runs against ios/Export/canvas.js. Nothing may reach for a real canvas.
+assert.doesNotMatch(script, /createElement\(|OffscreenCanvas|\.drawImage\(/, "Keep browser canvases out of JSContext");
 const program = runInNewContext(script + ";Study", host);
 assert.equal(Object.keys(native.models).length, 7);
+// Walk each recorded face with the same operation sizes as the player in G1000.swift.
+function checkFace(words, name) {
+  const pathWords = [2, 2, 5, 5, 4, 0];
+  const sizes = { 1: 0, 2: 0, 4: 2, 5: 1, 6: 2, 8: 7, 18: 2 };
+  let i = 0,
+    depth = 0;
+  const path = () => {
+    for (let n = words[i++]; n > 0; n--) {
+      const verb = words[i++];
+      assert.ok(verb < 6, name + " path");
+      i += pathWords[verb];
+    }
+  };
+  while (i < words.length) {
+    const op = words[i++];
+    if (op in sizes) i += sizes[op];
+    else if (op === 12) i += 6 + Math.ceil(words[i + 6] / 4) + 1;
+    else if (op === 13) i += 9 + 2 * words[i + 8];
+    else if (op === 16) {
+      i += 4;
+      path();
+    } else if (op === 17) path();
+    else assert.fail(name + ": unknown operation " + op);
+    depth += (op === 1) - (op === 2);
+    assert.ok(depth >= 0, name + " state");
+  }
+  assert.equal(i, words.length, name + " length");
+  assert.equal(depth, 0, name + " state");
+}
 function frame(id, sys, key = "", value = 0, dt = 0) {
   const state = JSON.parse(program.frame(id, sys, dt, key, value));
   const json = state.flight?.gdu;
@@ -72,6 +102,33 @@ for (const model of library) {
   assert.equal(Number.isFinite(groundY), model.category === "Airplanes", id + " aircraft ground height");
   const vertices = statSync(file(id + ".vertices")).size / 24;
   assert.ok(Number.isInteger(vertices) && vertices > 0);
+  // Every instrument on the panel has a place in the shared picture and a drawing.
+  const { faces } = JSON.parse(read(id + ".json"));
+  const screens = parts.flatMap((p) => (p.screen && !["pfd", "mfd"].includes(p.screen) ? [p.screen] : []));
+  const list = program.faceList(id);
+  assert.equal(JSON.stringify(faces?.items.map((f) => [f.key, ...f.px]) ?? []), JSON.stringify(list), id + " faces");
+  assert.deepEqual(faces?.items.map((f) => f.key) ?? [], screens, id + " panel");
+  if (faces) {
+    assert.ok(faces.width <= 4096 && faces.height <= 4096);
+    for (const f of faces.items) assert.ok(f.x + f.w <= faces.width && f.y + f.h <= faces.height);
+    program.frame(id, model.systems[0].id, 0.05, "", 0);
+    const words = Array.from(program.faces(id, true));
+    let n = 0;
+    for (let i = 0; i < words.length; n++) {
+      assert.equal(words[i], n);
+      checkFace(words.slice(i + 2, i + 2 + words[i + 1]), id + " " + screens[n]);
+      i += 2 + words[i + 1];
+    }
+    assert.equal(n, screens.length);
+    // A paused airplane sends nothing new.
+    assert.equal(program.faces(id, false).length, 0, id + " idle faces");
+    const glass = JSON.parse(program.glass(id));
+    assert.equal(
+      !!glass?.gdu,
+      parts.some((p) => p.screen === "pfd"),
+      id + " cockpit displays",
+    );
+  }
   const buffer = readFileSync(file(id + ".indices"));
   const indices = new Uint32Array(buffer.buffer, buffer.byteOffset, buffer.length / 4);
   assert.ok(indices.length > 0 && indices.length % 3 === 0 && indices.every((i) => i < vertices), id);
@@ -87,6 +144,18 @@ for (const model of library) {
   if (id === "sr22t") {
     assert.ok(parts.some((p) => p.name === "Left cabin door" && p.painted));
     assert.ok(parts.some((p) => p.name === "Door window" && p.solid === p.color));
+  }
+  if (["sr20", "sr22t", "c172s", "c182t"].includes(id))
+    for (const p of parts.filter((p) => /^(Left|Right) cabin door$/.test(p.name) && p.painted))
+      assert.ok(p.interior, id + ": " + p.name + " has no plain inside");
+  if (id === "falcon6x") assert.ok(parts.some((p) => p.id.endsWith("/flight-deck.hud") && p.glass));
+  if (id === "sr20") {
+    // Interior trim keeps its own color with X-ray off, instead of the exterior white.
+    for (const name of ["Crew footwell trim", "Flap switch panel"])
+      assert.ok(
+        parts.some((p) => p.name === name && p.skin && p.solid === p.color),
+        name,
+      );
   }
   if (["sr20", "c172s", "c182t", "da40", "m20c"].includes(id)) {
     const cowling = parts.filter((p) => p.name === "Cowling inspection region");
@@ -237,7 +306,7 @@ for (const id of ["sr20", "sr22t", "c172s", "c182t", "da40"]) {
   const { parts } = JSON.parse(read(id + ".json"));
   assert.deepEqual(
     parts
-      .filter((p) => p.screen)
+      .filter((p) => ["pfd", "mfd"].includes(p.screen))
       .map((p) => p.screen)
       .sort(),
     ["mfd", "pfd"],

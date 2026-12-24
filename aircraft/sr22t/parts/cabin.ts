@@ -3,11 +3,15 @@
  * flap drive and switch, fuel selector and boost pump switch, CAPS handle, fire extinguisher, armrest
  * and ELT.
  */
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { backInserts, cushionInserts, seatBackrest, seatCushion, type SeatSize } from "@/lib/seats";
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { mergeGeos, roundEnds, sweepGeo, tubeGeo } from "@/lib/geometry";
 import { clamp, ease, type Vec3 } from "@/lib/math";
-import { box, cyl, lowerSkinY, sectionSlab } from "../geometry";
+import { extinguisherBottle, extinguisherMount, flapKnob } from "@/aircraft/cirrus/cockpit";
+import { glareshield, instrumentPanel } from "@/aircraft/cirrus/glareshield";
+import { FUSE, box, cyl, lowerSkinY } from "../geometry";
 import { live } from "../model";
 import { fsX } from "../rig";
 import { useSR22T } from "../store";
@@ -15,15 +19,15 @@ import { part, selPtrAnim, IGNITION_SWITCH, ELT_BULKHEAD_PASS } from "./catalogu
 import { glowAnim } from "@/lib/anims";
 
 /* ---------- cockpit / cabin ---------- */
-part(() => sectionSlab(2.3, -0.18, 0.3, 0.97, 0.04, 2.32), ["avionics", "cabin"], {
+part(() => instrumentPanel(FUSE), ["avionics", "cabin"], {
   id: "parts.cabin.instrument-panel.001",
   color: "#2B3238",
   name: "Instrument panel",
   note: "All-metal sectional panel under a composite glareshield.",
 });
-part(() => sectionSlab(2.24, 0.3, 0.35, 0.95, 0.2, 2.36), ["cabin"], {
+part(() => glareshield(FUSE), ["cabin"], {
   id: "parts.cabin.glareshield.002",
-  color: "#2B3238",
+  color: "#202428",
   name: "Glareshield",
   note: "Projects over the panel; windshield diffuser outlet runs along its base.",
 });
@@ -55,7 +59,15 @@ function slope(a: [number, number], b: [number, number]) {
 // strip, facing up at the pilot; the MD302 is on its aft face. The avionics stack of the centre console (item 15) leans back from
 // the displays down to the console between the bolster halves.
 const BOLSTER_TOP = slope([2.18, -0.005], [2.28, -0.005]);
-part(() => box(0.1, 0.145, 0.8), ["cabin", "lighting", "electrical"], {
+// Separate halves leave the avionics stack unobstructed; returns close the narrow gap behind the inboard vents.
+const bolsterGeo = () =>
+  mergeGeos(
+    [-1, 1].flatMap((s) => [
+      new RoundedBoxGeometry(0.1, 0.145, 0.314, 2, 0.014).translate(0, 0, s * 0.245),
+      box(0.062, 0.14, 0.015).translate(-0.01, 0.0005, s * 0.09),
+    ]),
+  );
+part(bolsterGeo, ["cabin", "lighting", "electrical"], {
   id: "parts.cabin.bolster-switch-panel.003",
   pos: [2.23, -0.0775, 0],
   color: "#39424A",
@@ -335,7 +347,7 @@ export const CB_PANEL: Vec3 = [1.78, -0.4, -0.14];
 part(() => box(0.4, 0.18, 0.02), ["electrical"], {
   id: "parts.cabin.circuit-breaker-panel.015",
   pos: CB_PANEL,
-  color: "#5A4A1C",
+  color: "#31363B",
   name: "Circuit breaker panel",
   note: "Left side of the center console. Holds ESS 1/2, MAIN 1/2/3, NON ESS, A/C 1/2 and AVIONICS bus breakers.",
   pin: true,
@@ -375,6 +387,9 @@ export const FRONT_SEAT = {
   backZ: 0.34,
   lift: 0.035,
 };
+/** Dark leather with grey inserts, as on the SR20 (G6 cabin photographs). */
+const SEAT_LEATHER = "#545052",
+  SEAT_INSERT = "#98938E";
 export const FRONT_CUSHION_X = FRONT_SEAT.referenceX + FRONT_SEAT.cushionOffset;
 /** Front seat back centre: the shoulder line the CAPS handle is placed over. */
 export const FRONT_BACK_X = FRONT_SEAT.referenceX + FRONT_SEAT.backOffset;
@@ -387,11 +402,19 @@ export const FRONT_BACK_X = FRONT_SEAT.referenceX + FRONT_SEAT.backOffset;
   ] as [string, [number, number, string, number]][]
 ).forEach(([member6, [x, z, name, w]], i) => {
   const back = i < 2 ? Math.sign(z) * FRONT_SEAT.backZ : z;
-  part(() => box(i < 2 ? FRONT_SEAT.cushionLength : REAR_SEAT.cushionLength, 0.1, w), ["cabin"], {
+  const size: SeatSize = {
+    length: i < 2 ? FRONT_SEAT.cushionLength : REAR_SEAT.cushionLength,
+    width: w,
+    backHeight: 0.58,
+    backWidth: w * 0.92,
+    backDepth: 0.09,
+    head: 0.146,
+  };
+  part(() => seatCushion(size), ["cabin"], {
     id: "parts.cabin.part.016",
     instance: [member6],
     pos: [x, -0.4 + (i < 2 ? FRONT_SEAT.lift : 0), z],
-    color: "#6B5A48",
+    color: SEAT_LEATHER,
     name,
     note:
       i < 2
@@ -399,7 +422,7 @@ export const FRONT_BACK_X = FRONT_SEAT.referenceX + FRONT_SEAT.backOffset;
         : "Seat backs split 60/40 and fold forward for long cargo (POH 7-28). Aft passenger reference FS 180 (POH Fig 6-3, 6-6); cushion dimensions and offset from that occupant arm approximate.",
     pin: true,
   });
-  part(() => box(0.09, 0.58, w * 0.92), ["cabin"], {
+  part(() => seatBackrest(size), ["cabin"], {
     id: "parts.cabin.part.017",
     instance: [member6],
     pos: [
@@ -408,13 +431,28 @@ export const FRONT_BACK_X = FRONT_SEAT.referenceX + FRONT_SEAT.backOffset;
       back,
     ],
     rot: [0, 0, 0.2],
-    color: "#6B5A48",
+    color: SEAT_LEATHER,
     name,
     note:
       i < 2
         ? "4-point harness with inflatable shoulder belt (airbag); the inflator is on the aft seat frame (POH 7-28). Reclined back at the cushion's aft edge, aft of the FS 143.5 occupant reference (POH Fig 6-3); shape and offset approximate."
         : "3-point harness on inertia reels at the baggage compartment rear bulkhead (POH 7-28). Reclined back ahead of FS 186 (AMM Fig 27-20-5, PDF p. 1005); shape and offset from the FS 180 occupant reference approximate.",
   });
+  part(
+    () =>
+      mergeGeometries([
+        cushionInserts(size).translate(x, -0.4 + (i < 2 ? FRONT_SEAT.lift : 0), z),
+        backInserts(size)
+          .rotateZ(0.2)
+          .translate(
+            i < 2 ? FRONT_BACK_X : REAR_SEAT.referenceX + REAR_SEAT.backOffset,
+            -0.08 + (i < 2 ? FRONT_SEAT.lift : 0),
+            back,
+          ),
+      ])!,
+    ["cabin"],
+    { id: "parts.cabin.upholstery", instance: member6, color: SEAT_INSERT },
+  );
 });
 export const YOKES = [
   { side: "L", z: -0.46 },
@@ -586,9 +624,15 @@ part(() => box(0.05, ACT_Y - BRACKET_BASE, 0.05), ["flaps"], {
 });
 // POH 7-23: at the bottom of the console's vertical section. Fig. 7-4 (7-14/7-15) item 10 is the panel between the avionics panel
 // (15) and the engine controls (13), knob on its right: here at the foot of the upright avionics panel, right of centre.
-part(() => box(0.04, 0.04, 0.07), ["flaps"], {
+part(flapKnob, ["flaps"], {
   id: "parts.cabin.flaps-switch.026",
   pos: STACK.at(0.08, 0.02, 0.04),
+  solidColor: "#CAD0CF",
+  // Each detent is level with its position light (cockpit.ts).
+  anim: (m) => {
+    const cmd = useSR22T.getState().s.flaps.cmd;
+    m.position.fromArray(STACK.at(cmd === 0 ? 0.1 : cmd === 50 ? 0.08 : 0.06, 0.02, 0.04));
+  },
   rot: STACK.rot,
   color: "#7C57CF",
   name: "FLAPS switch",
@@ -688,16 +732,18 @@ part(() => box(0.03, 0.004, 0.025), ["caps", "cabin"], {
   name: "CAPS cover black forward tab",
   note: "Pull this black tab at the forward edge to remove the cover (POH 13772-007 7-96). Size schematic.",
 });
-part(() => cyl(0.04, 0.24), ["cabin"], {
+// Forward outboard side of the pilot-side footwell (POH 13772-007 7-93; Fig 7-20 item 32, p. 7-88). The POH gives no
+// dimensions: the SR20's bottle and cradle at the matching station.
+const extinguisher: Vec3 = [2.115, -0.411, -0.457];
+part(extinguisherBottle, ["cabin"], {
   id: "parts.cabin.fire-extinguisher.034",
-  // Forward outboard side of the pilot-side footwell (POH 13772-007 7-93; Fig 7-20 item 32, p. 7-88). The POH gives no
-  // dimensions: position approximate, set 30 mm higher and 20 mm inboard so the bottle clears the curved belly.
-  pos: [2.18, -0.42, -0.48],
+  pos: extinguisher,
   color: "#D32640",
   name: "Fire extinguisher",
-  note: "Halon 1211, class B & C. Mounted on the forward outboard side of the pilot-side footwell (POH 13772-007 7-93). About 2.5 lb; check gauge/pin preflight. Position approximate.",
+  note: "Halon 1211, class B & C. Mounted on the forward outboard side of the pilot-side footwell (POH 13772-007 7-93). About 2.5 lb; check gauge/pin preflight. Position and shape approximate.",
   pin: true,
 });
+part(extinguisherMount, ["cabin"], { id: "parts.cabin.extinguisher-mount", pos: extinguisher, color: "#36393C" });
 // POH 7-94: the egress hammer lies in the centre armrest (aft end here; size and position approximate). Registered
 // first, it carries the armrest's label, which keeps it clear of the fire extinguisher's in the default cabin view.
 part(() => box(0.06, 0.02, 0.03), ["cabin"], {
@@ -711,7 +757,7 @@ part(() => box(0.06, 0.02, 0.03), ["cabin"], {
 part(() => box(0.22, 0.05, 0.12), ["cabin"], {
   id: "parts.cabin.armrest-egress-hammer-hour-meters.036",
   pos: [1.45, -0.24, 0],
-  color: "#8A6A3A",
+  color: "#36373A",
   name: "Armrest: egress hammer & hour meters",
   note: "8 oz ball-peen hammer for breaking the acrylic windows. HOBBS runs with BAT 1 + either ALT on; FLIGHT starts ~35 KIAS.",
 });

@@ -1,5 +1,6 @@
 import JavaScriptCore
 import SwiftUI
+import simd
 
 // Stable row identities let a crank, playback or instrument update invalidate
 // just its own view. Reading the whole Snapshot in a Form rebuilds every row.
@@ -47,12 +48,27 @@ import SwiftUI
 // The current Metal surface receives these updates for this window only.
 @MainActor protocol StudyDisplay: AnyObject {
   func refresh(_ session: StudySession, elapsed: Double)
+  func refreshDisplays(_ session: StudySession)
 }
 
 @MainActor @Observable final class StudySession {
   static let tickSeconds = 1.0 / 20
   private let defaults: UserDefaults
-  init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+  init(defaults: UserDefaults = .standard) {
+    self.defaults = defaults
+    panel.displays.onImage = { [weak self] in
+      guard let self else { return }
+      #if os(iOS)
+        // The full-screen viewer covers the cockpit. It catches up on closing.
+        if panel.displays.expanded { return }
+      #endif
+      display?.refreshDisplays(self)
+    }
+    faces.onImage = { [weak self] in
+      guard let self else { return }
+      display?.refreshDisplays(self)
+    }
+  }
 
   private(set) var models: [StudyModel] = []
   private(set) var model: StudyModel?
@@ -62,6 +78,10 @@ import SwiftUI
   // inspector independently and publish every user command immediately.
   @ObservationIgnored private(set) var snapshot = Snapshot()
   let panel = InspectorValues()
+  let faces = CockpitFaces()
+  @ObservationIgnored private var cockpitElapsed = 0.0
+  /// The panel needs a picture even while paused or seen from outside.
+  @ObservationIgnored private var cockpitStale = true
   @ObservationIgnored private var panelElapsed = 0.0
   @ObservationIgnored private var panelPending = false
   @ObservationIgnored weak var display: (any StudyDisplay)?
@@ -76,7 +96,9 @@ import SwiftUI
   var inspector = true {
     didSet { if inspector { flushPanel() } }
   }
-  var xray = true
+  var xray = true {
+    didSet { if xray != oldValue { refreshCockpit(immediate: true) } }
+  }
   var paused = false {
     didSet {
       if paused {
@@ -86,7 +108,7 @@ import SwiftUI
       }
     }
   }
-  @ObservationIgnored private var program: JSValue?
+  @ObservationIgnored private var study: JSValue?
   @ObservationIgnored private var engines: EngineLibrary?
   // The scene owns the camera. UIKit may replace the Metal view while folding.
   @ObservationIgnored let viewState = CameraState()
@@ -126,6 +148,8 @@ import SwiftUI
     savedView = nil
     display = nil
     assets = nil
+    faces.reset()
+    cockpitStale = true
     walkSteps = []
     self.model = model
     defaults.set(model.id, forKey: "model")
@@ -140,6 +164,7 @@ import SwiftUI
       guard !Task.isCancelled, id == model?.id else { return }
       assets = loaded
       refreshWalk()
+      refreshCockpit(immediate: true)
     } catch {
       if !Task.isCancelled { self.error = error.localizedDescription }
     }
@@ -181,6 +206,8 @@ import SwiftUI
     camera = position.mode
     cameraRevision += 1
     if var orbit = position.orbit {
+      viewState.departure = viewState.presented
+      viewState.land()
       orbit.aspect = viewState.orbit.aspect
       viewState.orbit = orbit
       viewState.revision = cameraRevision
@@ -243,11 +270,46 @@ import SwiftUI
     paused.toggle()
   }
 
+  /// The avionics studies sample their own displays, with the selections shown beside them.
+  private var showsFlight: Bool {
+    snapshot.flight?.gdu != nil || assets?.assembly.faces == nil || !showsCockpit
+  }
+  private var showsCockpit: Bool {
+    guard let system, let assembly = assets?.assembly, walkIndex == nil else { return false }
+    return !xray || assembly.parts.contains { $0.screen != nil && $0.sys.contains(system.id) }
+  }
+
+  /// Samples the instruments on the 3D panel. From outside the airplane one
+  /// picture is enough until a control changes.
+  private func refreshCockpit(_ elapsed: Double = 0, immediate: Bool = false) {
+    guard let model, let study, showsCockpit, let atlas = assets?.assembly.faces else { return }
+    cockpitElapsed += elapsed
+    guard immediate || cockpitStale || cockpitElapsed >= 0.2 && viewsCockpit else { return }
+    cockpitElapsed = 0
+    let all = cockpitStale
+    cockpitStale = false
+    faces.update(
+      displayWords(study.invokeMethod("faces", withArguments: [model.id, all])), atlas: atlas)
+    guard snapshot.flight?.gdu == nil,
+      let json = study.invokeMethod("glass", withArguments: [model.id])?.toString()
+    else { return }
+    panel.displays.update(
+      try? JSONDecoder().decode(FlightInstruments?.self, from: Data(json.utf8)), viewer: false)
+  }
+
+  private var viewsCockpit: Bool {
+    guard let screen = assets?.assembly.parts.first(where: { $0.screen != nil }) else {
+      return false
+    }
+    let c = screen.center
+    return simd_distance(viewState.presented.eye, SIMD3(c[0], c[1], c[2])) < 4
+  }
+
   private func flushPanel() {
     guard panelPending, inspector || system?.id == "avionics" else { return }
-    // Screen planes stay live even with the inspector closed. Compose once
-    // per instrument sample, independently of the display link and solver.
-    panel.displays.update(snapshot.flight)
+    // Screen planes stay live even with the inspector closed. Sample once per
+    // instrument update, independently of the display link and solver.
+    if showsFlight { panel.displays.update(snapshot.flight) }
     if inspector { panel.apply(snapshot) }
     panelPending = !inspector
     panelElapsed = 0
@@ -257,7 +319,6 @@ import SwiftUI
     _ next: Snapshot?, motion nextMotion: [String: Float], elapsed: Double, immediate: Bool
   ) {
     let moved = motion != nextMotion
-    let previousImage = panel.displays.image
     if moved { motion = nextMotion }
     if let next, next != snapshot {
       snapshot = next
@@ -265,12 +326,13 @@ import SwiftUI
     }
     panelElapsed += elapsed
     if immediate || paused || panelElapsed >= 0.2 { flushPanel() }
+    refreshCockpit(elapsed, immediate: immediate)
     #if os(iOS)
       // The full-screen viewer consumes the same instrument images directly.
-      // Skip motion and texture uploads for the covered 3D cockpit.
+      // Skip motion for the covered 3D cockpit.
       if panel.displays.expanded { return }
     #endif
-    if moved || previousImage !== panel.displays.image || immediate {
+    if moved || immediate {
       display?.refresh(self, elapsed: immediate ? 0 : elapsed)
     }
   }
@@ -293,17 +355,18 @@ import SwiftUI
         )
         return
       }
-      if program == nil {
+      if study == nil {
         let script = try String(contentsOf: StudyAssets.file("solver.js"), encoding: .utf8)
         guard let context = JSContext() else { throw StudyError.library }
         installSimulation(in: context)
-        guard let function = context.evaluateScript(script + "\n;Study.frame"),
-          context.exception == nil, !function.isUndefined
+        guard let study = context.evaluateScript(script + "\n;Study"),
+          context.exception == nil, study.isObject
         else { throw StudyError.simulation }
-        program = function
+        self.study = study
       }
       guard
-        let result = program?.call(withArguments: [model.id, system.id, elapsed, key, value, true]),
+        let result = study?.invokeMethod(
+          "frame", withArguments: [model.id, system.id, elapsed, key, value, true]),
         result.isString, let json = result.toString()
       else { throw StudyError.simulation }
       let next = try JSONDecoder().decode(StudyFrame.self, from: Data(json.utf8))

@@ -6,6 +6,7 @@
  * dimensions as the SR20 POH 11934-005 Figure 1-1 it was traced from; tailcone, fin and window outlines
  * traced from an SR20 G6 side photo (OO-CBB, s/n 2347, Wikimedia Commons).
  */
+import { fillGlass } from "@/lib/livery";
 import * as THREE from "three";
 import { fuselageNormal } from "@/lib/fuselage-openings";
 import { curvedSkinPatch } from "@/lib/skin-patch";
@@ -625,12 +626,10 @@ export function paintSkin(): THREE.CanvasTexture {
     [1.72, 1.0],
     [2.47, 1.0],
   ]);
-  g.fillStyle = glass();
-  g.fill();
+  fillGlass(g, glass());
   [WIN.rear].forEach((w) => {
     path(w);
-    g.fillStyle = glass();
-    g.fill();
+    fillGlass(g, glass());
     g.strokeStyle = "#0B1014";
     g.lineWidth = 3;
     g.stroke();

@@ -9,6 +9,7 @@ import { FW, doorHinge, wingSec, loft } from "@/aircraft/sr22t/geometry";
 import { ETT, AIL_SECTOR, RUD_HORN, CARR, PULLEYS } from "@/aircraft/sr22t/rig";
 import { toV, type Vec3 } from "@/lib/math";
 import { pitotClearance } from "./sr22t-pitot-clearance";
+import { withoutCabinTrim } from "./helpers";
 
 // Closed doors and neutral controls, matching the renderer's rest transforms.
 const parents: Record<string, THREE.Matrix4> = {};
@@ -31,7 +32,7 @@ for (const side of [-1, 1]) parents[`rig:carr:${side < 0 ? "L" : "R"}`] = transl
 
 type Solid = Pick<(typeof CAT.parts)[number], "geo" | "name" | "pos" | "rot" | "scale" | "parent">;
 const solids: Solid[] = [
-  ...CAT.parts,
+  ...withoutCabinTrim(CAT.parts),
   ...CAT.surfaces.map((s) => ({ name: s.name, geo: s.geo, pos: s.pivot })),
   // Full wet-wing volume matches Airplane.tsx/Tanks, independent of fuel quantity.
   ...[-1, 1].map((side) => ({

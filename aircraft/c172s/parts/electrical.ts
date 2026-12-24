@@ -142,6 +142,7 @@ part(() => box(0.012, 0.075, 0.25), ["electrical"], {
   id: "parts.electrical.circuit-breaker-panel.014",
   pos: P3(17.8, -10.2, 49.6),
   color: "#3A3424",
+  solidColor: "#24282C",
   name: "Circuit breaker panel",
   note: "Below the switch panel, under the pilot's control wheel: CROSSFEED, BUS 1, BUS 2 on the left; ESS, AVN BUS 1, AVN BUS 2 on the right. Only ESS and AVN breakers can be pulled (POH 7-11, 7-57).",
   pin: true,

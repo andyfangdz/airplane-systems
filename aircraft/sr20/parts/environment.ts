@@ -1,6 +1,7 @@
 /** SR20 G6 ECS: POH 11934-005 §7-62–68 (Revision A1); AMM 12137-002 RA/A1 ch. 21.
  * Topology is source-backed; all component dimensions and duct stations are illustrative. */
-import { TorusGeometry } from "three";
+import { airOutlet, climateKnobs } from "@/aircraft/cirrus/cockpit";
+import { defrostSlot } from "@/aircraft/cirrus/glareshield";
 import type { PartAnim } from "@/lib/catalogue";
 import { mergeGeos } from "@/lib/geometry";
 import type { Vec3 } from "@/lib/math";
@@ -146,15 +147,7 @@ part(() => box(0.02, 0.075, 0.052), ["environment"], {
   pin: true,
   note: "Lower RH instrument panel: OFF–0–1–2–3 airflow selector, vent buttons, temperature selector and optional A/C/recirculation buttons (POH 7-66–68, Fig 7-15; AMM 21-60 pp. 1–2, Fig 21-60-1 sheet 1). 2 A CABIN AIR CONTROL breaker on MAIN BUS 1 (POH 7-62). Dimensions approximate.",
 });
-part(
-  () =>
-    mergeGeos([
-      ...[-1, 1].map((s) => cyl(0.013, 0.016, "x", 20).translate(-0.017, s * 0.017, 0.007)),
-      ...[-2, -1, 0, 1, 2].map((i) => box(0.004, 0.008, 0.009).translate(-0.012, i * 0.012, -0.015)),
-    ]),
-  ["environment"],
-  { id: "parts.environment.ecs-controls", pos: ECS_PANEL, color: "#606568" },
-);
+part(climateKnobs, ["environment"], { id: "parts.environment.ecs-controls", pos: ECS_PANEL, color: "#606568" });
 part(() => box(0.08, 0.04, 0.12), ["environment"], {
   id: "parts.environment.ecs-controller.014",
   pos: ECS_CONTROLLER,
@@ -169,7 +162,8 @@ export const CREW_PANEL_VENT = (s: number): Vec3 => [2.172, -0.065, s < 0 ? -0.1
 export const CREW_FLOOR_VENT = (s: number): Vec3 => [2.32, -0.257, s * 0.32];
 export const PAX_PANEL_VENT = (s: number): Vec3 => [0.48, 0, s * 0.517];
 export const PAX_FLOOR_VENT = (s: number): Vec3 => [0.48, -0.43, s * 0.517];
-export const DEFROST_VENT: Vec3 = [2.32, 0.352, 0];
+/** Supply end of the slot in the glareshield, at the base of the windshield. */
+export const DEFROST_VENT: Vec3 = [2.38, 0.264, 0];
 for (const s of [-1, 1]) {
   part(() => box(0.2, 0.48, 0.015), ["environment", "cabin"], {
     instance: [s],
@@ -201,29 +195,15 @@ for (const s of [-1, 1]) {
       "Chest high in the LH/RH rear cabin wall trim; direct passenger-panel duct",
     ],
   ] as [string, string, Vec3, string][])
-    part(
-      () => {
-        // Recessed black gasper with a rolled surround and an open, adjustable nozzle.
-        // The two rear outlets face inboard. Cockpit outlets face aft.
-        const g = mergeGeos([
-          cyl(0.021, 0.014, "z", 24).translate(0, 0, -0.005),
-          new TorusGeometry(0.02, 0.0032, 6, 24).translate(0, 0, 0.003),
-          new TorusGeometry(0.013, 0.003, 6, 24).translate(0, 0, 0.005),
-          new TorusGeometry(0.009, 0.002, 6, 24).rotateX(0.22).translate(0, 0, 0.008),
-        ]);
-        return g.rotateY(key === "armrest" ? (s < 0 ? 0 : Math.PI) : -Math.PI / 2);
-      },
-      ["environment"],
-      {
-        id: "parts.environment.part.016",
-        instance: [s, key],
-        pos: at,
-        color: "#15191D",
-        name,
-        pin: s < 0,
-        note: `${note}. Occupant rotates the nozzle from off to maximum; these branches have no manifold butterfly (POH 7-65–66; AMM 21-20 p. 1). Eleven outlets total in this G6 arrangement. Dimensions approximate.`,
-      },
-    );
+    part(() => airOutlet(key === "armrest" ? s : undefined), ["environment"], {
+      id: "parts.environment.part.016",
+      instance: [s, key],
+      pos: at,
+      color: "#15191D",
+      name,
+      pin: s < 0,
+      note: `${note}. Occupant rotates the nozzle from off to maximum; these branches have no manifold butterfly (POH 7-65–66; AMM 21-20 p. 1). Eleven outlets total in this G6 arrangement. Dimensions approximate.`,
+    });
   part(() => cyl(0.024, 0.012, "y"), ["environment"], {
     instance: [s],
     id: "parts.environment.kick-plate-floor-outlet.017",
@@ -243,10 +223,10 @@ for (const s of [-1, 1]) {
     note: "Non-adjustable passenger floor vent in the lower LH/RH rear cabin side trim, fed through the floor butterfly and passenger-floor duct (POH 7-65–66; AMM 21-40 p. 1). Position and size approximate.",
   });
 }
-part(() => mergeGeos([box(0.03, 0.008, 0.52), box(0.03, 0.03, 0.1).translate(0, -0.015, 0)]), ["environment"], {
+part(() => defrostSlot().translate(0, 0.032, 0), ["environment"], {
   id: "parts.environment.windshield-diffuser.019",
   pos: DEFROST_VENT,
-  color: "#9AA3AA",
+  color: "#4A5157",
   name: "Windshield diffuser",
   pin: true,
   note: "In the glareshield/lower windshield trim, directing conditioned air to the base of the windshield through the defrost duct (POH 7-65; AMM 21-40 p. 7). Shown as a central supply housing and slot; dimensions approximate.",

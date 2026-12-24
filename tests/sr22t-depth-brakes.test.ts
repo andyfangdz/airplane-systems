@@ -19,6 +19,7 @@ import { FW, inFus, wingP, wLE, wC, WR, WTIP, doorHinge, type DoorKey } from "@/
 import { ETT, CARR, AIL_SECTOR, RUD_HORN, PULLEYS } from "@/aircraft/sr22t/rig";
 import type { PartSpec } from "@/lib/catalogue";
 import { bvhRaycast } from "./helpers/bvhRaycast";
+import { withoutCabinTrim } from "./helpers";
 
 const parts = (name: string) => CAT.parts.filter((p) => p.name === name);
 const sidePart = (name: string, s: number) => parts(name).find((p) => Math.sign(p.pos![2]) === s)!;
@@ -189,7 +190,7 @@ it("brake solids and plumbing clear every other world-space solid and expose the
   const faceMargin = 0.001; // Illustrative chafe clearance, AMM 32-10 PDF 1392; Figs 32-42-3/5 PDF 1469/1481.
   const ray = new THREE.Raycaster();
   const directions = [new THREE.Vector3(0.31, 0.83, 0.47).normalize(), new THREE.Vector3(-0.6, 0.2, -0.77).normalize()];
-  const solids = CAT.parts.map((p) => {
+  const solids = withoutCabinTrim(CAT.parts).map((p) => {
     const geo = p.geo();
     const local = new THREE.Matrix4().compose(
       position({ ...p, pos: p.pos ?? [0, 0, 0] }),

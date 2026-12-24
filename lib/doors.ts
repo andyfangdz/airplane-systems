@@ -3,7 +3,7 @@ import type { Catalogue, PartSpec } from "./catalogue";
 import { tubeGeo } from "./geometry";
 import { fuselageOpenings, insetOutline } from "./fuselage-openings";
 import type { Vec3 } from "./math";
-import { mats, skinMat } from "./materials";
+import { mats, SKIN_INTERIOR, skinMat } from "./materials";
 import type { SysId } from "./systems";
 
 export interface StudyDoor {
@@ -54,12 +54,16 @@ export function doorMatrix(door: StudyDoor, fraction: number, target = new THREE
 export const doorPoint = (door: StudyDoor, point: THREE.Vector3, fraction: number) =>
   point.clone().applyMatrix4(doorMatrix(door, fraction));
 
+/** The inside of a painted door, matching the fixed cabin lining. */
+export const DOOR_INTERIOR = SKIN_INTERIOR;
 /** Exterior paint is not mirrored onto the cabin trim. Shared with the SR22T door treatment. */
 export function plainDoorInterior(material: THREE.MeshStandardMaterial) {
+  const trim = new THREE.Color(DOOR_INTERIOR).toArray().map((v) => v.toFixed(4));
+  material.userData.interior = DOOR_INTERIOR;
   material.onBeforeCompile = (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace(
       "#include <map_fragment>",
-      "#include <map_fragment>\nif (!gl_FrontFacing) diffuseColor = vec4(diffuse, opacity);",
+      `#include <map_fragment>\nif (!gl_FrontFacing) diffuseColor = vec4(${trim.join(", ")}, opacity);`,
     );
   };
   material.customProgramCacheKey = () => "plain-door-interior";
@@ -77,8 +81,8 @@ export function registerDoorPanels(
   texture: () => THREE.Texture,
 ) {
   let material: THREE.MeshStandardMaterial | undefined;
-  const glass = mats("#354C5A").on.clone();
-  glass.side = THREE.DoubleSide;
+  // One-sided, so the windows are clear from the cabin.
+  const glass = mats("#354C5A").on;
   for (const door of doors) {
     const edge = insetOutline(door.outline);
     const add = (name: string, geo: () => THREE.BufferGeometry, glazing = false) =>
@@ -92,6 +96,7 @@ export function registerDoorPanels(
         pin: true,
         fairing: true,
         ext: true,
+        glazing: glazing || undefined,
         color: glazing ? "#354C5A" : "#F3F5F6",
         solidMaterial: () => (glazing ? glass : (material ??= plainDoorInterior(skinMat(texture).clone()))),
       });

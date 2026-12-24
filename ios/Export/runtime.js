@@ -1,6 +1,9 @@
 // Bundled into a single, local JavaScriptCore program. Only model inputs and numeric/text
 // snapshots cross the boundary. There is no JavaScript renderer or remote code loader.
-import { instruments, distribution, pitotDisplay } from "./instruments";
+import { instruments, distribution, glassInputs, pitotDisplay } from "./instruments";
+import { drawFaces } from "./cockpit";
+
+export { faceList } from "./cockpit";
 import { createSR20Simulation } from "@/aircraft/sr20/simulation";
 import { createSR22TSimulation, OXY_SCENARIOS } from "@/aircraft/sr22t/simulation";
 import { createC172Simulation } from "@/aircraft/c172s/simulation";
@@ -53,6 +56,9 @@ const fleet = {
   da40: [createDA40Simulation, daAlerts],
   m20c: [createM20CSimulation, mooneyAlerts],
 };
+// What each airplane shows on its panel, and the last faces sent to the native view.
+const cockpits = new Map(),
+  drawn = new Map();
 const ignition = ["OFF", "R", "L", "BOTH", "START"];
 const flapStops = {
   sr20: [0, 50, 100],
@@ -116,6 +122,10 @@ function aircraft(id) {
   let spin = 0;
 
   const cessna = !!store.getState().s.elec.cb;
+  cockpits.set(id, () => {
+    const { s, E } = store.getState();
+    return { live, s, E, glass: glassInputs(id, s, E, live, sim.time) };
+  });
   return (dt, system, ui) => {
     sim.advance(dt);
     const { s, E, update } = store.getState();
@@ -625,9 +635,12 @@ function flight(id) {
   };
 }
 function start(id) {
+  cockpits.delete(id);
+  drawn.delete(id);
   if (fleet[id]) return aircraft(id);
   if (id === "falcon6x") {
     const study = { pose: "neutral", entry: 0 };
+    cockpits.set(id, () => ({}));
     return (dt, _, ui) => {
       ui.field(study, "pose", "Flaperons", ["neutral", "lift", "left", "right"]);
       ui.field(study, "entry", "Airstair extension");
@@ -710,4 +723,24 @@ export function frame(id, system, elapsed, key, value, incremental = false) {
   // Keep actions bound to the latest simulation even when all labels and values
   // are unchanged. Avoid decoding the entire breaker panel for a propeller tick.
   return unchanged ? JSON.stringify({ motion }) : JSON.stringify({ ...panel, motion });
+}
+
+/** PFD and MFD inputs for the 3D cockpit in any system. The avionics studies carry their own. */
+export function glass(id) {
+  return JSON.stringify(cockpits.get(id)?.().glass ?? null);
+}
+/** Changed instrument faces, each as [face, word count, ...display-list words]. */
+export function faces(id, all) {
+  const cockpit = cockpits.get(id)?.();
+  if (!cockpit) return new Uint32Array();
+  const last = (all ? undefined : drawn.get(id)) ?? [];
+  const next = drawFaces(id, cockpit.live, cockpit).map(([, words]) => words);
+  drawn.set(id, next);
+  return new Uint32Array(
+    next.flatMap((words, i) =>
+      last[i]?.length === words.length && words.every((word, n) => word === last[i][n])
+        ? []
+        : [i, words.length, ...words],
+    ),
+  );
 }

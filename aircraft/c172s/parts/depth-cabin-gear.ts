@@ -2,7 +2,8 @@
 /** C172S cabin/gear mechanisms. POH172SPHBUS-04 7-23–28,7-46,7-62; 172RPC24
  * Chapters21,25,32,52. All shapes and installation offsets are schematic. */
 import type { Vec3 } from "@/lib/math";
-import { box, cyl, tubeGeo, onSkin, X, Y } from "../geometry";
+import { sweepGeo } from "@/lib/geometry";
+import { box, cyl, onSkin, X, Y } from "../geometry";
 import { DEPTH as D } from "../depth-anchors";
 import { P3, PV, part } from "./catalogue";
 import { CAT } from "./catalogue";
@@ -10,6 +11,8 @@ const depthStart = CAT.parts.length;
 import { MG } from "./gear";
 const steel = "#899AA5",
   cab = "#A08F74";
+/** Half thickness and half width of belt webbing. */
+const webbing = (): [number, number] => [0.002, 0.023];
 for (const side of [-1, 1]) {
   for (const rail of [-1, 1])
     part(() => box(0.56, 0.016, 0.025), ["cabin"], {
@@ -86,13 +89,24 @@ for (const side of [-1, 1]) {
     ["row-002", 76, side * 16, 73, 45],
   ] as const)
     part(
-      () => tubeGeo([P3(fs + 10, topBL, topH), P3(fs + 6, side * 9, seatH + 8), P3(fs, side * 7, seatH - 6)], 0.009, 0),
+      () =>
+        sweepGeo(
+          [
+            P3(fs + 10, topBL, topH),
+            // From the centreline reel, over the seat back and clear of the displays.
+            ...(fs === 42 ? [P3(51, side * 12, 72), P3(49, side * 14, 61)] : []),
+            P3(fs + 6, side * 9, seatH + 8),
+            P3(fs, side * 7, seatH - 6),
+          ],
+          webbing,
+        ),
       ["cabin"],
       {
         id: "parts.depth-cabin-gear.part.003",
         instance: [side, rowKey2],
         name: fs === 42 ? "Front shoulder harness" : "Rear shoulder harness",
         color: "#5F666C",
+        solidColor: "#25272A",
         pin: side < 0,
         note: "Continuous restraint webbing from the inertia reel to the occupied seating position (POH 7-25–26). Path depicts the empty-seat study arrangement; belt anchorage and webbing dimensions approximate.",
       },
@@ -102,13 +116,19 @@ for (const side of [-1, 1]) {
     ["row-002", 76],
   ] as const)
     part(
-      () => tubeGeo([P3(fs, side * 15, 33), P3(fs - 2, side * 12, 34), P3(fs, side * 7, fs < 50 ? 34 : 35)], 0.009, 0),
+      () =>
+        sweepGeo(
+          [P3(fs, side * 15, 33), P3(fs - 2, side * 12, 34), P3(fs, side * 7, fs < 50 ? 34 : 35)],
+          webbing,
+          [0, 1, 0],
+        ),
       ["cabin"],
       {
         id: "parts.depth-cabin-gear.part.004",
         instance: [side, rowKey3],
         name: fs < 50 ? "Front lap belt" : "Rear lap belt",
         color: "#5F666C",
+        solidColor: "#25272A",
         note: "Lap portion of the integrated restraint (POH 7-25–26). Schematic empty-seat webbing.",
       },
     );

@@ -1,7 +1,8 @@
+import { Vector2 } from "three";
 import { registerCabinTrim } from "@/lib/cabin-trim";
 /** Original 1968 OM p. 15; MAN205 Fig 15 (1968–1975 cabin) and Fig 16 (baggage). */
 import { attachDoorParts, doorHardwareMotion, registerDoorPanels } from "@/lib/doors";
-import { DOORS, DOOR_SKIN, FUSE, WIN, doorPaint, paintSkin, box, cyl, onSkin, tubeGeo } from "../geometry";
+import { DOORS, DOOR_SKIN, FUSE, FW, WIN, doorPaint, paintSkin, box, cyl, onSkin, tubeGeo } from "../geometry";
 import { useM20C } from "../store";
 import { CAT } from "./catalogue";
 export const DOOR_POSE: Record<string, number> = { cabin: 0, baggage: 0 };
@@ -77,9 +78,21 @@ CAT.part(() => box(0.035, 0.03, 0.018), ["cabin"], {
   note: "Handle-operated cabin latch (1968 OM p. 15; MAN205 Fig 15, 1968–1975 installation). Shape, placement and latch rotation illustrative.",
 });
 
+const sill = [1.68, 1.62, 1.56, 1.5].map((x) =>
+  DOOR_SKIN.parameter(onSkin(x, 0.235 + ((x - 1.5) * 0.06) / 0.18, 1, 1)),
+);
 registerCabinTrim(CAT, FUSE, DOOR_SKIN, {
-  aft: -0.5,
-  front: 1.56,
+  aft: -0.76,
+  front: FW - 0.03,
+  // Forward to the firewall below the windshield, whose side edge runs up the post to the roof.
+  liningOutline: [
+    new Vector2(-0.76, -1),
+    new Vector2(FW - 0.03, -1),
+    new Vector2(FW - 0.03, sill[0].y),
+    ...sill,
+    new Vector2(1.5, 1),
+    new Vector2(-0.76, 1),
+  ],
   doors: DOORS,
   windows: [
     { side: -1, outline: DOOR_SKIN.outline(WIN.front) },

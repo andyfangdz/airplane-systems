@@ -63,6 +63,7 @@ part(() => cyl(0.012, 0.03, "x"), ["environment"], {
     id: "parts.cabin.defroster-outlet.006",
     pos: P3(15.5, s * 7, 66),
     color: AIR,
+    solidColor: "#33383E",
     name: "Defroster outlet",
     note: "Two outlets at the lower edge of the windshield; each has a knob-operated sliding valve (POH 7-62).",
     pin: s > 0,

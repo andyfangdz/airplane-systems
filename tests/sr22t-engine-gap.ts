@@ -9,6 +9,7 @@ import { AIL_SECTOR, CARR, ETT, PULLEYS, RUD_HORN } from "@/aircraft/sr22t/rig";
 import { FLOWS } from "@/aircraft/sr22t/flows";
 import { curveOf } from "@/lib/geometry";
 import { toV } from "@/lib/math";
+import { withoutCabinTrim } from "./helpers";
 
 const faces = (g: BufferGeometry) => {
   const position = g.getAttribute("position"),
@@ -78,7 +79,7 @@ export const tube = (f: (typeof FLOWS)[number]) => {
   const g = new TubeGeometry(curve, Math.max(24, Math.round(curve.getLength() * 28)), f.r ?? 0.012, 6, false);
   return shape(g, `flow ${f.key}`, { key: f.key });
 };
-export const allSolids = () => CAT.parts.map(solid);
+export const allSolids = () => withoutCabinTrim(CAT.parts).map(solid);
 export const allTubes = () => FLOWS.filter((f) => f.tube !== false).map(tube);
 
 const segment = (a: Line3, b: Line3) => {

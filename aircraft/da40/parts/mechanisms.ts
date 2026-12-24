@@ -115,7 +115,7 @@ bindHardwareMotion(CAT, "Rear door safety lever", () => (mesh) => {
   mesh.rotation.z = sim().s.doors.rear ? 0 : 0.8;
 });
 
-CAT.part(() => cabinFloor(FUSE, fs(3.98), fs(1.8), -0.56), ["cabin", "airframe"], {
+CAT.part(() => cabinFloor(FUSE, fs(3.98), fs(1.39), -0.56), ["cabin", "airframe"], {
   id: "parts.mechanisms.cabin-floor-covering.002",
   name: "Cabin floor covering",
   fairing: true,

@@ -1,16 +1,18 @@
 import { act } from "@react-three/fiber";
 import { paint } from "./paint.mjs";
 import { createElement } from "react";
-import { Mesh } from "three";
-import { row, sample, writeMesh } from "./mesh.mjs";
+import { Color, Mesh } from "three";
+import { faceAtlas, row, sample, writeMesh } from "./mesh.mjs";
 
 export async function airplane(meta, load, output) {
   const { id } = meta;
   const source = (path) => load("aircraft/" + id + "/" + path);
   const { mountScene } = await load("tests/engine-mount.ts");
   const { useView } = await load("lib/view.ts");
-  const { specGeo } = await load("lib/catalogue.ts");
+  const { solidFinish, specGeo } = await load("lib/catalogue.ts");
   const { sysColor } = await load("lib/systems.ts");
+  const { finishMat, SKIN_INTERIOR } = await load("lib/materials.ts");
+  const { DOOR_INTERIOR } = await load("lib/doors.ts");
   const { CAT, TAIL_SHELLS = [], PROP, DOOR_POSE } = await source("parts/index.ts");
   const { Model } = await source("Airplane.tsx");
   // The SR22T sets the cabin skin and glass in a frame callback, after mounting.
@@ -42,6 +44,15 @@ export async function airplane(meta, load, output) {
         useView.setState({ spot });
       }
     }
+    // Interior trim and fairings ghost like the skin in X-ray but keep their own
+    // color when solid. Everything else in the skin takes the exterior white.
+    function solidColor(p, sys) {
+      const color =
+        (p.sys && !p.screen && solidFinish(p)) ??
+        (p.sys && (p.fairing || p.plate) ? (p.color ?? sysColor(sys[0], "light")) : undefined);
+      if (color) return new Color(color).getHex();
+      return p.finish ? finishMat[p.finish].color.getHex() : undefined;
+    }
     const specs = new Map([...CAT.shells, ...TAIL_SHELLS, ...CAT.surfaces].map((p) => [specGeo(p), p]));
     const rows = [],
       found = new Set();
@@ -56,23 +67,51 @@ export async function airplane(meta, load, output) {
       const entry = row(mesh, {
         equipment: p.fitted ? p.fitted() === defaultEquipment : undefined,
         spotlightOnly: spotlightOnly(p, mesh),
+        concealed: mesh.userData.concealed || p.concealed || undefined,
+        // From the cabin the windows are clear.
+        glazing: p.glazing || (doorPaint && p.name === "Door window") || undefined,
         screen: p.screen,
+        face: p.screen && !["pfd", "mfd"].includes(p.screen) ? { px: p.px, size: p.size } : undefined,
         id: p.screen ? "screen:" + p.screen : (part?.id ?? (part?.key ? "surface:" + part.key : undefined)),
         name: p.name ?? "",
         note: p.note ?? "",
         sys,
         skin: !p.sys || !!p.fairing || !!p.axis || !!p.plate,
         color: p.color ?? sysColor(sys[0], "light"),
-        solid: p.solidColor ? parseInt(p.solidColor.slice(1), 16) : undefined,
+        // The web draws plates as clear glass. Keep the structural ones solid here.
+        glass: (p.plate && !sys.includes("airframe")) || undefined,
+        solid: solidColor(p, sys),
         prop: p.parent?.startsWith("blade:") ? PROP : undefined,
       });
       entry.source = part;
       if (doorPaint && p.fairing && p.parent?.startsWith("door:")) {
         if (p.name === "Door window") entry.metadata.solid = parseInt(p.color.slice(1), 16);
-        else entry.source = { ...part, skin: doorPaint };
+        else {
+          entry.source = { ...part, skin: doorPaint };
+          entry.metadata.interior = parseInt(DOOR_INTERIOR.slice(1), 16);
+        }
       }
       rows.push(entry);
     };
+    // The export mounts parts without their animations. These span two fittings, so they have no other resting place.
+    const struts = [];
+    mounted.scene.traverse((mesh) => {
+      const spec = mesh.userData.spec;
+      if (id === "sr22t" && spec?.anim && /strut|lanyard/i.test(spec.name ?? ""))
+        struts.push({ mesh, anim: spec.anim });
+    });
+    const span = () => {
+      for (const { mesh, anim } of struts) {
+        anim(mesh, 0);
+        if (mesh.userData.spec.name === "Gas strut piston") {
+          // A rigid rod that slides out of the barrel. Stretching it isn't a pose the app can interpolate.
+          mesh.translateY(0.13 - mesh.scale.y / 2);
+          mesh.scale.y = 0.26;
+        }
+        mesh.updateMatrixWorld(true);
+      }
+    };
+    span();
     await act(async () => mounted.scene.traverseVisible(collect));
     for (const p of [...CAT.visibleSnapshot(), ...CAT.shells, ...TAIL_SHELLS, ...CAT.surfaces]) {
       if (!found.has(p) && specGeo(p).attributes.position.count) throw Error(id + ": missing " + p.id);
@@ -199,11 +238,12 @@ export async function airplane(meta, load, output) {
           sample(rows, "door:" + key, 8, (t) => {
             doors[key] = t;
             mounted.frame();
+            span();
           });
       }
     }
-    await paint(id, rows, output);
-    await writeMesh(output, id, rows, { walk, standardWalk, groundY: GROUND_Y });
+    await paint(id, rows, output, SKIN_INTERIOR);
+    await writeMesh(output, id, rows, { walk, standardWalk, groundY: GROUND_Y, faces: faceAtlas(rows) });
     return {
       ...meta,
       category: "Airplanes",

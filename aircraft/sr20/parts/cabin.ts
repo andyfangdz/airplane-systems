@@ -3,43 +3,32 @@
  * trim cartridges, flap drive and switch, fuel selector and boost pump switch, CAPS handle, fire extinguisher, armrest,
  * ELT and ALT AIR knob.
  */
+import { seatBackrest, seatCushion, seatPad } from "@/lib/seats";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { mergeGeos, roundEnds, sweepGeo } from "@/lib/geometry";
 import { clamp, ease, type Vec3 } from "@/lib/math";
-import { box, cyl, sectionSlab, tubeGeo } from "../geometry";
+import { extinguisherBottle, extinguisherMount, flapKnob } from "@/aircraft/cirrus/cockpit";
+import { glareshield, instrumentPanel } from "@/aircraft/cirrus/glareshield";
+import { FUSE, box, cyl, tubeGeo } from "../geometry";
 import { useSR20 } from "../store";
 import { live } from "../model";
 import { part, selPtrAnim } from "./catalogue";
 
 /* ---------- cockpit / cabin ---------- */
-part(() => sectionSlab(2.3, -0.18, 0.3, 0.97, 0.04, 2.32), ["avionics", "cabin"], {
+part(() => instrumentPanel(FUSE), ["avionics", "cabin"], {
   id: "parts.cabin.instrument-panel.001",
   color: "#2B3238",
   name: "Instrument panel",
   note: "All-metal sectional panel under a composite glareshield.",
 });
-// The brow wraps over the display bezels and into the outboard cheeks
-// (POH Fig 7-4). Carry each rounded edge all the way back to the panel.
-part(
-  () =>
-    mergeGeos([
-      sectionSlab(2.24, 0.277, 0.35, 0.95, 0.2, 2.36),
-      sectionSlab(2.232, 0.212, 0.289, 0.948, 0.112, 2.29),
-      new RoundedBoxGeometry(0.148, 0.089, 0.625, 3, 0.033).translate(2.205, 0.257, 0),
-      ...[-1, 1].map((s) =>
-        new RoundedBoxGeometry(0.116, 0.077, 0.143, 3, 0.032).rotateX(s * 0.48).translate(2.222, 0.227, s * 0.319),
-      ),
-    ]),
-  ["cabin"],
-  {
-    id: "parts.cabin.glareshield.002",
-    color: "#202428",
-    name: "Glareshield",
-    note: "Projects over the panel; windshield diffuser outlet runs along its base.",
-  },
-);
+part(() => glareshield(FUSE), ["cabin"], {
+  id: "parts.cabin.glareshield.002",
+  color: "#202428",
+  name: "Glareshield",
+  note: "Projects over the panel; windshield diffuser outlet runs along its base.",
+});
 /** Prism: a profile in the x–y plane (side view) extruded across z0…z1. */
 function prism(pts: [number, number][], z0: number, z1: number) {
   const g = new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y))), {
@@ -260,52 +249,32 @@ part(() => box(0.4, 0.18, 0.02), ["electrical"], {
 // reveal between bolsters. Head cushions follow the recline of the seat back.
 const leather = "#545052",
   insert = "#98938e";
-const pad = (depth: number, height: number, width: number, r: number) =>
-  new RoundedBoxGeometry(depth, height, width, 2, r);
+const pad = seatPad;
+const CREW_SEAT = { length: 0.48, width: 0.393, backHeight: 0.58, backWidth: 0.363, head: 0.146 };
 for (const [seat, z, name] of [
   ["pilot", -0.33, "Pilot seat"],
   ["copilot", 0.33, "Front passenger seat"],
 ] as const) {
-  part(
-    () =>
-      mergeGeometries([
-        pad(0.48, 0.1, 0.393, 0.039),
-        ...[-1, 1].map((d) => pad(0.416, 0.078, 0.075, 0.035).translate(0.021, 0.035, d * 0.159)),
-      ]),
-    ["cabin"],
-    {
-      id: "parts.cabin.part.014",
-      instance: [seat],
-      pos: [1.25, -0.4, z],
-      color: leather,
-      name,
-      fairing: true,
-      pin: true,
-      note: "Individually adjustable front seat on upward-angled fore/aft tracks, with an integral aluminum-honeycomb energy-absorption core. Do not kneel or stand on the seat (POH 7-27–28 and AMM 25-10 p. 1). Upholstery is translucent in X-ray to expose hardware. Dimensions approximate.",
-    },
-  );
-  part(
-    () =>
-      mergeGeometries([
-        pad(0.095, 0.58, 0.363, 0.047),
-        ...[-1, 1].map((d) =>
-          pad(0.103, 0.48, 0.073, 0.035)
-            .rotateZ(-0.087)
-            .translate(0.026, 0, d * 0.145),
-        ),
-      ]),
-    ["cabin"],
-    {
-      id: "parts.cabin.part.015",
-      instance: [seat],
-      pos: [0.98, -0.08, z],
-      rot: [0, 0, 0.2],
-      color: leather,
-      name,
-      fairing: true,
-      note: "Reclining front seat back with integral headrest, four-point inflatable restraint and seat-back dual inertia reels. Folds forward for rear-seat access (POH 7-28–30 and AMM 25-10 p. 1). Back angle and dimensions approximate.",
-    },
-  );
+  part(() => seatCushion(CREW_SEAT), ["cabin"], {
+    id: "parts.cabin.part.014",
+    instance: [seat],
+    pos: [1.25, -0.4, z],
+    color: leather,
+    name,
+    fairing: true,
+    pin: true,
+    note: "Individually adjustable front seat on upward-angled fore/aft tracks, with an integral aluminum-honeycomb energy-absorption core. Do not kneel or stand on the seat (POH 7-27–28 and AMM 25-10 p. 1). Upholstery is translucent in X-ray to expose hardware. Dimensions approximate.",
+  });
+  part(() => seatBackrest(CREW_SEAT), ["cabin"], {
+    id: "parts.cabin.part.015",
+    instance: [seat],
+    pos: [0.98, -0.08, z],
+    rot: [0, 0, 0.2],
+    color: leather,
+    name,
+    fairing: true,
+    note: "Reclining front seat back with integral headrest, four-point inflatable restraint and seat-back dual inertia reels. Folds forward for rear-seat access (POH 7-28–30 and AMM 25-10 p. 1). Back angle and dimensions approximate.",
+  });
   part(
     () =>
       mergeGeometries([
@@ -459,27 +428,19 @@ YOKES.forEach(({ side }) => {
 export const FT = { x: 0.66, y: -0.54 };
 // POH 7-23: at the bottom of the console's vertical section. Fig. 7-4 (7-14/7-15) item 10 is the panel between the avionics panel
 // (15) and the engine controls (13), knob on its right: here at the foot of the upright avionics panel, right of centre.
-part(
-  () =>
-    mergeGeos([
-      cyl(0.005, 0.024, "x", 12).translate(0.006, 0, 0),
-      new RoundedBoxGeometry(0.022, 0.012, 0.047, 2, 0.005).translate(-0.008, 0, 0),
-    ]),
-  ["flaps"],
-  {
-    id: "parts.cabin.flaps-switch.022",
-    pos: STACK.at(0.08, 0.02, 0.04),
-    rot: STACK.rot,
-    color: "#cad0cf",
-    anim: (m) => {
-      const cmd = SR().flaps.cmd;
-      m.position.fromArray(STACK.at(cmd === 0 ? 0.104 : cmd === 50 ? 0.08 : 0.056, 0.02, 0.04));
-    },
-    name: "FLAPS switch",
-    pin: true,
-    note: "Airfoil-shaped knob at the bottom of the console's vertical section, with detents at UP (0%), 50% and 100%; VFE is marked at 50% and 100%. A light at each position comes on when the flaps reach it: UP green, 50% and 100% yellow (POH 7-23, Fig. 7-4 item 10). Position in the model is approximate.",
+part(flapKnob, ["flaps"], {
+  id: "parts.cabin.flaps-switch.022",
+  pos: STACK.at(0.08, 0.02, 0.04),
+  rot: STACK.rot,
+  color: "#cad0cf",
+  anim: (m) => {
+    const cmd = SR().flaps.cmd;
+    m.position.fromArray(STACK.at(cmd === 0 ? 0.104 : cmd === 50 ? 0.08 : 0.056, 0.02, 0.04));
   },
-);
+  name: "FLAPS switch",
+  pin: true,
+  note: "Airfoil-shaped knob at the bottom of the console's vertical section, with detents at UP (0%), 50% and 100%; VFE is marked at 50% and 100%. A light at each position comes on when the flaps reach it: UP green, 50% and 100% yellow (POH 7-23, Fig. 7-4 item 10). Position in the model is approximate.",
+});
 // Figure 7-9 places the red selector between the padded armrest and the
 // engine controls. Keep its pointer, spindle and below-console plumbing coaxial.
 export const SELECTOR_X = 1.52;
@@ -583,40 +544,15 @@ part(() => box(0.03, 0.004, 0.025), ["caps", "cabin"], {
 // POH 7-94 and AMM 26-20, Fig 26-20-1. The cradle bridges to the
 // left duct trim. Model the bottle horizontally with the head facing aft.
 const extinguisher: Vec3 = [2.115, -0.411, -0.457];
-part(
-  () =>
-    mergeGeos([
-      cyl(0.036, 0.181, "x", 24),
-      new THREE.SphereGeometry(0.036, 24, 10).scale(0.62, 1, 1).translate(-0.089, 0, 0),
-      cyl(0.014, 0.03, "x").translate(-0.109, 0, 0),
-    ]),
-  ["cabin"],
-  {
-    id: "parts.cabin.fire-extinguisher.030",
-    pos: extinguisher,
-    color: "#D32640",
-    name: "Fire extinguisher",
-    note: "Halon 1211, class B & C. Quick-release bracket on the forward, outboard wall of the pilot footwell (POH 7-94, AMM 26-20 Fig 26-20-1). Horizontal bottle shown with the head aft. Size, offset and head direction are illustrative.",
-    pin: true,
-  },
-);
-part(
-  () =>
-    mergeGeos([
-      ...[-0.051, 0.055].flatMap((x) => [
-        cyl(0.038, 0.012, "x", 24).translate(x, 0, 0),
-        box(0.022, 0.025, 0.037).translate(x, 0, -0.059),
-      ]),
-      box(0.165, 0.038, 0.011).translate(0, 0, -0.04),
-      cyl(0.013, 0.026, "x", 16).translate(-0.13, 0, 0),
-      ...[-1, 1].map((s) =>
-        new RoundedBoxGeometry(0.008, 0.079, 0.016, 1, 0.003).rotateZ(s * 0.12).translate(-0.136 - s * 0.009, 0.024, 0),
-      ),
-      cyl(0.012, 0.02, "z").translate(-0.132, 0, 0.016),
-    ]),
-  ["cabin"],
-  { id: "parts.cabin.extinguisher-mount", pos: extinguisher, color: "#36393C" },
-);
+part(extinguisherBottle, ["cabin"], {
+  id: "parts.cabin.fire-extinguisher.030",
+  pos: extinguisher,
+  color: "#D32640",
+  name: "Fire extinguisher",
+  note: "Halon 1211, class B & C. Quick-release bracket on the forward, outboard wall of the pilot footwell (POH 7-94, AMM 26-20 Fig 26-20-1). Horizontal bottle shown with the head aft. Size, offset and head direction are illustrative.",
+  pin: true,
+});
+part(extinguisherMount, ["cabin"], { id: "parts.cabin.extinguisher-mount", pos: extinguisher, color: "#36393C" });
 part(() => new RoundedBoxGeometry(0.26, 0.107, 0.167, 2, 0.028), ["cabin"], {
   id: "parts.cabin.armrest-egress-hammer-hour-meters.031",
   pos: [1.315, -0.219, 0],

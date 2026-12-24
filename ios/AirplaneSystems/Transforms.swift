@@ -27,9 +27,53 @@ enum CameraMode: String, CaseIterable, Identifiable {
   var id: String { rawValue }
 }
 
+// The orbit is the destination of a camera move. Gestures and saved views use
+// it straight away, while the picture travels there from the last visible pose.
 final class CameraState {
   var revision = -1
   var orbit = Orbit()
+  fileprivate(set) var origin: Orbit?
+  private(set) var progress: Float = 1
+  private var flight: Transition?
+  // The pose on screen when a saved view replaces the orbit.
+  var departure: Orbit?
+
+  var moving: Bool { flight != nil }
+  var presented: Orbit { origin.map { orbit.moving(from: $0, fraction: progress) } ?? orbit }
+
+  func fly(from pose: Orbit, start: Double, duration: Double) {
+    origin = pose
+    progress = 0
+    flight = Transition(from: 0, to: 1, start: start, duration: duration)
+  }
+
+  func advance(to time: Double) {
+    guard let flight else { return }
+    progress = flight.progress(at: time)
+    if progress == 1 { land() }
+  }
+
+  func land() {
+    origin = nil
+    flight = nil
+    progress = 1
+  }
+
+  // Taking hold of the model stops the camera where it is.
+  func hold() {
+    guard moving else { return }
+    orbit = presented
+    land()
+  }
+
+  // A gesture during a flight moves both ends, so it takes effect at once.
+  func adjust(_ change: (inout Orbit) -> Void) {
+    change(&orbit)
+    if var pose = origin {
+      change(&pose)
+      origin = pose
+    }
+  }
 }
 
 struct Orbit {
@@ -40,13 +84,15 @@ struct Orbit {
   private(set) var zoomScale: Float = 1
   private var projectedBounds: [Point3] = []
   private var fitted: Float?
+  private var closeUp = false
   var aspect: Float = 1 { didSet { if aspect != oldValue { fit() } } }
   private let tangent = tan(Float.pi * 19 / 180)
   private var fitTangent: Float { 0.88 * tangent }
   var direction: Point3 { [sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)] }
   var right: Point3 { [cos(yaw), 0, -sin(yaw)] }
   var up: Point3 { simd_cross(direction, right) }
-  var distance: Float { (fitted ?? (radius * max(1, 0.94 / aspect))) * zoomScale }
+  private var authored: Float { radius * max(1, 0.94 / aspect) }
+  var distance: Float { (fitted ?? authored) * zoomScale }
   var eye: Point3 { target + direction * distance }
 
   mutating func zoom(by factor: Float) {
@@ -64,7 +110,8 @@ struct Orbit {
     for corner in projectedBounds {
       required = max(required, corner.z + max(abs(corner.x) / aspect, abs(corner.y)) / fitTangent)
     }
-    fitted = max(required, 0.06)
+    // A small group keeps the surroundings its author chose to show.
+    fitted = max(required, closeUp ? authored : 0.06)
   }
 
   // Center the isolated assembly between the four sides of the view frustum.
@@ -86,7 +133,8 @@ struct Orbit {
 
   mutating func reset(
     _ positions: [[Float]], mode: CameraMode, focus: Part?, overview: [Part],
-    centerGroup: Bool = false, exploded: Bool = false, preserveViewAngleAndZoom: Bool = false
+    centerGroup: Bool = false, closeUp: Bool = false, exploded: Bool = false,
+    preserveViewAngleAndZoom: Bool = false
   ) {
     func center(of part: Part) -> Point3 {
       // The exported exploded pose is a translation of the entire assembly.
@@ -95,6 +143,7 @@ struct Orbit {
       return point
     }
     if !preserveViewAngleAndZoom { zoomScale = 1 }
+    self.closeUp = closeUp
     target = Point3(point: positions[1])
     var offset = Point3(point: positions[0]) - target
     radius = simd_length(offset)
@@ -120,8 +169,16 @@ struct Orbit {
       let y = up
       let z = direction
       for part in overview {
-        let origin = center(of: part) - target
-        let e = Point3(point: part.extent)
+        var origin = center(of: part) - target
+        var e = Point3(point: part.extent)
+        if closeUp, let prop = part.prop {
+          // Leave room for the whole disc of a turning propeller.
+          let hub = Point3(point: prop) - target
+          let arm = simd_abs(origin - hub) + e
+          let radius = max(arm.y, arm.z)
+          origin = [origin.x, hub.y, hub.z]
+          e = [e.x, radius, radius]
+        }
         for i in 0..<8 {
           let corner =
             origin
@@ -140,10 +197,19 @@ struct Orbit {
     target += (up * y - right * x) * (2 * distance * tangent / height)
   }
 
+  mutating func turn(_ x: Float, _ y: Float) {
+    yaw -= x * 0.009
+    pitch = min(1.569, max(-1.569, pitch + y * 0.009))
+  }
+
   // The destination retains its fitted bounds for resizing. Only the rendered
-  // pivot and distance travel with the assemblies.
+  // pose travels. Swing around the pivot by the shorter way instead of cutting
+  // through the airplane.
   func moving(from origin: Orbit, fraction: Float) -> Orbit {
     var pose = self
+    let swing = yaw - origin.yaw
+    pose.yaw = origin.yaw + atan2(sin(swing), cos(swing)) * fraction
+    pose.pitch = origin.pitch + (pitch - origin.pitch) * fraction
     pose.target = origin.target + (target - origin.target) * fraction
     pose.fitted = (origin.distance + (distance - origin.distance) * fraction) / zoomScale
     return pose
@@ -163,20 +229,48 @@ struct Orbit {
   }
 }
 
-// Matches MovingGroup in the web engine study. The display clock drives this
-// transition even when the user has paused the crankshaft.
-struct AssemblyTransition {
+// Matches the easing of MovingGroup and CameraRig on the web. The display clock
+// drives a transition even when the user has paused the crankshaft.
+struct Transition {
+  static let assembly = 0.7
+  static let camera = 1.0
   let from, to: Float
-  let start: Double
+  let start, duration: Double
 
   func progress(at time: Double) -> Float {
-    let t = Float(min(1, max(0, (time - start) / 0.7)))
+    let t = Float(min(1, max(0, (time - start) / duration)))
     if t < 0.5 { return 4 * t * t * t }
     let u = 1 - t
     return 1 - 4 * u * u * u
   }
 
   func value(at progress: Float) -> Float { from + (to - from) * progress }
+}
+
+// A flick keeps turning the model and settles like the web's orbit damping,
+// which sheds 8% of its speed in each frame at 60 Hz.
+struct Coast {
+  private(set) var velocity: SIMD2<Float>
+  private var last: Double
+  private static let decay: Float = -60 * log(0.92)
+  let pan: Bool
+
+  init?(velocity: SIMD2<Float>, pan: Bool, at time: Double) {
+    guard simd_length(velocity) > 60 else { return nil }
+    self.velocity = velocity
+    self.pan = pan
+    last = time
+  }
+
+  var finished: Bool { simd_length(velocity) < 6 }
+
+  // Integrate the decay so the distance doesn't depend on the frame rate.
+  mutating func step(to time: Double) -> SIMD2<Float> {
+    let kept = exp(-Self.decay * Float(max(0, time - last)))
+    last = max(last, time)
+    defer { velocity *= kept }
+    return velocity * ((1 - kept) / Self.decay)
+  }
 }
 
 private struct Pose {

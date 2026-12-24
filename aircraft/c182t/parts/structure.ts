@@ -3,6 +3,10 @@
  * C182T catalogue: structure (firewall, aft cabin wall, spars, struts and fittings, door posts, tiedowns, steps) and the
  * cockpit panel, pedestal and seats.
  */
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { glareshieldGeo, lippedPanelGeo, type GlareshieldSpec } from "@/lib/glareshield";
+import { SEAT_INSERT, SEAT_LEATHER } from "../../cessna/cabin-trim";
+import { backInserts, cushionInserts, seatBackrest, seatCushion, type SeatSize } from "@/lib/seats";
 import * as THREE from "three";
 import { FRONT_SPAR, REAR_SPAR } from "../../cessna/airframe";
 import { registerInternalStructure, spar } from "../../cessna/internal-structure";
@@ -21,7 +25,7 @@ import {
   onSkin,
   planeRing,
   rearRoofGeo,
-  sectionSlab,
+  FUSE,
   sph,
   strutGeo,
   tubeGeo,
@@ -41,6 +45,7 @@ part(() => planeRing(X(0)), ["airframe", "engine"], {
 });
 part(() => planeRing(X(134), 0.97), ["airframe", "cabin"], {
   id: "parts.structure.aft-cabin-wall-fs-134.002",
+  solidColor: "#8C8880",
   plate: true,
   pin: true,
   name: "Aft cabin wall — FS 134",
@@ -289,13 +294,35 @@ registerInternalStructure(CAT, AF, {
 });
 
 /* ---------- cockpit: panel, pedestal, seats ---------- */
-part(() => sectionSlab(X(17), Y(41.5), Y(67.4), 0.97, 0.035, X(17)), ["avionics", "cabin"], {
+/** The padded hood spans the panel and runs forward to the windshield. Outline is a visual fit to cabin photographs. */
+const HOOD: GlareshieldSpec = {
+  fuse: FUSE,
+  lip: [
+    [0, 0.427],
+    [0.25, 0.422],
+    [0.37, 0.41],
+    [0.425, 0.394],
+  ],
+  pad: 0.013,
+  aft: X(19),
+  root: X(16.6),
+  cover: [
+    [X(15.5), 0.425],
+    [X(13), 0.391],
+    [X(9), 0.348],
+    [X(6.5), 0.325],
+  ],
+  coverLow: 0.2,
+  crown: 0.12,
+  panel: { x: X(17) - 0.0175, depth: 0.025, bottom: Y(41.5), fill: 0.97 },
+};
+part(() => lippedPanelGeo(HOOD), ["avionics", "cabin"], {
   id: "parts.structure.instrument-panel.018",
   color: "#2B3238",
   name: "Instrument panel",
   note: "Figure 7-2: PFD, GMA 1347 audio panel and MFD across the top; standby airspeed, attitude and altimeter, then the KAP 140, then throttle / propeller / mixture down the centre; switch, dimming and breaker panels at the lower left; ELT switch and Hobbs at the upper right (POH 7-10 – 7-14).",
 });
-part(() => sectionSlab(X(16.6), Y(66.4), Y(67.8), 0.97, 0.06, X(15.4)), ["cabin"], {
+part(() => glareshieldGeo(HOOD), ["cabin"], {
   id: "parts.structure.glareshield.019",
   color: "#20262B",
   name: "Glareshield",
@@ -352,22 +379,42 @@ part(
   ] as [string, number, number, string, string][]
 ).forEach(([rowKey4, fs, bl, name, note], i) => {
   const w = i === 2 ? 0.86 : 0.42;
-  part(() => box(0.5, 0.1, w), ["cabin"], {
+  const size: SeatSize = {
+    length: 0.5,
+    width: w,
+    backHeight: 0.64,
+    backWidth: w * 0.92,
+    backDepth: 0.09,
+    head: 0.15,
+    places: i === 2 ? 2 : undefined,
+  };
+  part(() => seatCushion(size), ["cabin"], {
     id: "parts.structure.part.021",
     instance: [rowKey4],
     pos: P3(fs, bl, 32.5),
-    color: "#6B5A48",
+    color: SEAT_LEATHER,
     name,
     note,
     pin: true,
   });
-  part(() => box(0.09, 0.64, w * 0.92), ["cabin"], {
+  part(() => seatBackrest(size), ["cabin"], {
     id: "parts.structure.part.022",
     instance: [rowKey4],
     pos: P3(fs + 11, bl, 45.5),
     rot: [0, 0, 0.18],
-    color: "#6B5A48",
+    color: SEAT_LEATHER,
     name,
     note,
   });
+  part(
+    () =>
+      mergeGeometries([
+        cushionInserts(size).translate(...P3(fs, bl, 32.5)),
+        backInserts(size)
+          .rotateZ(0.18)
+          .translate(...P3(fs + 11, bl, 45.5)),
+      ])!,
+    ["cabin"],
+    { id: "parts.structure.seat-upholstery", instance: rowKey4, color: SEAT_INSERT },
+  );
 });

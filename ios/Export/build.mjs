@@ -37,7 +37,7 @@ const server = await createServer({
       import {createFlowResource} from "@/lib/scene/flow-resources";
       export function Flows({flows}) {
         return flows.filter(f=>f.tube!==false).map((f,i)=>
-          <mesh key={i} geometry={createFlowResource(f,null).tube} userData={{pick:f}}/>)
+          <mesh key={i} geometry={createFlowResource(f,null).tube} userData={{pick:f, concealed:!f.ext}}/>)
       }`;
       },
     },

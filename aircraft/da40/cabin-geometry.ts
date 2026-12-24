@@ -1,7 +1,8 @@
 import { Shape, ShapeGeometry, ShapeUtils, Vector2 } from "three";
 import { loft, mergeGeos, type Ring } from "@/lib/geometry";
 import { V } from "@/lib/math";
-import { fs, onSkin } from "./geometry";
+import { glareshieldGeo, lippedPanelGeo, type GlareshieldSpec } from "@/lib/glareshield";
+import { FUSE, PANEL_X, fs, onSkin } from "./geometry";
 
 // Cross-sections of the upholstered face. The dips at the inset panel seams and
 // the raised outer rolls follow the N949KC seat covers. Units are metres.
@@ -97,32 +98,43 @@ function trimLoft(sections: Ring[]) {
   return mergeGeos([body, end(sections[0], 1), end(sections.at(-1)!, -1)]);
 }
 
-/** Padded brow sweeps forward to the windshield base and down to the panel ends. */
-export function panelHood() {
-  return trimLoft(
-    [
-      [1.42, 0.17, -0.035],
-      [1.53, 0.222, -0.039],
-      [1.64, 0.258, -0.044],
-      [1.76, 0.26, -0.054],
-      [1.82, 0.243, -0.068],
-      [1.84, 0.237, -0.064],
-    ].map(([station, top, edge]) => {
-      const x = fs(station);
-      const arc = Array.from({ length: 25 }, (_, i) => {
-        const t = (i / 24 - 0.5) * Math.PI;
-        const y = edge + (top - edge) * Math.cos(t) ** 0.65;
-        return V(x, y, onSkin(x, y, 1, 0.975).z * Math.sin(t));
-      });
-      return [...arc, ...arc.toReversed().map((p) => V(p.x, p.y - 0.012, p.z * 0.998))];
-    }),
-  );
-}
+/**
+ * The padded hood arches over the panel and down both ends, and the panel fills it (XLS panel photos, SMM Fig. 2-1).
+ * The cover meets the base of the canopy. Outlines are visual fits.
+ */
+const HOOD: GlareshieldSpec = {
+  fuse: FUSE,
+  lip: [
+    [0, 0.226],
+    [0.13, 0.225],
+    [0.25, 0.216],
+    [0.35, 0.194],
+    [0.43, 0.15],
+    [0.472, 0.085],
+    [0.498, 0.01],
+    [0.51, -0.07],
+    [0.514, -0.15],
+  ],
+  pad: 0.017,
+  aft: PANEL_X - 0.085,
+  root: PANEL_X + 0.01,
+  cover: [
+    [PANEL_X + 0.05, 0.255],
+    [fs(1.64), 0.258],
+    [fs(1.53), 0.222],
+    [fs(1.42), 0.17],
+  ],
+  coverLow: -0.045,
+  crown: 0.2,
+  panel: { x: PANEL_X - 0.02, depth: 0.04, bottom: -0.26, fill: 0.95 },
+};
+export const panelHood = () => glareshieldGeo(HOOD);
+export const instrumentPanel = () => lippedPanelGeo(HOOD);
 
 /** Lower side trim masks the exterior livery and service runs seen through the canopy. */
 export function cabinSidewall(side: number) {
   return trimLoft(
-    [1.75, 1.92, 2.17, 2.43, 2.7, 2.8, 3.08, 3.36, 3.58, 3.78, 3.91].map((station) => {
+    [1.39, 1.5, 1.62, 1.75, 1.92, 2.17, 2.43, 2.7, 2.8, 3.08, 3.36, 3.58, 3.78, 3.91].map((station) => {
       const x = fs(station);
       return [
         [-0.062, 0.986],

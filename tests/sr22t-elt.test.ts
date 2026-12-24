@@ -31,6 +31,7 @@ import { FLOWS } from "@/aircraft/sr22t/flows";
 import { curveOf } from "@/lib/geometry";
 import type { PartSpec } from "@/lib/catalogue";
 import { bvhRaycast } from "./helpers/bvhRaycast";
+import { withoutCabinTrim } from "./helpers";
 const only = (name: string) => {
   const parts = CAT.parts.filter((p) => p.name === name);
   expect(parts, name).toHaveLength(1);
@@ -224,7 +225,7 @@ it("ELT hardware and cables clear every solid and rendered flow tube (AMM Fig 25
     const mesh = new THREE.Mesh(geo, material);
     return { name, geo, mesh, box: geo.boundingBox!.clone(), part };
   };
-  const solids = CAT.parts.map((p) =>
+  const solids = withoutCabinTrim(CAT.parts).map((p) =>
     solid(
       p.name ?? p.id,
       p.geo(),

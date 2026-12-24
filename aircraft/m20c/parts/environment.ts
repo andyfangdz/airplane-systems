@@ -60,10 +60,11 @@ OVERHEAD_OUTLETS.forEach(({ id: outletId, pos }, i) =>
     pin: i === 0,
   }),
 );
-part(() => box(0.04, 0.012, 0.5), ["environment"], {
+part(() => box(0.04, 0.012, 0.28), ["environment"], {
   id: "parts.environment.windshield-defroster-outlets.006",
-  pos: [PANEL_X + 0.12, 0.25, 0],
+  pos: [PANEL_X + 0.12, 0.256, 0],
   color: "#149C94",
+  solidColor: "#33383E",
   name: "Windshield defroster outlets",
   note: "Fed from the junction box; with the pilot deflectors off, all the air goes to the defrosters and the aft outlets (OM p. 11).",
   pin: true,

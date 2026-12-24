@@ -1,5 +1,9 @@
 // Frozen row keys identify authored members; preserve these tokens when inserting, moving or reshaping a row.
 /** C172S catalogue: structure (firewall, baggage walls, spars, struts, door posts, tiedowns, steps) and the cockpit panel, pedestal and seats. */
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { glareshieldGeo, lippedPanelGeo, type GlareshieldSpec } from "@/lib/glareshield";
+import { SEAT_INSERT, SEAT_LEATHER } from "../../cessna/cabin-trim";
+import { backInserts, cushionInserts, seatBackrest, seatCushion, type SeatSize } from "@/lib/seats";
 import * as THREE from "three";
 import { FRONT_SPAR, REAR_SPAR } from "../../cessna/airframe";
 import { registerInternalStructure, spar } from "../../cessna/internal-structure";
@@ -17,7 +21,7 @@ import {
   onSkin,
   planeRing,
   rearRoofGeo,
-  sectionSlab,
+  FUSE,
   sph,
   strutGeo,
   tubeGeo,
@@ -315,13 +319,35 @@ registerInternalStructure(CAT, AF, {
 });
 
 /* ---------- cockpit: panel, pedestal, seats ---------- */
-part(() => sectionSlab(X(16.8), Y(44.5), Y(67.2), 0.97, 0.035, X(16.8)), ["avionics", "cabin"], {
+/** The padded hood spans the panel and runs forward to the windshield. Outline is a visual fit to cabin photographs. */
+const HOOD: GlareshieldSpec = {
+  fuse: FUSE,
+  lip: [
+    [0, 0.455],
+    [0.25, 0.452],
+    [0.38, 0.443],
+    [0.45, 0.428],
+  ],
+  pad: 0.014,
+  aft: X(18.8),
+  root: X(16.4),
+  cover: [
+    [X(15.2), 0.462],
+    [X(13), 0.447],
+    [X(9.5), 0.424],
+    [X(7), 0.41],
+  ],
+  coverLow: 0.3,
+  crown: 0.12,
+  panel: { x: X(16.8) - 0.0175, depth: 0.025, bottom: Y(44.5), fill: 0.97 },
+};
+part(() => lippedPanelGeo(HOOD), ["avionics", "cabin"], {
   id: "parts.structure.instrument-panel.019",
   color: "#2B3238",
   name: "Instrument panel",
   note: "Figure 7-2 Sheet 1 (serials 172S10656 thru 172S12700): PFD, audio panel, MFD; standby airspeed, attitude and altimeter below; switch and breaker panels lower left.",
 });
-part(() => sectionSlab(X(16.5), Y(66.2), Y(67.6), 0.97, 0.06, X(15.3)), ["cabin"], {
+part(() => glareshieldGeo(HOOD), ["cabin"], {
   id: "parts.structure.glareshield.020",
   color: "#20262B",
   name: "Glareshield",
@@ -361,22 +387,42 @@ part(() => box(0.26, 0.5, 0.2), ["cabin", "fuel"], {
   ] as [string, number, number, string, string][]
 ).forEach(([rowKey4, fs, bl, name, note], i) => {
   const w = i === 2 ? 0.82 : 0.4;
-  part(() => box(0.48, 0.1, w), ["cabin"], {
+  const size: SeatSize = {
+    length: 0.48,
+    width: w,
+    backHeight: 0.62,
+    backWidth: w * 0.92,
+    backDepth: 0.09,
+    head: 0.15,
+    places: i === 2 ? 2 : undefined,
+  };
+  part(() => seatCushion(size), ["cabin"], {
     id: "parts.structure.part.022",
     instance: [rowKey4],
     pos: P3(fs, bl, 33),
-    color: "#6B5A48",
+    color: SEAT_LEATHER,
     name,
     note,
     pin: true,
   });
-  part(() => box(0.09, 0.62, w * 0.92), ["cabin"], {
+  part(() => seatBackrest(size), ["cabin"], {
     id: "parts.structure.part.023",
     instance: [rowKey4],
     pos: P3(fs + 10.5, bl, 45.5),
     rot: [0, 0, 0.18],
-    color: "#6B5A48",
+    color: SEAT_LEATHER,
     name,
     note,
   });
+  part(
+    () =>
+      mergeGeometries([
+        cushionInserts(size).translate(...P3(fs, bl, 33)),
+        backInserts(size)
+          .rotateZ(0.18)
+          .translate(...P3(fs + 10.5, bl, 45.5)),
+      ])!,
+    ["cabin"],
+    { id: "parts.structure.seat-upholstery", instance: rowKey4, color: SEAT_INSERT },
+  );
 });

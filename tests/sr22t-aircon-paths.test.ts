@@ -11,7 +11,7 @@ import { FW } from "@/aircraft/sr22t/geometry";
 import { initialSim, solve, type Sim } from "@/aircraft/sr22t/model";
 import { AC, CAT, type PartSpec } from "@/aircraft/sr22t/parts";
 import { CABIN_AIR_COUPLER, ECS_CONTROLLER, ECS_PANEL } from "@/aircraft/sr22t/parts/environment";
-import { patched, type Patch } from "./helpers";
+import { patched, type Patch, withoutCabinTrim } from "./helpers";
 
 const one = (name: string) => {
   const found = CAT.parts.filter((p) => p.name === name);
@@ -200,7 +200,13 @@ describe("ECS controller (AMM Fig 21-60-1 sheet 1 Detail A, PDF p. 535)", () => 
     expect(b.min.z).toBeLessThan(panel.getCenter(new THREE.Vector3()).z);
     expect(b.max.z).toBeGreaterThan(panel.getCenter(new THREE.Vector3()).z);
     // removed with the glareshield off (AMM 21-60 PDF p. 529): under it, above the behind-panel LRUs
-    expect(b.max.y).toBeLessThan(boxOf(one("Glareshield")).min.y);
+    const cover = meshOf(one("Glareshield"));
+    (cover.material as THREE.Material).side = THREE.DoubleSide;
+    for (const x of [b.min.x, b.max.x])
+      for (const z of [b.min.z, b.max.z]) {
+        const up = new THREE.Raycaster(new THREE.Vector3(x, b.max.y, z), new THREE.Vector3(0, 1, 0));
+        expect(up.intersectObject(cover).length).toBeGreaterThan(0);
+      }
     expect(b.min.y).toBeGreaterThan(boxOf(one("GIA 2 (GIA 63W)")).max.y);
     for (const fan of CAT.parts.filter((p) => p.name === "MFD cooling fan"))
       expect(b.min.y).toBeGreaterThan(boxOf(fan).max.y);
@@ -212,7 +218,7 @@ describe("ECS controller (AMM Fig 21-60-1 sheet 1 Detail A, PDF p. 535)", () => 
       ctrl = one("ECS controller"),
       zone = boxOf(ctrl).expandByScalar(margin),
       hits: string[] = [];
-    for (const p of CAT.parts) {
+    for (const p of withoutCabinTrim(CAT.parts)) {
       // parts on a moving group (engine cylinders, control surfaces) are nowhere near the instrument panel
       if (p === ctrl || p.parent) continue;
       if (!boxOf(p).intersectsBox(zone)) continue;

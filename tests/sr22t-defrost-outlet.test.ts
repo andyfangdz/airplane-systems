@@ -67,7 +67,7 @@ it("keeps the solid defrost supply below the glareshield and feeds a compact und
       expect(p.x).toBeLessThanOrEqual(glareBox.max.x);
       expect(p.z).toBeGreaterThanOrEqual(glareBox.min.z);
       expect(p.z).toBeLessThanOrEqual(glareBox.max.z);
-      if (p.y < glareBox.max.y - 0.01) belowSlot.push(p);
+      if (p.y < DEFROST_VENT[1] - 0.02) belowSlot.push(p);
       bounds.expandByPoint(p);
     }
     expect(belowSlot.length, "housing extends under glareshield").toBeGreaterThan(0);
