@@ -107,7 +107,7 @@ export const GEAR_CONTROLS_DEPTH_FLOWS: FlowSpec[] = [
       name: "Brake temperature sensor wiring",
       tension: 0,
       ext: true,
-      note: "Each wheel sensor → engine/airframe avionics. 3 A ENGINE INSTR on Main Bus 2 (AMM 32-42 p. 1). Wiring route approximate.",
+      note: "Each wheel sensor → engine/airframe avionics. 3 A ENGINE INSTR on ESS BUS 2 (POH 7-79; AMM 32-42 p. 1 says Main Bus 2). Wiring route approximate.",
     } satisfies FlowSpec,
   ]),
   {
@@ -192,9 +192,6 @@ export const GEAR_CONTROLS_DEPTH_FLOWS: FlowSpec[] = [
   },
 ];
 export function gearControlsDepthRates(s: Sim, E: Elec): Record<string, number> {
-  // AMM 32-42 puts brake sensors on Main Bus 2; the POH engine-instrument supply is ESS 2.
-  // Gate the explicit brake branch by its stated bus and the shared breaker rather than copying E.eisPwr.
-  const brakeSensorPower = E.main2 > 0 && !s.cb["ENGINE INSTR"];
   const R: Record<string, number> = {
     brakeReservoir: 0.12,
     pitchTrimHarness: E.pitchTrim ? 0.25 : 0,
@@ -208,7 +205,7 @@ export function gearControlsDepthRates(s: Sim, E: Elec): Record<string, number> 
   });
   for (const side of ["L", "R"] as const) {
     R["brakeValve" + side] = R["brakeWheel" + side] = brakeAmount(s.gear, side);
-    R["brakeTemp" + side] = brakeSensorPower ? 0.2 : 0;
+    R["brakeTemp" + side] = E.eisPwr ? 0.2 : 0;
   }
   return R;
 }

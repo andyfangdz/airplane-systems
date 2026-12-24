@@ -100,6 +100,7 @@ flow("intakeEntrance", [[3.76, -0.13, 0.22], INDUCTION_ENTRY], {
   ...induction,
   tube: false,
   ext: true,
+  inOpening: true,
   name: "Air entering right cowl inlet",
   note: "Outside air enters at the cowling opening before the internal filtered duct. Particles only; no exterior induction hose (POH7-39). Position approximate.",
 });

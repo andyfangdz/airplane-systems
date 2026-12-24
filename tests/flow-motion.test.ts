@@ -59,3 +59,25 @@ test("reduced motion replaces travel with a stationary live direction, including
   arrow.mesh.material.dispose();
   resources.dispose();
 });
+
+test("the solid overview hides flows just inside a skin opening, but not other flows or those of a selected system", () => {
+  const resources = new FlowResources(null);
+  const pts: [number, number, number][] = [
+    [0, 0, 0],
+    [2, 0, 0],
+  ];
+  const items = resources.select([
+    { key: "inside", pts, sys: ["engine"], ext: true, inOpening: true },
+    { key: "outside", pts, sys: ["engine"], ext: true },
+  ]);
+  const shown = (sys: string, xray: boolean) => {
+    useView.setState({ sys: sys as never, xray, spot: null });
+    const rates = () => ({ inside: 1, outside: 1 });
+    advanceFlows(items, 0.1, rates, undefined, new THREE.Vector3(), new THREE.Color(), [], false);
+    return items.map((it) => it.pts.visible);
+  };
+  expect(shown("overview", true)).toEqual([true, true]);
+  expect(shown("overview", false)).toEqual([false, true]);
+  expect(shown("engine", false)).toEqual([true, true]);
+  resources.dispose();
+});

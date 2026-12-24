@@ -75,6 +75,7 @@ part(() => cyl(0.044, 0.075, "x"), ["fuel", "engine"], {
   id: "parts.engine-air.engine-driven-fuel-pump.007",
   pos: ENGINE_FUEL_PUMP,
   color: "#5C8AA5",
+  pinOffset: 16,
   name: "Engine-driven fuel pump",
   note: "Diaphragm-type engine-driven pump (Lycoming IOM-IO-390-C Jan2017 System Description p. 4). Draws from the selected collector through the airframe filter and selector, then pressure-feeds the fuel servo. Electric boost supplements fuel pressure for starting and vapor suppression (POH 7-40–7-41; AMM 73-00 p. 1). Body and ports approximate.",
   pin: true,

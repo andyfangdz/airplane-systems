@@ -29,7 +29,7 @@ AMM 79-20 pp. 2–7 and Fig. 79-20-1 identify the cooler bracket attachment to t
 
 These checks locate the thermostatic oil bypass at the filter base and the pump inside the accessory housing. The generic Lycoming installation table gives different thermostat/pressure figures from the aircraft POH; the study retains the POH’s 170 °F/18 psi description without simulating a pressure or thermal response. POH 7-40 and AMM 71-00 also differ in their cooling-baffle material wording; the baffle notes disclose that difference. AMM 61-00 describes a lower-power governor target near 1,900 RPM, while the POH describes the 2,500-to-2,700 schedule used by the existing simulator.
 
-Additional electrical disagreements: POH 7-91/Figure 7-11 specifies a 5 A AVIONICS FAN 1 circuit whereas AMM 21-20 describes 3 A; the model retains the POH rating. AMM 32-42 describes brake-temperature sensor supply from MAIN BUS 2 through ENGINE INSTR, while the engine-airframe unit’s modeled ENGINE INSTR feed follows the POH’s ESS BUS 2. The sensor supply and indicated-data availability are kept distinct and labeled schematic.
+Additional electrical disagreements: POH 7-91/Figure 7-11 specifies a 5 A AVIONICS FAN 1 circuit whereas AMM 21-20 describes 3 A; the model retains the POH rating. AMM 32-42 describes brake-temperature sensor supply from MAIN BUS 2 through ENGINE INSTR, but POH 7-79 puts that breaker on ESS BUS 2. One breaker has one bus, so the model follows the POH for both the sensors and the engine-airframe unit.
 
 ## Wiring and component placement audit
 

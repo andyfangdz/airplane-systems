@@ -215,7 +215,7 @@ export function Gear() {
           ["Parking valve", "Handle in: poppets held open · handle out: applied pressure trapped"],
           ["Fluid", "MIL-PRF-87257"],
           ["Brake temp", "Sensor per wheel → CAS; separate irreversible indicator turns black"],
-          ["Sensor power", "3 A ENGINE INSTR, Main Bus 2"],
+          ["Sensor power", "3 A ENGINE INSTR, ESS BUS 2 (POH 7-79; AMM 32-42 says Main Bus 2)"],
           ["Parking status", "Valve-arm position sensor → GEA 71 → PARK BRAKE caution"],
         ]}
       />
