@@ -18,6 +18,8 @@ export async function paint(id, rows, output) {
       const spec = row.source;
       if (!spec) continue;
       const solid = spec.solidMaterial?.();
+      // Painted doors show plain trim, not reversed livery, on their cabin side.
+      if (solid?.userData?.interior) row.metadata.interior = parseInt(solid.userData.interior.slice(1), 16);
       if (solid?.color && !solid.map) row.metadata.solid = solid.color.getHex();
       let map = solid?.map;
       if (typeof spec.skin === "function") {

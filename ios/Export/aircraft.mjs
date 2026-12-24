@@ -12,6 +12,7 @@ export async function airplane(meta, load, output) {
   const { specGeo } = await load("lib/catalogue.ts");
   const { sysColor } = await load("lib/systems.ts");
   const { finishMat } = await load("lib/materials.ts");
+  const { DOOR_INTERIOR } = await load("lib/doors.ts");
   const { CAT, TAIL_SHELLS = [], PROP, DOOR_POSE } = await source("parts/index.ts");
   const { Model } = await source("Airplane.tsx");
   // The SR22T sets the cabin skin and glass in a frame callback, after mounting.
@@ -72,13 +73,18 @@ export async function airplane(meta, load, output) {
         sys,
         skin: !p.sys || !!p.fairing || !!p.axis || !!p.plate,
         color: p.color ?? sysColor(sys[0], "light"),
+        // The web draws plates as clear glass. Keep the structural ones solid here.
+        glass: (p.plate && !sys.includes("airframe")) || undefined,
         solid: solidColor(p, sys),
         prop: p.parent?.startsWith("blade:") ? PROP : undefined,
       });
       entry.source = part;
       if (doorPaint && p.fairing && p.parent?.startsWith("door:")) {
         if (p.name === "Door window") entry.metadata.solid = parseInt(p.color.slice(1), 16);
-        else entry.source = { ...part, skin: doorPaint };
+        else {
+          entry.source = { ...part, skin: doorPaint };
+          entry.metadata.interior = parseInt(DOOR_INTERIOR.slice(1), 16);
+        }
       }
       rows.push(entry);
     };

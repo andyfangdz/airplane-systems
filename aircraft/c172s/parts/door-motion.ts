@@ -1,4 +1,4 @@
-import { cessnaLiningOutline, finishCessnaPosts } from "../../cessna/cabin-trim";
+import { FOOTWELL_FS, cessnaLiningOutline, finishCessnaPosts } from "../../cessna/cabin-trim";
 import { registerCabinTrim } from "@/lib/cabin-trim";
 /** Cabin/baggage door mechanisms; outlines from this aircraft's airframe, illustrative travel. */
 import { attachDoorParts, doorHardwareMotion, registerDoorPanels } from "@/lib/doors";
@@ -49,10 +49,10 @@ attachDoorParts(CAT, "Door-window lower latch", ["windowL", "windowR"]).forEach(
 
 registerCabinTrim(CAT, FUSE, DOOR_SKIN, {
   aft: X(115),
-  front: X(25),
+  front: X(FOOTWELL_FS),
   floor: Y(29.5),
   doors: DOORS,
-  liningOutline: cessnaLiningOutline(DOOR_SKIN, WIN.rearRoof, X, Y),
+  liningOutline: cessnaLiningOutline(DOOR_SKIN, WIN.rearRoof, WIN.windSide, X, Y),
   windows: [-1, 1].flatMap((side) =>
     [WIN.rearSide, WIN.rearWrap].map((window) => ({
       side,

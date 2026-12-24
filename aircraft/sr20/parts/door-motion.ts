@@ -67,11 +67,17 @@ export const DOOR_STRUTS = [-1, 1].map((side, index) => {
   });
 });
 
-// Carry the floor past the pedals. Only extend the lower lining forward,
-// leaving the roof edge and windshield at their original stations.
+// Carry the floor past the pedals. Extend only the lining below the windshield
+// forward, leaving the roof edge at its original station.
 const toeBoard = 2.515,
   floor = -0.51,
   underside = -0.257;
+// Up to the windshield's lower side edge, from its forward corner back to the roof lining.
+// The lining is inset, so it stands 35 mm higher to cover the skin below the glass.
+const sill = Array.from({ length: 11 }, (_, i) => {
+  const x = 2.45 - 0.04 * i;
+  return DOOR_SKIN.parameter(FUSE.onSkin(x, 0.155 + ((x - 1.93) * 0.12) / 0.52, 1, 1));
+});
 registerCabinTrim(CAT, FUSE, DOOR_SKIN, {
   aft: -0.62,
   front: toeBoard + 0.01,
@@ -79,8 +85,8 @@ registerCabinTrim(CAT, FUSE, DOOR_SKIN, {
   liningOutline: [
     new Vector2(-0.62, -1),
     new Vector2(toeBoard + 0.01, -1),
-    new Vector2(toeBoard + 0.01, 0.16),
-    new Vector2(2.05, 0.16),
+    new Vector2(toeBoard + 0.01, sill[0].y),
+    ...sill,
     new Vector2(2.05, 1),
     new Vector2(-0.62, 1),
   ],

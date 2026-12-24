@@ -86,6 +86,7 @@ part(() => box(0.012, 0.012, 0.03), ["environment"], {
     id: "parts.cabin.defroster-outlet.008",
     pos: P3(17.0, s * 7, 67.35),
     color: AIR,
+    solidColor: "#33383E",
     name: "Defroster outlet",
     note: "Two outlets on top of the glareshield fed from the cabin manifold (POH 7-60).",
     pin: s > 0,

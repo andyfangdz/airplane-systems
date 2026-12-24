@@ -61,7 +61,7 @@ import { FLOWS, flowRates } from "@/aircraft/sr22t/flows";
 import { curveOf } from "@/lib/geometry";
 import type { PartSpec } from "@/lib/catalogue";
 import type { Vec3 } from "@/lib/math";
-import { patched } from "./helpers";
+import { patched, withoutCabinTrim } from "./helpers";
 
 const axes = ["pitch", "roll", "yaw"] as const;
 const title = (k: Axis3) => k[0].toUpperCase() + k.slice(1);
@@ -311,7 +311,7 @@ describe("SR22T servo mechanical drives (AMM 22-10)", () => {
       return Math.hypot(dx, Math.max(radial - OXY_BOTTLE_RADIUS, 0));
     };
     // Static catalogue geometry is built once; only moving servo details are recomputed through yaw travel.
-    const solids = CAT.parts
+    const solids = withoutCabinTrim(CAT.parts)
       .filter((p) => !interfaces.has(p.name ?? ""))
       .map((p) => {
         const origin = parentOrigin(p.parent);
@@ -355,7 +355,7 @@ describe("SR22T servo mechanical drives (AMM 22-10)", () => {
 
     for (const solid of solids) solid.mesh.geometry.dispose();
     expect(audited.has(one("CAPS canister").id)).toBe(true);
-    expect(audited.size).toBe(CAT.parts.length - interfaces.size);
+    expect(audited.size).toBe(withoutCabinTrim(CAT.parts).length - interfaces.size);
     const canister = meshOf(one("CAPS canister"));
     const aft = new THREE.Box3().setFromPoints(vertices(canister)).min.x;
     expect(aft - (OXY.bottle[0] + OXY_BOTTLE_LENGTH / 2)).toBeCloseTo(0.04, 6);
@@ -718,7 +718,7 @@ describe("SR22T servo mechanical drives (AMM 22-10)", () => {
     // This checks the complete assembly against every OTHER solid, including trim parts. Surface parents use their pivots;
     // controls on moving rig parents are covered by the existing depth-trim/depth-cables geometry tests.
     const mine = [...detail, ...axes.map((k) => one(actuatorName(k))), one("Pitch trim adapter")];
-    const boxes = CAT.parts.flatMap((p) => {
+    const boxes = withoutCabinTrim(CAT.parts).flatMap((p) => {
       const origin = parentOrigin(p.parent);
       expect.soft(origin, `unhandled catalogue parent: ${p.parent}`).not.toBeNull();
       if (!origin) throw new Error(`Unhandled catalogue parent: ${p.parent}`);

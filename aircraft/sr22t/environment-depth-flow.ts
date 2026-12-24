@@ -297,7 +297,16 @@ flow(
   // Rises outboard of GIA 2 instead of through the GSU 75 ADAHRS 2 between the GIAs (parts/avionics.ts).
   // Final approach into the underside of the compact diffuser: AMM 13773-002 Fig 21-20-1
   // sheet 2 Detail A (PDF p. 475). Undimensioned figure; coordinates approximate.
-  [E0, [2.5, 0, 0.02], [2.49, 0.01, 0.145], [2.46, 0.14, 0.15], [2.42, 0.27, 0.08], [2.36, 0.3, 0], [2.32, 0.322, 0]],
+  [
+    E0,
+    [2.5, 0, 0.02],
+    [2.49, 0.01, 0.145],
+    [2.46, 0.14, 0.15],
+    [2.445, 0.21, 0.09],
+    [2.415, 0.25, 0.045],
+    [2.385, 0.25, 0.015],
+    [2.38, 0.264, 0],
+  ],
   ["environment"],
   {
     r: 0.018,
@@ -310,7 +319,7 @@ flow(
 // sheet 2 Detail A, PDF p. 475). Slot extent approximate: the figure gives no dimensions.
 flow(
   "defrost2",
-  [[DEFROST_VENT[0], DEFROST_VENT[1], -0.25], DEFROST_VENT, [DEFROST_VENT[0], DEFROST_VENT[1], 0.25]],
+  [[DEFROST_VENT[0], DEFROST_VENT[1], -0.2], DEFROST_VENT, [DEFROST_VENT[0], DEFROST_VENT[1], 0.2]],
   ["environment"],
   { tube: false, r: 0.018, color: AIR },
 );

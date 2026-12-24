@@ -69,7 +69,17 @@ All 19 iPhone and 15 Mac hosted tests passed. Eight of nine applicable iPhone UI
 
 The SR20 glareshield was a thick block that covered the top of the PFD, on the web as well. It is now a thin lip fitted by eye to the N594M photograph. A test checks sight lines to both screens from the avionics view and from up to 30 cm above it.
 
-The export had marked interior trim, some engine parts and bare-metal spinners as exterior skin, so they turned white with X-ray off. They now use their web colors. Offscreen renders of the SR20, SR22T, C172S, C182T, DA40 and Falcon 6X overviews and cockpits, and the M20C overview, were reviewed. In the C172S, the front shoulder harness still crosses part of the PFD, as it does on the web.
+The export had marked interior trim, some engine parts and bare-metal spinners as exterior skin, so they turned white with X-ray off. They now use their web colors. Offscreen renders of the SR20, SR22T, C172S, C182T, DA40 and Falcon 6X overviews and cockpits, and the M20C overview, were reviewed.
+
+A second pass on December 24, 2026 covered all seven airplanes from the Avionics view and from above, the side, the footwell and the doors:
+
+- The SR20 panel was a slab whose corners rose through the new glareshield, and the windshield diffuser stood on top of it. The SR22T had the original thick glareshield. Both now share one panel and glareshield, with the diffuser set into it. The other airplanes' defroster outlets are dark, and the DA40 and M20C outlets sit lower and no longer overhang their glareshields.
+- The C172S front shoulder harness now passes outboard of both displays. A test checks sight lines from the Avionics view to both displays of the five G1000 airplanes against every fixed part. It fails with the previous harness.
+- Painted doors show plain trim on the cabin side, as on the web, instead of reversed livery. The trim color now matches the cabin lining in both apps.
+- The SR22T gained the fixed cabin lining, floor covering and footwell trim. The C172S, C182T, M20C and DA40 linings now reach the firewall, so exterior white no longer shows in the footwells. The M20C nose wheel well is closed at its aft end.
+- The Falcon 6X wing fairing no longer pokes through the cabin wall, and its head-up display glass is translucent.
+
+Trim shapes are illustrative. Wiring, ducts and control runs under the panels remain visible, and the control wheels still overlap the bottom of the PFD in the C172S and C182T. The M20C gauges, the Falcon 6X displays and the SR20 standby display are still blank or missing in the native app.
 
 ## Mini G1000 and Perspective+
 

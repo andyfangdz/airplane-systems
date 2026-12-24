@@ -54,12 +54,16 @@ export function doorMatrix(door: StudyDoor, fraction: number, target = new THREE
 export const doorPoint = (door: StudyDoor, point: THREE.Vector3, fraction: number) =>
   point.clone().applyMatrix4(doorMatrix(door, fraction));
 
+/** The inside of a painted door, matching the fixed cabin lining. */
+export const DOOR_INTERIOR = "#8C8880";
 /** Exterior paint is not mirrored onto the cabin trim. Shared with the SR22T door treatment. */
 export function plainDoorInterior(material: THREE.MeshStandardMaterial) {
+  const trim = new THREE.Color(DOOR_INTERIOR).toArray().map((v) => v.toFixed(4));
+  material.userData.interior = DOOR_INTERIOR;
   material.onBeforeCompile = (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace(
       "#include <map_fragment>",
-      "#include <map_fragment>\nif (!gl_FrontFacing) diffuseColor = vec4(diffuse, opacity);",
+      `#include <map_fragment>\nif (!gl_FrontFacing) diffuseColor = vec4(${trim.join(", ")}, opacity);`,
     );
   };
   material.customProgramCacheKey = () => "plain-door-interior";

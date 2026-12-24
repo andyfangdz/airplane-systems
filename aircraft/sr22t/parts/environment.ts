@@ -6,6 +6,7 @@
  * Sources: POH 13772-007 7-13, Fig 7-4 (7-15), 7-61 … 7-66, Fig 7-13 (7-62); AMM 13773-002 Rev 7 21-20 (Fig 21-20-1), 21-40,
  * 21-60.
  */
+import { defrostSlot } from "@/aircraft/cirrus/glareshield";
 import type { PartAnim } from "@/lib/catalogue";
 import { mergeGeos } from "@/lib/geometry";
 import type { Vec3 } from "@/lib/math";
@@ -202,7 +203,7 @@ part(() => box(0.02, 0.075, 0.052), ["environment"], {
  * (AMM 21-60 PDF p. 529). Placed forward of the control panel under the glareshield, above GIA 2 and the MFD cooling fan.
  * The figure gives no dimensions: offset and size approximate; bracket offset fitted aft under the skin, retaining clearance above the MFD fan.
  */
-export const ECS_CONTROLLER: Vec3 = [ECS_PANEL[0] + 0.15, 0.24, ECS_PANEL[2]];
+export const ECS_CONTROLLER: Vec3 = [ECS_PANEL[0] + 0.14, 0.24, ECS_PANEL[2] - 0.02];
 part(() => box(0.08, 0.04, 0.12), ["environment"], {
   id: "parts.environment.ecs-controller.016",
   pos: ECS_CONTROLLER,
@@ -252,7 +253,7 @@ export const PAX_FLOOR_VENT = (s: number): Vec3 => [
   (s * (PAX_TRIM.zArm + PAX_TRIM.zIn)) / 2,
 ];
 /** Defrost vent on the glareshield C-channel, on the centreline (AMM Fig 21-20-1 sheets 1 and 2, Detail A). */
-export const DEFROST_VENT: Vec3 = [2.32, 0.352, 0];
+export const DEFROST_VENT: Vec3 = [2.38, 0.296, 0];
 const EYE = "#9AA3AA";
 /** Trim geometry for side s, relative to its part position: the upper wall slab and the armrest bulge below it. */
 const paxTrimGeo = (s: number) => {
@@ -325,10 +326,10 @@ for (const s of [-1, 1]) {
 }
 // AMM 13773-002 Fig 21-20-1 sheet 2 Detail A (PDF p. 475): compact housing fed from below,
 // bridging to the glareshield slot. All dimensions/offsets approximate: the figure is undimensioned.
-part(() => mergeGeos([box(0.03, 0.008, 0.52), box(0.03, 0.03, 0.1).translate(0, -0.015, 0)]), ["environment"], {
+part(defrostSlot, ["environment"], {
   id: "parts.environment.windshield-diffuser.023",
   pos: DEFROST_VENT,
-  color: EYE,
+  color: "#4A5157",
   name: "Windshield diffuser",
   note: "Defrost vent in the glareshield assembly, directing conditioned air to the base of the windshield (POH 7-64); bolted to the glareshield C-channel on the centreline and fed by the single defrost duct (AMM 21-20 PDF p. 470; Fig 21-20-1 sheets 1 and 2 Detail A, PDF pp. 474–475). Fed when the defrost butterfly is open (POH 7-66). The compact central housing bridges the supply to the slot from under the glareshield. Housing dimensions and offset, and slot length, are approximate: the figures are undimensioned.",
   pin: true,

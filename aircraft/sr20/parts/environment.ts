@@ -1,5 +1,6 @@
 /** SR20 G6 ECS: POH 11934-005 §7-62–68 (Revision A1); AMM 12137-002 RA/A1 ch. 21.
  * Topology is source-backed; all component dimensions and duct stations are illustrative. */
+import { defrostSlot } from "@/aircraft/cirrus/glareshield";
 import { TorusGeometry } from "three";
 import type { PartAnim } from "@/lib/catalogue";
 import { mergeGeos } from "@/lib/geometry";
@@ -169,7 +170,8 @@ export const CREW_PANEL_VENT = (s: number): Vec3 => [2.172, -0.065, s < 0 ? -0.1
 export const CREW_FLOOR_VENT = (s: number): Vec3 => [2.32, -0.257, s * 0.32];
 export const PAX_PANEL_VENT = (s: number): Vec3 => [0.48, 0, s * 0.517];
 export const PAX_FLOOR_VENT = (s: number): Vec3 => [0.48, -0.43, s * 0.517];
-export const DEFROST_VENT: Vec3 = [2.32, 0.352, 0];
+/** Supply end of the slot in the glareshield, at the base of the windshield. */
+export const DEFROST_VENT: Vec3 = [2.38, 0.264, 0];
 for (const s of [-1, 1]) {
   part(() => box(0.2, 0.48, 0.015), ["environment", "cabin"], {
     instance: [s],
@@ -243,10 +245,10 @@ for (const s of [-1, 1]) {
     note: "Non-adjustable passenger floor vent in the lower LH/RH rear cabin side trim, fed through the floor butterfly and passenger-floor duct (POH 7-65–66; AMM 21-40 p. 1). Position and size approximate.",
   });
 }
-part(() => mergeGeos([box(0.03, 0.008, 0.52), box(0.03, 0.03, 0.1).translate(0, -0.015, 0)]), ["environment"], {
+part(() => defrostSlot().translate(0, 0.032, 0), ["environment"], {
   id: "parts.environment.windshield-diffuser.019",
   pos: DEFROST_VENT,
-  color: "#9AA3AA",
+  color: "#4A5157",
   name: "Windshield diffuser",
   pin: true,
   note: "In the glareshield/lower windshield trim, directing conditioned air to the base of the windshield through the defrost duct (POH 7-65; AMM 21-40 p. 7). Shown as a central supply housing and slot; dimensions approximate.",

@@ -7,7 +7,8 @@ import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { mergeGeos, roundEnds, sweepGeo, tubeGeo } from "@/lib/geometry";
 import { clamp, ease, type Vec3 } from "@/lib/math";
-import { box, cyl, lowerSkinY, sectionSlab } from "../geometry";
+import { glareshield, instrumentPanel } from "@/aircraft/cirrus/glareshield";
+import { FUSE, box, cyl, lowerSkinY } from "../geometry";
 import { live } from "../model";
 import { fsX } from "../rig";
 import { useSR22T } from "../store";
@@ -15,15 +16,15 @@ import { part, selPtrAnim, IGNITION_SWITCH, ELT_BULKHEAD_PASS } from "./catalogu
 import { glowAnim } from "@/lib/anims";
 
 /* ---------- cockpit / cabin ---------- */
-part(() => sectionSlab(2.3, -0.18, 0.3, 0.97, 0.04, 2.32), ["avionics", "cabin"], {
+part(() => instrumentPanel(FUSE), ["avionics", "cabin"], {
   id: "parts.cabin.instrument-panel.001",
   color: "#2B3238",
   name: "Instrument panel",
   note: "All-metal sectional panel under a composite glareshield.",
 });
-part(() => sectionSlab(2.24, 0.3, 0.35, 0.95, 0.2, 2.36), ["cabin"], {
+part(() => glareshield(FUSE), ["cabin"], {
   id: "parts.cabin.glareshield.002",
-  color: "#2B3238",
+  color: "#202428",
   name: "Glareshield",
   note: "Projects over the panel; windshield diffuser outlet runs along its base.",
 });

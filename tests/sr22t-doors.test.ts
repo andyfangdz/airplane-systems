@@ -156,7 +156,7 @@ describe("SR22T door geometry", () => {
     >[0];
     material.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
     expect(shader.fragmentShader).toContain("#include <map_fragment>");
-    expect(shader.fragmentShader).toContain("if (!gl_FrontFacing) diffuseColor = vec4(diffuse, opacity);");
+    expect(shader.fragmentShader).toMatch(/if \(!gl_FrontFacing\) diffuseColor = vec4\([\d., ]+, opacity\);/);
     material.dispose();
   });
   it("door state is appended with unchanged initial closed/latched defaults", () => {

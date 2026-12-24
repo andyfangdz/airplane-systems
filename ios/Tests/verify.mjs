@@ -88,6 +88,10 @@ for (const model of library) {
     assert.ok(parts.some((p) => p.name === "Left cabin door" && p.painted));
     assert.ok(parts.some((p) => p.name === "Door window" && p.solid === p.color));
   }
+  if (["sr20", "sr22t", "c172s", "c182t"].includes(id))
+    for (const p of parts.filter((p) => /^(Left|Right) cabin door$/.test(p.name) && p.painted))
+      assert.ok(p.interior, id + ": " + p.name + " has no plain inside");
+  if (id === "falcon6x") assert.ok(parts.some((p) => p.id.endsWith("/flight-deck.hud") && p.glass));
   if (id === "sr20") {
     // Interior trim keeps its own color with X-ray off, instead of the exterior white.
     for (const name of ["Crew footwell trim", "Flap switch panel"])

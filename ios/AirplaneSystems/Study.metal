@@ -105,12 +105,13 @@ fragment float4 studyFragment(Raster in [[stage_in]], texture2d<float> paint [[t
         float2 uv = float2((in.uv.x + in.display - 1) * 0.5, in.uv.y);
         return cockpit.sample(linearPaint, uv);
     }
-    if (dot(n,v) < 0) n = -n;
+    bool inside = dot(n,v) < 0;
+    if (inside) n = -n;
     float3 light = normalize(float3(0.4, 0.85, 0.45));
     float diffuse = 0.56 + 0.34 * saturate(dot(n,light)) + 0.18 * saturate(dot(n,v));
     float shine = pow(saturate(dot(n,normalize(light+v))), 28.0) * 0.17;
     float rim = pow(1.0 - saturate(dot(n,v)), 2.0);
-    float3 albedo = in.uv.x >= 0 ? paint.sample(linearPaint, in.uv).rgb : in.color.rgb;
+    float3 albedo = in.uv.x >= 0 && !(inside && in.color.a > 1) ? paint.sample(linearPaint, in.uv).rgb : in.color.rgb;
     float3 rgb = albedo * diffuse + shine + rim * (0.10 + in.highlight * 0.32);
     float alpha = in.color.a < 1 ? in.color.a * (0.44 + 1.6 * rim) : 1;
     return float4(rgb, saturate(alpha));

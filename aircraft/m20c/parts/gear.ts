@@ -202,6 +202,13 @@ part(() => box(0.5, 0.014, NOSE_WELL.halfWidth * 2), ["gear", "cabin"], {
     name: "Nose wheel well side wall",
   }),
 );
+part(() => box(0.012, 0.43, NOSE_WELL.halfWidth * 2), ["gear", "cabin"], {
+  id: "parts.gear.nose-wheel-well-aft-wall",
+  pos: [1.53, NOSE_WELL.roof - 0.215, 0],
+  color: "#8C959C",
+  fairing: true,
+  name: "Nose wheel well aft wall",
+});
 [-1, 1].forEach((s) =>
   part(() => noseDoorGeo(s), ["gear"], {
     instance: [s],

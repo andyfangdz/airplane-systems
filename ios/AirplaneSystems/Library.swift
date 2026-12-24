@@ -24,9 +24,9 @@ struct Part: Decodable, Sendable {
   let name, note: String
   let sys: [String]
   let color: Int
-  let solid: Int?
+  let solid, interior: Int?
   let skin: Bool
-  let painted, equipment, spotlightOnly: Bool?
+  let painted, glass, equipment, spotlightOnly: Bool?
   let screen: String?
   func visible(equipped: Bool) -> Bool { equipment == nil || equipment == equipped }
   let center, extent: [Float]

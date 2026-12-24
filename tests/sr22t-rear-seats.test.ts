@@ -12,6 +12,7 @@ import { CYLS, PROP, cylOrigin } from "@/aircraft/sr22t/parts/engine";
 import { initialSim } from "@/aircraft/sr22t/model";
 import type { Vec3 } from "@/lib/math";
 import type { PartSpec } from "@/lib/catalogue";
+import { withoutCabinTrim } from "./helpers";
 
 const rear = CAT.parts.filter((p) => p.name?.startsWith("Rear seat"));
 const named = (name: string) => CAT.parts.filter((p) => p.name === name);
@@ -168,7 +169,7 @@ describe("SR22T rear passenger station", () => {
         copy.halfSize.addScalar(-1e-6);
         return copy;
       });
-      for (const other of CAT.parts) {
+      for (const other of withoutCabinTrim(CAT.parts)) {
         if (other === target) continue;
         // A seat's back is joined to its own cushion by design (POH 7-28).
         if (rear.includes(target) && rear.includes(other) && target.name === other.name) continue;

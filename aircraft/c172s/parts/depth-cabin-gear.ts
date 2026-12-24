@@ -86,7 +86,18 @@ for (const side of [-1, 1]) {
     ["row-002", 76, side * 16, 73, 45],
   ] as const)
     part(
-      () => tubeGeo([P3(fs + 10, topBL, topH), P3(fs + 6, side * 9, seatH + 8), P3(fs, side * 7, seatH - 6)], 0.009, 0),
+      () =>
+        tubeGeo(
+          [
+            P3(fs + 10, topBL, topH),
+            // From the centreline reel, over the seat back and clear of the displays.
+            ...(fs === 42 ? [P3(51, side * 12, 72), P3(49, side * 14, 61)] : []),
+            P3(fs + 6, side * 9, seatH + 8),
+            P3(fs, side * 7, seatH - 6),
+          ],
+          0.009,
+          0,
+        ),
       ["cabin"],
       {
         id: "parts.depth-cabin-gear.part.003",

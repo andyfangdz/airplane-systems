@@ -122,7 +122,7 @@ export function panelHood() {
 /** Lower side trim masks the exterior livery and service runs seen through the canopy. */
 export function cabinSidewall(side: number) {
   return trimLoft(
-    [1.75, 1.92, 2.17, 2.43, 2.7, 2.8, 3.08, 3.36, 3.58, 3.78, 3.91].map((station) => {
+    [1.39, 1.5, 1.62, 1.75, 1.92, 2.17, 2.43, 2.7, 2.8, 3.08, 3.36, 3.58, 3.78, 3.91].map((station) => {
       const x = fs(station);
       return [
         [-0.062, 0.986],

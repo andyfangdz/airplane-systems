@@ -103,7 +103,7 @@ part(() => sph(0.025), ["lighting", "cabin"], {
 });
 part(() => box(0.03, 0.01, 0.6), ["lighting"], {
   id: "parts.lights.instrument-lights.007",
-  pos: [PANEL_X + 0.03, 0.2, -0.1],
+  pos: [PANEL_X + 0.03, 0.193, -0.1],
   color: "#E8C46A",
   anim: glow("#6A5A30", "#FFE7B0", () => sim().E.instLts && sim().s.lights.instr > 0, ["lighting"]),
   name: "Instrument lights",

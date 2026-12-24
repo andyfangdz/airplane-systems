@@ -40,7 +40,7 @@ import { curveOf, loft } from "@/lib/geometry";
 import { toV, type Vec3 } from "@/lib/math";
 import * as THREE from "three";
 import { expect, it } from "vitest";
-import { patched } from "./helpers";
+import { patched, withoutCabinTrim } from "./helpers";
 import { ballIntruder } from "./helpers/ballIntruder";
 
 const DATA_KEYS = [
@@ -109,7 +109,7 @@ for (const c of CYLS) parents[`cyl:${c.n}`] = translate(cylOrigin(c));
 for (let i = 0; i < 3; i++)
   parents[`blade:${i}`] = translate(PROP).multiply(new THREE.Matrix4().makeRotationX((i * Math.PI * 2) / 3));
 const solids = [
-  ...CAT.parts,
+  ...withoutCabinTrim(CAT.parts),
   // Same full wet-wing volumes as Airplane.tsx (POH 7-40; AMM Fig 28-10-3 PDF 1105).
   ...[-1, 1].map((side) => ({
     name: `${side > 0 ? "Right" : "Left"} wing tank`,

@@ -748,9 +748,10 @@ final class StudyView: MTKView, StudyDisplay {
         part.role == "c5"
         ? (part.name == "Flap"
           ? motion["flap"] ?? 0 : part.name == "Slat" ? motion["slat"] ?? 0 : 0) : 0
-      let transparent = faded || ghost
+      let glass = part.glass == true && !xray && !lit && !faded
+      let transparent = faded || ghost || glass
       if transparent && !hidden { translucent = true }
-      let pickable = !part.name.isEmpty && !hidden && (!transparent || ghost)
+      let pickable = !part.name.isEmpty && !hidden && (!transparent || ghost || glass)
       let painted = part.painted == true && !xray && !lit && !transparent
       let display: Float = part.screen == "pfd" ? -2 : -3
       let surface =
@@ -768,9 +769,13 @@ final class StudyView: MTKView, StudyDisplay {
         color = rgba(dark ? 0xB5D3EA : 0x355573, alpha: 0.115)
       } else if faded {
         color = rgba(dark ? 0x829AB1 : 0x547089, alpha: 0.021)
+      } else if glass {
+        color = rgba(0x6F8FAA, alpha: 0.22)
       } else if dark {
         color += [0.08, 0.08, 0.08, 0]
       }
+      // An alpha of 2 tells the shader to paint only the outside, over this trim color.
+      if painted, let interior = part.interior { color = rgba(interior, alpha: 2) }
       let transform = part.isDynamic ? part.transform(motion, spin: spin) : identity
       materials.append(Appearance(transform: transform, color: color, flags: flags))
     }

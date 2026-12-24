@@ -159,6 +159,12 @@ function outsideFuselage(geo: THREE.BufferGeometry) {
       c = index.getX(i + 2);
     if (!(inside[a] && inside[b] && inside[c])) skin.push(a, b, c);
   }
+  // A long triangle can still reach through the cabin wall. Bring its buried corner back out to the overlap.
+  for (const i of new Set(skin)) {
+    if (!inside[i]) continue;
+    const z = Math.abs(FUSE.onSkin(p.getX(i), p.getY(i), 1, 1).z) - 0.045;
+    if (Math.abs(p.getZ(i)) < z) p.setZ(i, Math.sign(p.getZ(i)) * z);
+  }
   geo.setIndex(skin);
   return geo;
 }

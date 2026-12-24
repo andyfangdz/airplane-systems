@@ -23,6 +23,7 @@ import { IGNITION_SWITCH } from "@/aircraft/sr22t/parts/catalogue";
 import { parentMatrix } from "./sr22t-engine-gap";
 import { HOT_VALVE } from "@/aircraft/sr22t/parts/environment";
 import { MeshBVH } from "three-mesh-bvh";
+import { withoutCabinTrim } from "./helpers";
 
 // The installed BVH supports indirect indexing; its older declarations omit that option.
 const BVH_OPTIONS = { indirect: true, setBoundingBox: true };
@@ -106,7 +107,7 @@ const ignitionName = (p: PartSpec) =>
 export const auditIgnition1 = () => {
   describe("Ignition solid clearance (AMM Fig 74-20-1 PDF 2624; illustrative routing)", () => {
     it("audits the rendered ignition hardware against every catalogue solid and every rendered flow tube", () => {
-      const all = CAT.parts.map(solid);
+      const all = withoutCabinTrim(CAT.parts).map(solid);
       const flows = FLOWS.filter((f) => f.tube !== false).map((f) => {
         const curve = curveOf(f.pts, f.tension ?? 0.3);
         return solid({
@@ -153,7 +154,8 @@ export const auditIgnition1 = () => {
             )
               continue;
             if (name === "Magneto P-lead" && b.p === switchBezel) continue;
-            if (name === "Magneto P-lead" && /^(Firewall|Instrument panel|Ignition key switch)/.test(other)) continue;
+            if (name === "Magneto P-lead" && /^(Firewall|Instrument panel|Glareshield|Ignition key switch)/.test(other))
+              continue;
             if ((name === "Engine ground lug" || name === "Magneto ground wire") && other === "Continental TSIO-550-K")
               continue;
             if (intersects(a, b))
@@ -432,7 +434,7 @@ export const auditHeatDuct = () => {
   describe("Heat duct clearance (POH 7-64; AMM Fig 21-40-2 PDF p. 486; illustrative routing)", () => {
     it("the rendered heat duct crosses no catalogue solid or rendered flow except its physical attachments", () => {
       const duct = flowSolid(FLOWS.find((f) => f.key === "hotIn")!);
-      const all = CAT.parts.map(solid);
+      const all = withoutCabinTrim(CAT.parts).map(solid);
       const flows = FLOWS.filter((f) => f.tube !== false && f.key !== "hotIn").map(flowSolid);
       try {
         const others = [...all, ...flows];

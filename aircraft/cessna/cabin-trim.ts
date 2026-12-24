@@ -64,10 +64,14 @@ export function finishCessnaPosts(
   });
 }
 
+/** The lining and floor run forward to the firewall, below the windshield. */
+export const FOOTWELL_FS = 2;
+
 /** End the headliner at the actual wraparound roof glazing, without overlapping CDT holes. */
 export function cessnaLiningOutline(
   skin: DoorSkin,
   roof: number[][],
+  windshieldSide: number[][],
   X: (fs: number) => number,
   Y: (h: number) => number,
 ) {
@@ -76,9 +80,17 @@ export function cessnaLiningOutline(
   const next = roof.find(([fs]) => fs >= aftFs)!;
   const last = edge.at(-1)!;
   edge.push([aftFs, last[1] + ((next[1] - last[1]) * (aftFs - last[0])) / (next[0] - last[0])]);
+  // Along the windshield's lower side edge. The lining is inset, so it stands slightly higher to cover the skin.
+  const i = windshieldSide.findIndex(([fs]) => fs > 25);
+  const [a, b] = [windshieldSide[i - 1], windshieldSide[i]];
+  const sill = [...windshieldSide.slice(0, i), [25, a[1] + ((b[1] - a[1]) * (25 - a[0])) / (b[0] - a[0])]].map(
+    ([fs, h]) => skin.parameter(new THREE.Vector3(X(fs), Y(h + 1), 0)),
+  );
   return [
     new THREE.Vector2(X(aftFs), -1),
-    new THREE.Vector2(X(25), -1),
+    new THREE.Vector2(X(FOOTWELL_FS), -1),
+    new THREE.Vector2(X(FOOTWELL_FS), sill[0].y),
+    ...sill,
     new THREE.Vector2(X(25), 1),
     new THREE.Vector2(X(edge[0][0]), 1),
     ...edge.map(([fs, h]) => skin.parameter(new THREE.Vector3(X(fs), Y(h), 0))),

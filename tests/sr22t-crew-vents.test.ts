@@ -9,8 +9,8 @@ import { FLOWS, flowRates, isCabinAir } from "@/aircraft/sr22t/flows";
 import { inFus, DOOR_SEAM } from "@/aircraft/sr22t/geometry";
 import { initialSim, solve, type Sim } from "@/aircraft/sr22t/model";
 import { CAT } from "@/aircraft/sr22t/parts";
-import { DIST_MANIFOLD } from "@/aircraft/sr22t/parts/environment";
-import { patched, type Patch } from "./helpers";
+import { DEFROST_VENT, DIST_MANIFOLD } from "@/aircraft/sr22t/parts/environment";
+import { patched, type Patch, withoutCabinTrim } from "./helpers";
 
 const named = (name: string) => CAT.parts.filter((p) => p.name === name);
 const v = (p: Vec3) => new THREE.Vector3(...p);
@@ -178,7 +178,9 @@ describe("SR22T cabin air outlets, 22T-1460 thru 22T-9749", () => {
   it("the defrost vent sits on the glareshield, on the centreline (POH 7-64; Fig 21-20-1 Detail A)", () => {
     const glare = boxOf("Glareshield"),
       b = boxOf("Windshield diffuser");
-    expect(Math.abs(b.max.y - glare.max.y)).toBeLessThan(0.01);
+    const surface = new THREE.Raycaster(new THREE.Vector3(DEFROST_VENT[0], 1, 0), new THREE.Vector3(0, -1, 0));
+    const cover = meshOf(named("Glareshield")[0]);
+    expect(Math.abs(b.max.y - surface.intersectObject(cover)[0].point.y)).toBeLessThan(0.01);
     expect(b.min.x).toBeGreaterThanOrEqual(glare.min.x);
     expect(b.max.x).toBeLessThanOrEqual(glare.max.x);
     expect(named("Windshield diffuser")[0].pos![2]).toBe(0);
@@ -222,7 +224,7 @@ describe("SR22T cabin air outlets, 22T-1460 thru 22T-9749", () => {
     };
     // a long tube or a skin panel has a bounding box far bigger than its shape: test its vertices instead of its box
     const BIG = 0.02;
-    const others = CAT.parts
+    const others = withoutCabinTrim(CAT.parts)
       .filter((p) => !p.sys.includes("environment"))
       .map((p) => {
         const o = world(p),

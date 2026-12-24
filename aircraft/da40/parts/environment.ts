@@ -45,9 +45,9 @@ part(() => box(0.08, 0.1, 0.18), ["environment"], {
   pin: true,
 });
 // on top of the glareshield (y 0.20–0.26) along its forward edge, where the canopy starts
-part(() => box(0.04, 0.012, 0.44), ["environment"], {
+part(() => box(0.04, 0.012, 0.2), ["environment"], {
   id: "parts.environment.defrost-outlet.005",
-  pos: [DEFROST_X, 0.267, 0],
+  pos: [DEFROST_X, 0.248, 0],
   color: "#149C94",
   solidColor: "#33383E",
   name: "Defrost outlet",

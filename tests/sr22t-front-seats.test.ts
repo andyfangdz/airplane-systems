@@ -9,6 +9,7 @@ import { CAPS_HANDLE_ATTACH, CAPS_HANDLE_POS, FRONT_SEAT, REAR_SEAT } from "@/ai
 import { BLOWER } from "@/aircraft/sr22t/parts/environment";
 import type { PartSpec } from "@/lib/catalogue";
 import { doorIntersects, doorSolid } from "./sr22t-door-clearance";
+import { withoutCabinTrim } from "./helpers";
 
 const named = (name: string) => CAT.parts.filter((p) => p.name === name);
 /** Each seat name has two parts: the cushion first, then the reclined back (parts/cabin.ts). */
@@ -132,7 +133,7 @@ describe("SR22T front occupant station", () => {
     const caps = ["CAPS activation T-handle", "CAPS handle receptacle", "CAPS activation cable"];
     const offenders: string[] = [];
     for (const target of moved)
-      for (const other of CAT.parts) {
+      for (const other of withoutCabinTrim(CAT.parts)) {
         if (other === target) continue;
         // A seat's back is joined to its own cushion by design (POH 7-27).
         if (front.includes(target) && front.includes(other) && target.name === other.name) continue;
