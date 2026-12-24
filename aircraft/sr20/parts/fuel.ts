@@ -211,6 +211,7 @@ part(() => box(0.1, 0.08, 0.1), ["fuel"], {
 part(() => cyl(0.045, 0.1), ["fuel"], {
   id: "parts.fuel.gascolator.013",
   pos: GASCOLATOR,
+  pinOffset: -10,
   name: "Gascolator",
   note: "Forward firewall, downstream of electric pump and upstream of engine pump: 100–140 micron filtration, 4.9 fl oz (144.89 mL) bowl. Bowl drains through a tube to the preflight drain valve. Clean filtration screen after the first 25 hours, then every 50 hours or as conditions dictate (AMM 12137-002 Rev A1 28-20 p. 1, Fig 28-20-1 p. 5; POH 11934-005 8-16). Station and dimensions approximate.",
   pin: true,

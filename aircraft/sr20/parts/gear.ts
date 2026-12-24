@@ -285,7 +285,7 @@ for (const side of [1, -1]) {
     color: "#D6A34B",
     name: "Brake temperature sensor",
     ext: true,
-    note: "Sensor at each brake assembly feeds avionics annunciations; powered through 3 A ENGINE INSTR on Main Bus 2 (AMM 32-42 p. 1). Separate from the irreversible overheat indicator.",
+    note: "Sensor at each brake assembly feeds avionics annunciations; powered through 3 A ENGINE INSTR (AMM 32-42 p. 1), which the POH puts on ESS BUS 2 (7-79) and the AMM on Main Bus 2; the model follows the POH. Separate from the irreversible overheat indicator.",
   });
   part(() => box(0.028, 0.008, 0.012), ["gear"], {
     id: "parts.gear.brake-overheat-indicator.019",

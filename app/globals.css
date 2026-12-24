@@ -595,7 +595,7 @@ button {
   left: 50%;
   top: 100%;
   width: 1px;
-  height: 10px;
+  height: var(--lead, 10px);
   background: var(--c);
 }
 .pin b {
@@ -603,7 +603,15 @@ button {
   color: var(--c);
 }
 .pin {
-  margin-top: -10px;
+  margin-top: calc(-1 * var(--lead, 10px));
+}
+.pin.below {
+  transform: translate(-50%, 0);
+  margin-top: var(--lead, 10px);
+}
+.pin.below::after {
+  top: auto;
+  bottom: 100%;
 }
 .tip {
   position: absolute;

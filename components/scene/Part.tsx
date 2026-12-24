@@ -31,14 +31,27 @@ export function releasePartGeometry(mesh: THREE.Mesh, cached: THREE.BufferGeomet
   mesh.geometry = cached;
 }
 
-export function Pin({ at, label, color }: { at: THREE.Vector3; label: string; color: string }) {
+export function Pin({
+  at,
+  label,
+  color,
+  offset = 10,
+}: {
+  at: THREE.Vector3;
+  label: string;
+  color: string;
+  offset?: number;
+}) {
   // A fixed portal target: drei re-runs its mount effect (re-creating its React root on the same element) when its
   // default target changes after the first render, and the old root's deferred unmount then empties the label.
   const gl = useThree((s) => s.gl);
   const portal = useMemo(() => ({ current: gl.domElement.parentNode as HTMLElement }), [gl]);
   return (
     <Html position={at} portal={portal} zIndexRange={[20, 0]} style={{ pointerEvents: "none" }}>
-      <div className="pin" style={{ "--c": color } as React.CSSProperties}>
+      <div
+        className={offset < 0 ? "pin below" : "pin"}
+        style={{ "--c": color, "--lead": `${Math.abs(offset)}px` } as React.CSSProperties}
+      >
         {label}
       </div>
     </Html>
@@ -122,7 +135,9 @@ export function Part({ spec, cat }: { spec: PartSpec; cat: Catalogue }) {
       scale={spec.scale}
       userData={{ pick, cameraBounds: true }}
     >
-      {showPin && spec.name && <Pin at={centerOf(geo)} label={spec.name} color={sysColor(sys, theme)} />}
+      {showPin && spec.name && (
+        <Pin at={centerOf(geo)} label={spec.name} color={sysColor(sys, theme)} offset={spec.pinOffset} />
+      )}
     </mesh>
   );
 }

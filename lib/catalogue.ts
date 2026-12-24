@@ -71,6 +71,8 @@ export interface PartSpec {
   pin?: boolean;
   /** Show the label pin only in these system views (it still appears in every pinned system's "tap to locate" list). */
   pinIn?: SysId[];
+  /** Length (px) of the line from the part to its label: 10 above by default, negative hangs the label below the part. */
+  pinOffset?: number;
   /** Intentionally outside the skin (gear, antennas, probes…). */
   ext?: boolean;
   color?: string;
@@ -145,6 +147,8 @@ export interface FlowSpec {
   size?: number;
   tension?: number;
   ext?: boolean;
+  /** Runs just inside an opening in the skin: its markers are left out of the solid overview, where they look like a part. */
+  inOpening?: boolean;
   chan?: Chan[];
   /** Optional study-group memberships, as on `PartSpec`. */
   groups?: StudyGroup[];

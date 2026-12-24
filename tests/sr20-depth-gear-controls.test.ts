@@ -55,7 +55,7 @@ describe("SR20 G6 independent brakes and caster suspension", () => {
     expect(parts("Parking brake valve")).toHaveLength(1);
     expect(parts("Brake caliper")).toHaveLength(2);
   });
-  it("brake and parking sensor signals stop with ENGINE INSTR pulled while hydraulic circuits remain available (AMM 32-42 p. 1)", () => {
+  it("brake and parking sensor signals stop with ENGINE INSTR pulled while hydraulic circuits remain available (AMM 32-42 p. 1; ESS BUS 2, POH 7-79)", () => {
     const off = { ...initialSim, cb: { "ENGINE INSTR": true } },
       on = gearControlsDepthRates(initialSim, solve(initialSim)),
       r = gearControlsDepthRates(off, solve(off));
@@ -71,7 +71,7 @@ describe("SR20 G6 independent brakes and caster suspension", () => {
       elec: { ...initialSim.elec, bat1: false, alt1: false, alt2: false },
     };
     const b = gearControlsDepthRates(bat2Only, solve(bat2Only));
-    expect(b.brakeTempL).toBe(0); // Main Bus 2 sensor supply is lost while Essential Bus 2 remains alive.
+    expect(b.brakeTempL).toBeGreaterThan(0); // ENGINE INSTR is on ESS BUS 2, which BAT 2 keeps alive.
     expect(b.parkPosition).toBeGreaterThan(0);
   });
   it("parking valve outputs terminate at separate wheel inlets through each strut (AMM 32-42 Figs 32-42-3/4/5)", () => {

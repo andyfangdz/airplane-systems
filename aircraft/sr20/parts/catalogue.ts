@@ -24,7 +24,7 @@ export const CAT = new Catalogue(
   "sr20",
   {
     priority: {
-      fuel: ["Fuel selector valve", "Electric boost pump", "Gascolator"],
+      fuel: ["Fuel selector valve", "Electric boost pump", "Gascolator", "Engine-driven fuel pump"],
       electrical: ["ALT 1 — 100 A", "ALT 2 — 70 A"],
       lighting: ["Wingtip landing light", "Ice inspection light"],
     },

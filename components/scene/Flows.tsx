@@ -31,7 +31,11 @@ export function advanceFlows(
   for (const [index, it] of items.entries()) {
     const rate = R[it.f.key] ?? 0;
     const vis =
-      rate !== 0 && !v.spot && (v.sys === "overview" || it.f.sys.includes(v.sys)) && !chanDim(it.f, v.sys, v.ctrlFocus);
+      rate !== 0 &&
+      !v.spot &&
+      !(it.f.inOpening && v.sys === "overview" && !v.xray) &&
+      (v.sys === "overview" || it.f.sys.includes(v.sys)) &&
+      !chanDim(it.f, v.sys, v.ctrlFocus);
     it.pts.visible = vis && !reducedMotion;
     if (!vis) {
       if (directions[index]) directions[index].mesh.visible = false;
