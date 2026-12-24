@@ -57,6 +57,8 @@ const views = [
   ...new Set(
     args.flatMap((a) => {
       const [ac, sys] = a.replace(/^\/+/, "").split("/");
+      if (ac === "components" && /^[a-z0-9-]+$/.test(sys ?? "") && existsSync(join(ROOT, "engines/components", sys)))
+        return [`components/${sys}`];
       if (ac === "engines" && /^[a-z0-9-]+$/.test(sys ?? "") && existsSync(join(ROOT, "engines", sys, "spec.ts"))) {
         return [`engines/${sys}`];
       }

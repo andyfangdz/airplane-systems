@@ -44,6 +44,12 @@ export const COMPONENTS = [
     lead: "SureFly SIM4P electronic ignition module: dip switch timing, advance with rpm and manifold pressure, the timing light and wasted spark.",
   },
   { id: GOVERNOR.id, name: GOVERNOR.name, sub: GOVERNOR.sub, lead: GOVERNOR.lead },
+  {
+    id: "p-factor",
+    name: "P-factor",
+    sub: "Two-blade propeller · Asymmetric thrust",
+    lead: "Tilt a two-blade propeller into the airflow to compare blade thrust and see which way the nose tends to yaw.",
+  },
   { id: PITOT_STATIC.id, name: PITOT_STATIC.name, sub: PITOT_STATIC.sub, lead: PITOT_STATIC.lead },
 ] as const satisfies readonly ComponentEntry[];
 

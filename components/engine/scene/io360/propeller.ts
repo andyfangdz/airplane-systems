@@ -1,6 +1,10 @@
 import * as THREE from "three";
 import { afRing, loft } from "@/lib/geometry";
+import type { Vec3 } from "@/lib/math";
 import { rod } from "../kit";
+
+/** Point on the section chord used for the published pitch station, for unit propeller radius. */
+export const propellerPitchStation: Vec3 = [0.047, 0.75, 0.005];
 
 /** Schematic sections at fractions of the published radius, with twist relative to the 0.75 R pitch station. */
 export function installedPropeller(radius: number, fixed: boolean) {
@@ -9,7 +13,7 @@ export function installedPropeller(radius: number, fixed: boolean) {
     [0.14, 0.096, 0, 20],
     [0.28, fixed ? 0.13 : 0.15, 0, 13],
     [0.5, fixed ? 0.142 : 0.171, 0.002, 6],
-    [0.75, fixed ? 0.112 : 0.143, 0.005, 0],
+    [propellerPitchStation[1], fixed ? 0.112 : 0.143, propellerPitchStation[2], 0],
     [0.92, fixed ? 0.084 : 0.113, fixed ? 0.008 : 0.02, -4],
     [0.987, fixed ? 0.069 : 0.089, fixed ? 0.012 : 0.03, -5],
     [1, fixed ? 0.045 : 0.052, fixed ? 0.015 : 0.034, -5],
@@ -19,7 +23,7 @@ export function installedPropeller(radius: number, fixed: boolean) {
     afRing(0, 1, span < 0.2 ? 0.25 : 0.12, 0.025).map(([u, h]) =>
       new THREE.Vector3(chord * h, span * radius, chord * (u - 0.4) + sweep)
         .applyAxisAngle(axis, (-twist * Math.PI) / 180)
-        .add(new THREE.Vector3(0.047, 0, 0)),
+        .add(new THREE.Vector3(propellerPitchStation[0], 0, 0)),
     ),
   );
   const spinner = new THREE.LatheGeometry(

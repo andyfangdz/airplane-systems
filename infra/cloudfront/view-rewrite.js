@@ -3,7 +3,15 @@
 // Edit this template; npm run fleet:generate writes the deployed function and CloudFormation copy.
 var AIRCRAFT_IDS = ["sr20", "sr22t", "c172s", "c182t", "da40", "m20c", "falcon6x"];
 var ENGINE_IDS = ["io390", "o360", "tsio550k", "io360-l2a", "io360-m1a"];
-var COMPONENT_IDS = ["piston-cylinder", "carburetor", "fuel-injector", "surefly", "governor", "pitot-static"];
+var COMPONENT_IDS = [
+  "piston-cylinder",
+  "carburetor",
+  "fuel-injector",
+  "surefly",
+  "governor",
+  "p-factor",
+  "pitot-static",
+];
 var FDR_IDS = ["c5-diego-garcia"];
 var MANEUVER_IDS = ["eights-on-pylons"];
 
