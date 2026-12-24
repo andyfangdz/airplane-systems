@@ -45,7 +45,8 @@ test("folding and closing discard obsolete picker placement and size results", a
       <Picker current={{ name: "Cylinder", sub: "Study model" }} kind="component" groups={[]} />
     </div>,
   );
-  const menu = screen.getByRole("dialog");
+  // The menu starts closed, and a closed popover is display: none, so it is out of the accessibility tree.
+  const menu = screen.getByRole("dialog", { hidden: true });
   const trigger = screen.getByRole("button", { name: /^Choose a model/ });
   let open = false;
   const matches = menu.matches.bind(menu);
