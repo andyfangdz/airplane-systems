@@ -122,6 +122,16 @@ Covering the updated window fully for two seconds and minimizing it for three se
 
 The Mac Debug tests and Release build passed. All eight hosted tests passed on both Mac and iPhone 18 Pro Simulator, including the 165-view Metal render sweep, independent inspector and motion updates, and suppression of draws for hidden engine motion. The three iPhone UI workflows passed. The unsigned generic simulator build, `npm run check`, `npm run ios:test` and all 33 offline deployment tests passed.
 
+## SR20 flight state and Rust start sequence
+
+Tested December 23, 2026 with Xcode 27.3 (27C47) and iOS 27.3 simulators, after rebasing onto main at `4227644`.
+
+- All 17 hosted tests passed on iPhone Duo and 14 passed on Mac. The UI workflows passed on iPhone Air (9 run, 1 iPad-only test skipped) and 11-inch iPad Pro (8 run, 2 phone-only tests skipped).
+- On iPhone 18 Pro, the SR20 opened in cruise at 134 KIAS, 4,500 feet and 70% power. **Start from → On the ground** idled the engine at 700 RPM. The PFD dashed the airspeed and showed the transponder in GND, and the MFD agreed on power, RPM and fuel flow.
+- The export checks cover the cold start, priming, the stall warning and flap overspeed. These were not repeated by hand in the simulator.
+- The Rust electrical solver matched main's TypeScript in 32,768 configurations. In 90,000 random steps, RPM differed by up to 14 when the engine stopped with the key held in START, and the flaps by one step of travel.
+- The SR20 performance fit in `aircraft/sr20/flight.ts` still runs in JavaScriptCore.
+
 ## Shared Rust simulation
 
 The [Rust implementation](../simulation/README.md) was built with Rust 1.96.0 for WebAssembly, the iOS simulator, unsigned arm64 iOS Release and universal macOS. The Mac app ran on Apple silicon. Both macOS and iPhone 18 Pro passed six hosted tests each, including reading all five engines after a throttle change, checking rotation across the crank wrap, and rendering all 165 Metal views. The Mac release was also launched outside Xcode.
