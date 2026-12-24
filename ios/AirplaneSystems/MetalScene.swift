@@ -118,10 +118,10 @@ extension Orbit {
     let id = assets.id
     view.onPick = { index in
       guard session.assets?.id == id, session.step == nil else { return }
-      if let index, let screen = session.assets?.assembly.parts[index].screen,
+      if let index, let part = session.assets?.assembly.parts[index], part.opensDisplay,
         session.system?.id == "avionics", session.panel.displays.image != nil
       {
-        session.panel.displays.mfd = screen == "mfd"
+        session.panel.displays.mfd = part.screen == "mfd"
         session.panel.displays.expanded = true
       } else {
         session.inspect(index)
@@ -325,7 +325,7 @@ final class StudyView: MTKView, StudyDisplay {
     let xray, dark, focusing: Bool
     let selected, step: Int?
     let equipment, wind: Float?
-    let screens: Bool
+    let screens: Set<Panel>
   }
   private var style: Style?
   // A shaft assembly can contain dozens of separate meshes. Group by
@@ -368,29 +368,35 @@ final class StudyView: MTKView, StudyDisplay {
   private var opaqueDepth, transparentDepth: MTLDepthStencilState?
   private var vertices, indices, morph: MTLBuffer?
   private var materials = [Appearance]()
-  private var paint, cockpit: MTLTexture?
-  private var lastImage: CGImage?
-  private var upload: Task<Void, Never>?
+  // The PFD and MFD share one picture, the other instruments another.
+  fileprivate enum Panel { case displays, faces }
+  private var paint: MTLTexture?
+  private var panels = [Panel: MTLTexture]()
+  private var lastImages = [Panel: CGImage]()
+  private var uploads = [Panel: Task<Void, Never>]()
   // MetalKit copies the picture and builds its smaller sizes in the background.
   // Each command buffer retains its immutable texture until GPU completion.
   func refreshDisplays(_ session: StudySession) {
-    guard session.system?.id == "avionics", let device,
-      let image = session.panel.displays.image, image !== lastImage
-    else { return }
-    lastImage = image
-    upload = Task { [weak self] in
+    upload(session.panel.displays.image, to: .displays)
+    upload(session.faces.image, to: .faces)
+  }
+
+  private func upload(_ image: CGImage?, to panel: Panel) {
+    guard let device, let image, image !== lastImages[panel] else { return }
+    lastImages[panel] = image
+    uploads[panel] = Task { [weak self] in
       let texture = try? await MTKTextureLoader(device: device).newTexture(
         cgImage: image, options: [.SRGB: false, .generateMipmaps: true])
       // A newer picture may have finished first.
-      guard let self, let texture, lastImage === image else { return }
-      let first = cockpit == nil
-      cockpit = texture
+      guard let self, let texture, lastImages[panel] === image else { return }
+      let first = panels[panel] == nil
+      panels[panel] = texture
       // The screens show plain glass until there is a picture to put on them.
       if first, let study { refresh(study) } else { requestFrame() }
     }
   }
 
-  func finishUpload() async { await upload?.value }
+  func finishUpload() async { for task in uploads.values { await task.value } }
 
   private var pickAt: CGPoint?
   private var spin: Float = 0
@@ -713,7 +719,7 @@ final class StudyView: MTKView, StudyDisplay {
     let next = Style(
       system: system.id, xray: xray, dark: dark, focusing: focusing, selected: selected,
       step: walkIndex,
-      equipment: motion["equipment"], wind: motion["wind"], screens: cockpit != nil)
+      equipment: motion["equipment"], wind: motion["wind"], screens: Set(panels.keys))
     // Reuse colors, pick masks and every static transform between simulation samples.
     if style == next { return updateTransforms(parts, motion: motion, playing: playing) }
     spin = playing ? motion["spin"] ?? 0 : 0
@@ -738,8 +744,10 @@ final class StudyView: MTKView, StudyDisplay {
       let isolated = engine && xray && !showAll
       let ghost = xray && part.skin && !lit && !isolated && !focusing
       let hidden =
-        (part.screen != nil && (system.id != "avionics" || step != nil) && !lit)
+        // In X-ray each instrument belongs to its own systems.
+        (part.screen != nil && (step != nil || (xray && !part.sys.contains(system.id))) && !lit)
         || (part.spotlightOnly == true && !lit)
+        || (part.concealed == true && !xray && !lit)
         || (isolated && !active && !lit)
         || !part.visible(equipped: motion["equipment"] != 0)
         || (part.role == "wind0" && motion["wind"] != 0)
@@ -753,9 +761,10 @@ final class StudyView: MTKView, StudyDisplay {
       if transparent && !hidden { translucent = true }
       let pickable = !part.name.isEmpty && !hidden && (!transparent || ghost || glass)
       let painted = part.painted == true && !xray && !lit && !transparent
-      let display: Float = part.screen == "pfd" ? -2 : -3
+      let display: Float = part.screen == "pfd" ? -2 : part.screen == "mfd" ? -3 : -4
+      let lighted = panels[part.opensDisplay ? .displays : .faces] != nil
       let surface =
-        part.screen != nil && !lit && !faded && cockpit != nil ? display : painted ? -1 : morph
+        part.screen != nil && !lit && !faded && lighted ? display : painted ? -1 : morph
       let flags = SIMD4<Float>(
         hidden ? -1 : transparent ? 1 : 0, pickable ? 1 : 0, lit ? 1 : 0, surface)
       // Engine covers have authored metal finishes even when they also ghost in X-ray.
@@ -776,6 +785,8 @@ final class StudyView: MTKView, StudyDisplay {
       }
       // An alpha of 2 tells the shader to paint only the outside, over this trim color.
       if painted, let interior = part.interior { color = rgba(interior, alpha: 2) }
+      // Windows are dark from outside and clear from the cabin.
+      if part.glazing == true, !xray, !lit, !transparent { color.w = 3 }
       let transform = part.isDynamic ? part.transform(motion, spin: spin) : identity
       materials.append(Appearance(transform: transform, color: color, flags: flags))
     }
@@ -848,7 +859,8 @@ final class StudyView: MTKView, StudyDisplay {
       guard let encoder = command.makeRenderCommandEncoder(descriptor: descriptor) else { return }
       encoder.setRenderPipelineState(passes[0].x >= 2 ? pickPipeline : pipeline)
       encoder.setFragmentTexture(paint, index: 0)
-      encoder.setFragmentTexture(cockpit ?? paint, index: 1)
+      encoder.setFragmentTexture(panels[.displays] ?? paint, index: 1)
+      encoder.setFragmentTexture(panels[.faces] ?? paint, index: 2)
       encoder.setVertexBuffer(vertices, offset: 0, index: 0)
       encoder.setVertexBuffer(table, offset: 0, index: 1)
       encoder.setVertexBuffer(morph ?? vertices, offset: 0, index: 3)

@@ -1,3 +1,4 @@
+import { fillGlass } from "@/lib/livery";
 import { COWL_INLETS } from "../cowl-inlets";
 import { drawLivery, liveryLabels, tailTexture } from "../liveries";
 import { cutCowlInlets } from "@/lib/cowl";
@@ -379,12 +380,10 @@ export function paintSkin(): THREE.CanvasTexture {
   // windshield (wraps over the deck) and rear window (wraps over the roof behind the wing)
   // windshield: everything above the deck line between its base (FS 13) and the forward door posts
   path([...WIN.windSide, [31.5, 86], [13, 86]]);
-  g.fillStyle = p.glass(80, 65);
-  g.fill();
+  fillGlass(g, p.glass(80, 65));
   [WIN.doorWin, WIN.rearSide, WIN.rearWrap].forEach((w) => {
     path(w);
-    g.fillStyle = p.glass(73, 56);
-    g.fill();
+    fillGlass(g, p.glass(73, 56));
     g.strokeStyle = "#0B1014";
     g.lineWidth = 3;
     g.stroke();

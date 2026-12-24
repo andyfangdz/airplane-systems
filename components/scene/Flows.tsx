@@ -33,6 +33,7 @@ export function advanceFlows(
     const vis =
       rate !== 0 &&
       !v.spot &&
+      (v.xray || !!it.f.ext) &&
       !(it.f.inOpening && v.sys === "overview" && !v.xray) &&
       (v.sys === "overview" || it.f.sys.includes(v.sys)) &&
       !chanDim(it.f, v.sys, v.ctrlFocus);
@@ -114,6 +115,7 @@ export function Flows({
           <group key={it.f.key}>
             {it.tube && (
               <mesh
+                visible={xray || !!it.f.ext}
                 geometry={it.tube}
                 material={
                   !xray && spot

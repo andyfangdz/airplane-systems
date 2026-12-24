@@ -148,6 +148,35 @@ export function skinMat(paint: () => THREE.Texture) {
   return m;
 }
 
+/** Interior color of painted skin and doors, matching the fixed cabin lining. */
+export const SKIN_INTERIOR = "#8C8880";
+const cabins = new Map<() => THREE.Texture, THREE.MeshStandardMaterial>();
+/**
+ * Fuselage paint with a finished inside: the windows painted by `fillGlass` are clear from the cabin and everything else
+ * takes the trim color. Study.metal does the same.
+ */
+export function cabinSkinMat(paint: () => THREE.Texture) {
+  let m = cabins.get(paint);
+  if (!m) {
+    m = skinMat(paint).clone();
+    const trim = new THREE.Color(SKIN_INTERIOR).toArray().map((v) => v.toFixed(4));
+    m.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        "#include <map_fragment>",
+        `#include <map_fragment>
+        if (!gl_FrontFacing) {
+          if (diffuseColor.a < 0.95) discard;
+          diffuseColor = vec4(${trim.join(", ")}, opacity);
+        }`,
+      );
+    };
+    m.userData.interior = SKIN_INTERIOR;
+    m.customProgramCacheKey = () => "cabin-skin";
+    cabins.set(paint, m);
+  }
+  return m;
+}
+
 let _dot: THREE.CanvasTexture | null = null;
 /** Soft round sprite used for particles and light glows. */
 export function dotTex() {

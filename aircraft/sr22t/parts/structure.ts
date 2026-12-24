@@ -26,6 +26,7 @@ part(
   ["airframe", "cabin"],
   {
     id: "parts.structure.aft-bulkhead-fs-222.002",
+    solidColor: "#8C8880",
     plate: true,
     pin: true,
     name: "Aft bulkhead — FS 222",

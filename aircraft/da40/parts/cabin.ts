@@ -1,5 +1,5 @@
-import { PANEL_X, box, cyl, fs, sectionSlab } from "../geometry";
-import { cabinSidewall, panelHood, seatBack, seatPan } from "../cabin-geometry";
+import { PANEL_X, box, cyl, fs } from "../geometry";
+import { cabinSidewall, instrumentPanel, panelHood, seatBack, seatPan } from "../cabin-geometry";
 import { ARMS, STICK } from "../rig";
 import { part } from "./catalogue";
 
@@ -10,15 +10,15 @@ export const GMA_Z = -0.066,
 /** Defrost outlet at the windshield base, and the roll-bar ventilation nozzles. */
 export const DEFROST_X = PANEL_X + 0.14,
   RB_NOZZLE = { y: 0.22, z: 0.42 };
-part(() => sectionSlab(PANEL_X, -0.26, 0.2, 0.96, 0.04, PANEL_X), ["avionics", "autopilot", "cabin"], {
+part(instrumentPanel, ["avionics", "autopilot", "cabin"], {
   id: "parts.cabin.instrument-panel.001",
-  color: "#2B3238",
+  color: "#3C4349",
   name: "Instrument panel",
   note: "G1000 panel: PFD left, GMA 1347 centre, MFD right, breakers far right; standby instruments in the raised centre row (SMM Fig. 2-1). All panel items are at arm 1.78 m (AFM 6.5).",
 });
 part(panelHood, ["cabin", "lighting"], {
   id: "parts.cabin.glareshield.002",
-  color: "#2B3238",
+  color: "#1F2429",
   fairing: true,
   name: "Glareshield",
   note: "Projects over the panel; the electroluminescent flood-light panel is mounted under it.",

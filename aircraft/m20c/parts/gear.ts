@@ -186,6 +186,7 @@ part(() => box(0.06, 0.03, 0.2), ["gear", "controls"], {
 // Raised housing ahead of the panel, between the two footwells (OM p. 9).
 part(() => box(0.5, 0.014, NOSE_WELL.halfWidth * 2), ["gear", "cabin"], {
   id: "parts.gear.nose-wheel-well.013",
+  solidColor: "#4A4F55",
   pos: [1.79, NOSE_WELL.roof, 0],
   color: "#8C959C",
   fairing: true,
@@ -196,6 +197,7 @@ part(() => box(0.5, 0.014, NOSE_WELL.halfWidth * 2), ["gear", "cabin"], {
   part(() => box(0.5, 0.43, 0.012), ["gear", "cabin"], {
     instance: [s],
     id: "parts.gear.nose-wheel-well-side-wall.014",
+    solidColor: "#4A4F55",
     pos: [1.79, NOSE_WELL.roof - 0.215, s * NOSE_WELL.halfWidth],
     color: "#8C959C",
     fairing: true,
@@ -204,6 +206,7 @@ part(() => box(0.5, 0.014, NOSE_WELL.halfWidth * 2), ["gear", "cabin"], {
 );
 part(() => box(0.012, 0.43, NOSE_WELL.halfWidth * 2), ["gear", "cabin"], {
   id: "parts.gear.nose-wheel-well-aft-wall",
+  solidColor: "#4A4F55",
   pos: [1.53, NOSE_WELL.roof - 0.215, 0],
   color: "#8C959C",
   fairing: true,

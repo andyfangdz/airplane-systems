@@ -3,11 +3,13 @@
  * trim cartridges, flap drive and switch, fuel selector and boost pump switch, CAPS handle, fire extinguisher, armrest,
  * ELT and ALT AIR knob.
  */
+import { seatBackrest, seatCushion, seatPad } from "@/lib/seats";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { mergeGeos, roundEnds, sweepGeo } from "@/lib/geometry";
 import { clamp, ease, type Vec3 } from "@/lib/math";
+import { flapKnob } from "@/aircraft/cirrus/cockpit";
 import { glareshield, instrumentPanel } from "@/aircraft/cirrus/glareshield";
 import { FUSE, box, cyl, tubeGeo } from "../geometry";
 import { useSR20 } from "../store";
@@ -247,52 +249,32 @@ part(() => box(0.4, 0.18, 0.02), ["electrical"], {
 // reveal between bolsters. Head cushions follow the recline of the seat back.
 const leather = "#545052",
   insert = "#98938e";
-const pad = (depth: number, height: number, width: number, r: number) =>
-  new RoundedBoxGeometry(depth, height, width, 2, r);
+const pad = seatPad;
+const CREW_SEAT = { length: 0.48, width: 0.393, backHeight: 0.58, backWidth: 0.363, head: 0.146 };
 for (const [seat, z, name] of [
   ["pilot", -0.33, "Pilot seat"],
   ["copilot", 0.33, "Front passenger seat"],
 ] as const) {
-  part(
-    () =>
-      mergeGeometries([
-        pad(0.48, 0.1, 0.393, 0.039),
-        ...[-1, 1].map((d) => pad(0.416, 0.078, 0.075, 0.035).translate(0.021, 0.035, d * 0.159)),
-      ]),
-    ["cabin"],
-    {
-      id: "parts.cabin.part.014",
-      instance: [seat],
-      pos: [1.25, -0.4, z],
-      color: leather,
-      name,
-      fairing: true,
-      pin: true,
-      note: "Individually adjustable front seat on upward-angled fore/aft tracks, with an integral aluminum-honeycomb energy-absorption core. Do not kneel or stand on the seat (POH 7-27–28 and AMM 25-10 p. 1). Upholstery is translucent in X-ray to expose hardware. Dimensions approximate.",
-    },
-  );
-  part(
-    () =>
-      mergeGeometries([
-        pad(0.095, 0.58, 0.363, 0.047),
-        ...[-1, 1].map((d) =>
-          pad(0.103, 0.48, 0.073, 0.035)
-            .rotateZ(-0.087)
-            .translate(0.026, 0, d * 0.145),
-        ),
-      ]),
-    ["cabin"],
-    {
-      id: "parts.cabin.part.015",
-      instance: [seat],
-      pos: [0.98, -0.08, z],
-      rot: [0, 0, 0.2],
-      color: leather,
-      name,
-      fairing: true,
-      note: "Reclining front seat back with integral headrest, four-point inflatable restraint and seat-back dual inertia reels. Folds forward for rear-seat access (POH 7-28–30 and AMM 25-10 p. 1). Back angle and dimensions approximate.",
-    },
-  );
+  part(() => seatCushion(CREW_SEAT), ["cabin"], {
+    id: "parts.cabin.part.014",
+    instance: [seat],
+    pos: [1.25, -0.4, z],
+    color: leather,
+    name,
+    fairing: true,
+    pin: true,
+    note: "Individually adjustable front seat on upward-angled fore/aft tracks, with an integral aluminum-honeycomb energy-absorption core. Do not kneel or stand on the seat (POH 7-27–28 and AMM 25-10 p. 1). Upholstery is translucent in X-ray to expose hardware. Dimensions approximate.",
+  });
+  part(() => seatBackrest(CREW_SEAT), ["cabin"], {
+    id: "parts.cabin.part.015",
+    instance: [seat],
+    pos: [0.98, -0.08, z],
+    rot: [0, 0, 0.2],
+    color: leather,
+    name,
+    fairing: true,
+    note: "Reclining front seat back with integral headrest, four-point inflatable restraint and seat-back dual inertia reels. Folds forward for rear-seat access (POH 7-28–30 and AMM 25-10 p. 1). Back angle and dimensions approximate.",
+  });
   part(
     () =>
       mergeGeometries([
@@ -446,27 +428,19 @@ YOKES.forEach(({ side }) => {
 export const FT = { x: 0.66, y: -0.54 };
 // POH 7-23: at the bottom of the console's vertical section. Fig. 7-4 (7-14/7-15) item 10 is the panel between the avionics panel
 // (15) and the engine controls (13), knob on its right: here at the foot of the upright avionics panel, right of centre.
-part(
-  () =>
-    mergeGeos([
-      cyl(0.005, 0.024, "x", 12).translate(0.006, 0, 0),
-      new RoundedBoxGeometry(0.022, 0.012, 0.047, 2, 0.005).translate(-0.008, 0, 0),
-    ]),
-  ["flaps"],
-  {
-    id: "parts.cabin.flaps-switch.022",
-    pos: STACK.at(0.08, 0.02, 0.04),
-    rot: STACK.rot,
-    color: "#cad0cf",
-    anim: (m) => {
-      const cmd = SR().flaps.cmd;
-      m.position.fromArray(STACK.at(cmd === 0 ? 0.104 : cmd === 50 ? 0.08 : 0.056, 0.02, 0.04));
-    },
-    name: "FLAPS switch",
-    pin: true,
-    note: "Airfoil-shaped knob at the bottom of the console's vertical section, with detents at UP (0%), 50% and 100%; VFE is marked at 50% and 100%. A light at each position comes on when the flaps reach it: UP green, 50% and 100% yellow (POH 7-23, Fig. 7-4 item 10). Position in the model is approximate.",
+part(flapKnob, ["flaps"], {
+  id: "parts.cabin.flaps-switch.022",
+  pos: STACK.at(0.08, 0.02, 0.04),
+  rot: STACK.rot,
+  color: "#cad0cf",
+  anim: (m) => {
+    const cmd = SR().flaps.cmd;
+    m.position.fromArray(STACK.at(cmd === 0 ? 0.104 : cmd === 50 ? 0.08 : 0.056, 0.02, 0.04));
   },
-);
+  name: "FLAPS switch",
+  pin: true,
+  note: "Airfoil-shaped knob at the bottom of the console's vertical section, with detents at UP (0%), 50% and 100%; VFE is marked at 50% and 100%. A light at each position comes on when the flaps reach it: UP green, 50% and 100% yellow (POH 7-23, Fig. 7-4 item 10). Position in the model is approximate.",
+});
 // Figure 7-9 places the red selector between the padded armrest and the
 // engine controls. Keep its pointer, spindle and below-console plumbing coaxial.
 export const SELECTOR_X = 1.52;

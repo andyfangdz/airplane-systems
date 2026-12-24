@@ -74,6 +74,7 @@ export function addExterior(cat: Catalogue) {
         pin: window === 7,
         color: "#405361",
         solidMaterial: cabinGlass,
+        glazing: true,
         ext: true,
       });
     }
@@ -84,6 +85,7 @@ export function addExterior(cat: Catalogue) {
         name: "Flight deck windshield",
         color: "#3F586D",
         solidMaterial: cockpitGlass,
+        glazing: true,
         ext: true,
       });
     }
@@ -145,6 +147,7 @@ export function addExterior(cat: Catalogue) {
     note: "A skylight admits daylight above the entrance.",
     color: "#405361",
     solidMaterial: cabinGlass,
+    glazing: true,
     ext: true,
     pin: true,
   });

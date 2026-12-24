@@ -273,7 +273,7 @@ struct Inspector: View {
         if !part.note.isEmpty { Text(part.note).textSelection(.enabled) }
       }
       .id("part")
-      if let screen = part.screen, system.id == "avionics" {
+      if let screen = part.screen, part.opensDisplay, system.id == "avionics" {
         Button("Open " + screen.uppercased(), systemImage: "arrow.up.left.and.arrow.down.right") {
           panel.displays.mfd = screen == "mfd"
           panel.displays.expanded = true

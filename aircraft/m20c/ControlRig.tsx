@@ -17,12 +17,19 @@ const rud = { chan: "rudder" as const, sys: ["controls" as const] };
 /** Rods whose two ends move every frame (all push-pull tubes with rod-end bearings, OM p. 8). */
 const LINKS: Record<string, LinkSpec> = {
   shaftL: {
+    exposed: true,
     ...el,
     name: "Wheel shaft",
     note: "The control-wheel shaft slides through the panel: push for nose down, pull for nose up; it turns for the ailerons.",
     r: 0.012,
   },
-  shaftR: { ...el, name: "Wheel shaft", note: "Co-pilot's wheel shaft (dual controls, Ranger 1-3).", r: 0.012 },
+  shaftR: {
+    ...el,
+    exposed: true,
+    name: "Wheel shaft",
+    note: "Co-pilot's wheel shaft (dual controls, Ranger 1-3).",
+    r: 0.012,
+  },
   elev1: {
     ...el,
     name: "Elevator push-pull tube (cabin)",

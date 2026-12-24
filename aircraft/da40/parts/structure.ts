@@ -44,6 +44,7 @@ part(() => planeRing(FW), ["airframe", "engine"], {
 });
 part(() => planeRing(BAG_FRAME), ["airframe", "cabin"], {
   id: "parts.structure.baggage-compartment-frame.002",
+  solidColor: "#8C8880",
   plate: true,
   pin: true,
   name: "Baggage compartment frame",

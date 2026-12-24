@@ -4,7 +4,7 @@ import { Box3, Matrix4, Vector3, Quaternion, Color } from "three";
 
 // One indexed Metal buffer per model. Positions are in assembled coordinates, normals in signed bytes.
 // The fourth byte is reserved. The final two words store a part index and normalized paint UVs.
-export async function writeMesh(directory, id, rows, { walk = [], standardWalk = [], groundY } = {}) {
+export async function writeMesh(directory, id, rows, { walk = [], standardWalk = [], groundY, faces } = {}) {
   let vertexCount = 0,
     indexCount = 0;
   for (const { mesh } of rows) {
@@ -47,8 +47,15 @@ export async function writeMesh(directory, id, rows, { walk = [], standardWalk =
       vertices.writeInt8(Math.round(n.z * 127), offset + 14);
       vertices.writeUInt32LE(part, offset + 16);
       if (metadata.screen) {
-        vertices.writeUInt16LE(Math.round(65535 * g.attributes.uv.getX(j)), offset + 20);
-        vertices.writeUInt16LE(Math.round(65535 * (1 - g.attributes.uv.getY(j))), offset + 22);
+        let u = g.attributes.uv.getX(j),
+          v = 1 - g.attributes.uv.getY(j);
+        const face = faces?.items.find((f) => f.key === metadata.screen);
+        if (face) {
+          u = (face.x + u * face.w) / faces.width;
+          v = (face.y + v * face.h) / faces.height;
+        }
+        vertices.writeUInt16LE(Math.round(65535 * u), offset + 20);
+        vertices.writeUInt16LE(Math.round(65535 * v), offset + 22);
       } else if (sheet) {
         const u = Math.min(1, Math.max(0, g.attributes.uv.getX(j)));
         const v = Math.min(1, Math.max(0, 1 - g.attributes.uv.getY(j)));
@@ -61,6 +68,7 @@ export async function writeMesh(directory, id, rows, { walk = [], standardWalk =
     const extent = bounds.getSize(p).multiplyScalar(0.5).toArray();
     return {
       ...metadata,
+      face: undefined,
       color,
       center: bounds.getCenter(p).toArray(),
       extent,
@@ -74,13 +82,41 @@ export async function writeMesh(directory, id, rows, { walk = [], standardWalk =
   await Promise.all([
     writeFile(
       join(directory, id + ".json"),
-      JSON.stringify({ parts, walk, standardWalk: standardWalk.length ? standardWalk : undefined, groundY }, (_, v) =>
-        typeof v === "number" ? +v.toFixed(7) : v,
+      JSON.stringify(
+        { parts, walk, standardWalk: standardWalk.length ? standardWalk : undefined, groundY, faces },
+        (_, v) => (typeof v === "number" ? +v.toFixed(7) : v),
       ),
     ),
     writeFile(join(directory, id + ".vertices"), vertices),
     writeFile(join(directory, id + ".indices"), indices),
   ]);
+}
+
+// The instrument faces of one cockpit share a picture. Small dials get enough
+// pixels to read up close; one that spans the panel stays within a texture's width.
+export function faceAtlas(rows) {
+  const items = [];
+  let x = 0,
+    y = 0,
+    shelf = 0,
+    width = 0;
+  for (const { metadata } of rows) {
+    if (!metadata.face) continue;
+    const { px, size } = metadata.face;
+    const longest = Math.max(...size);
+    const density = Math.min(6000, Math.max(960 / longest, 2500));
+    const [w, h] = size.map((metres) => Math.round(metres * density));
+    if (x && x + w > 3072) {
+      x = 0;
+      y += shelf + 8;
+      shelf = 0;
+    }
+    items.push({ key: metadata.screen, x, y, w, h, px });
+    width = Math.max(width, x + w);
+    shelf = Math.max(shelf, h);
+    x += w + 8;
+  }
+  return items.length ? { width, height: y + shelf, items } : undefined;
 }
 
 export function row(mesh, metadata) {

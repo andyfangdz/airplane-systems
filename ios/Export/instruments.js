@@ -57,8 +57,9 @@ export function pitotDisplay(s, inputs) {
   return { ...displayInputs(data, true, false), singleDisplay: true };
 }
 
-export function instruments(id, system, s, E, live, ui, time) {
-  if (!["avionics", "autopilot"].includes(system) || !glass[id]) return;
+/** The PFD and MFD pages for the current state, whichever system is on screen. */
+export function glassInputs(id, s, E, live, time) {
+  if (!glass[id]) return;
   // In reversion both powered screens use the same composite PFD + EIS.
   // Power remains independent, including while the simulation is paused.
   const reversion = (E.pfd || E.mfd) && (s.avx.backup || !E.pfd || !E.mfd);
@@ -78,7 +79,14 @@ export function instruments(id, system, s, E, live, ui, time) {
     : live;
   const data = glass[id](s, E, reversion, sample);
   data.t ??= time;
-  ui.flight = displayInputs(data, E.pfd, E.mfd);
+  return displayInputs(data, E.pfd, E.mfd);
+}
+
+export function instruments(id, system, s, E, live, ui, time) {
+  if (!["avionics", "autopilot"].includes(system) || !glass[id]) return;
+  const { fs, afcs, kap } = live;
+  const guided = afcs || kap;
+  ui.flight = glassInputs(id, s, E, live, time);
   if (system === "avionics") ui.flight.distribution = distribution(id, s, E);
   if (!guided) {
     if (live.capsT >= (fs ? CANOPY_T : 0)) ui.flight.airspeed = null;

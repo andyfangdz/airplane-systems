@@ -23,6 +23,10 @@ Cross-sections of the fairings in `fuselage.obj` supplied the nose and main whee
 - **Fuel selector.** AMM 28-20-00 Fig. 1 and p. 3 show the lift catch, operating shaft and three-way valve below the floor. The long-range placard follows the AFM illustration (6.01.01-E Rev. 7 p. 7-31). The red handle profile and three angular positions follow the animated selector in the local X-Plane cockpit. The pointer and catch share the same shaft axis.
 - **Stall strips.** AFM 4A-7–8 calls for two per wing. AFM 7-38 locates the fuel measuring device against the marked bore. The inboard and outboard spans, bevelled ends, ridge profile and inboard bore follow the photo-based N949KC X-Plane wing study in `model/wing.py`. The landing and taxi lights use the holder centres in `wings.obj`, outboard of the short left strip. Placement is fitted to this model’s wing joint, dihedral and leading-edge surface. These are visual dimensions.
 
+## Instrument panel and glareshield
+
+The panel outline, the padded glareshield lip and the cover to the canopy are one visual fit to photographs of G1000-equipped DA40 cabins. They replace a flat panel whose shoulders did not follow the glareshield. Heights and depths are illustrative.
+
 ## XLS Intro photograph and behavior cross-check
 
 Antoine Moreau’s _Diamond DA40 XLS Intro_ supplies the right-inlet pickup shapes (23), exposed nose fork and pressure placard (25), tire/rim paint and valve (16), pedal faces (31–33), selector engraving (30), inside oil-door placard (5), trim locking wire and damper (13–14), overhead hinge release (44–45), alternate air paddle (46) and guarded emergency switch (51). The housing sizes, moving clearances and surface finishes are visual estimates. Slide 28 shows the pneumatic stall-warning opening. The four stall strips continue to use the AFM and X-Plane references above.

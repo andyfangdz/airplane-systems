@@ -14,6 +14,7 @@
  * 6 ft 2 in with 9.5 in clearance), checked against side photos of N6947N (two side windows a side, overhead scoop, no
  * dorsal fin — the 1968 model dropped the small dorsal fin of 1962–67). The short-body M20C fuselage was otherwise unchanged 1962–77. Wing area 167 ft² (TCDS 2A3), MAC 59.18 in.
  */
+import { fillGlass } from "@/lib/livery";
 import * as THREE from "three";
 import { fuselageOpenings } from "@/lib/fuselage-openings";
 import { studyDoor } from "@/lib/doors";
@@ -361,12 +362,10 @@ export function paintSkin(): THREE.CanvasTexture {
     return gr;
   };
   path([...WIN.windLower, [1.37, 1.0], [1.7, 1.0]]);
-  g.fillStyle = glass();
-  g.fill();
+  fillGlass(g, glass());
   [WIN.front, WIN.rear].forEach((w) => {
     path(w);
-    g.fillStyle = glass();
-    g.fill();
+    fillGlass(g, glass());
     g.strokeStyle = "#0B1014";
     g.lineWidth = 3;
     g.stroke();

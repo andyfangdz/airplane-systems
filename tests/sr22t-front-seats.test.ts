@@ -135,7 +135,8 @@ describe("SR22T front occupant station", () => {
     for (const target of moved)
       for (const other of withoutCabinTrim(CAT.parts)) {
         if (other === target) continue;
-        // A seat's back is joined to its own cushion by design (POH 7-27).
+        // A seat's back is joined to its own cushion by design (POH 7-27), and its upholstery covers both.
+        if (front.includes(target) && other.id.startsWith("sr22t/parts.cabin.upholstery")) continue;
         if (front.includes(target) && front.includes(other) && target.name === other.name) continue;
         if (caps.includes(target.name ?? "") && caps.includes(other.name ?? "")) continue;
         if (hits(target, other))

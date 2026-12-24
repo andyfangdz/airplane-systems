@@ -2,6 +2,7 @@
 import * as THREE from "three";
 import { V, type Vec3 } from "@/lib/math";
 import { loft, mergeGeos, sided } from "@/lib/geometry";
+import { parkBrakeHandle, rudderPedal } from "@/aircraft/cirrus/cockpit";
 import { brakeAmount, brakeAnim, pressureAnim } from "@/lib/anims";
 import { box, cyl, FW, pantGeo, tubeGeo, wingP } from "../geometry";
 import { useSR22T } from "../store";
@@ -510,9 +511,10 @@ part(() => pantGeo(0.7, 0.17), ["gear"], {
   note: "Removable wheel pant with a tire-inflation access door (POH 13772-007 7-25; AMM 13773-002 Rev 7 Fig 32-20-1, PDF 1413). Outline approximate.",
   ext: true,
 });
-part(() => box(0.04, 0.025, 0.07), ["gear"], {
+part(parkBrakeHandle, ["gear"], {
   id: "parts.gear.park-brake-handle.009",
   pos: PARK_HANDLE,
+  solidColor: "#25292B",
   name: "PARK BRAKE handle",
   note: "Right side kick plate by the pilot's right knee. Set toe brakes, then pull aft; pushed in, valve poppets are held open. Never set in flight (POH 13772-007 7-26). AMM 13773-002 Rev 7 32-42, PDF 1450 says LH kick plate; POH governs. Handle shape and placement approximate.",
   pin: true,
@@ -526,7 +528,9 @@ part(() => box(0.04, 0.025, 0.07), ["gear"], {
   ] as const
 ).forEach(([member2, z]) => {
   const parent = z < 0 ? "rig:pedL" : "rig:pedR";
-  part(() => box(0.04, 0.18, 0.09), ["gear", "controls"], {
+  // The pad stands above the floor, over the lower half of the pedal arm.
+  part(() => rudderPedal().translate(0, 0.05, 0), ["gear", "controls"], {
+    solidColor: "#737B81",
     id: "parts.gear.rudder-pedal-toe-brake.010",
     instance: [parent, member2],
     chan: ["rudder"],

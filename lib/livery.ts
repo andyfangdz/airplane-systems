@@ -42,6 +42,20 @@ export function sidePaintUV(source: THREE.BufferGeometry, box: PaintBox) {
   return g;
 }
 
+/**
+ * Fill the current path with window glass. Its lower alpha marks the window for `cabinSkinMat`, which leaves it
+ * clear from inside. Opaque skin ignores alpha from outside.
+ */
+export function fillGlass(g: CanvasRenderingContext2D, fill: string | CanvasGradient) {
+  g.save();
+  g.fillStyle = fill;
+  g.fill();
+  g.globalCompositeOperation = "destination-out";
+  g.fillStyle = "rgba(0, 0, 0, 0.35)";
+  g.fill();
+  g.restore();
+}
+
 /** Mirror the paint, then draw text separately on each side so neither registration reverses. */
 export function paintAtlas(base: HTMLCanvasElement, P: PaintPoint, labels: PaintText[] = []) {
   const c = document.createElement("canvas");

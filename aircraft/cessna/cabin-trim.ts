@@ -64,6 +64,10 @@ export function finishCessnaPosts(
   });
 }
 
+/** Tan leather, the usual finish in photographs of both airplanes. */
+export const SEAT_LEATHER = "#A08A6C",
+  SEAT_INSERT = "#B7A284";
+
 /** The lining and floor run forward to the firewall, below the windshield. */
 export const FOOTWELL_FS = 2;
 

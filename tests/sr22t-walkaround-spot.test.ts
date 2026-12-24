@@ -226,11 +226,12 @@ describe("tanks, fuel lines and linkages dim with the rest (7c: fuel drains)", (
     expect(cableLook()).toBe(xray ? mats("#8C959C").dim : dimSolidMat(mats("#8C959C").on));
   });
 
+  // The cabin and skin cover the lines with X-ray off, so their moving dots stop too.
   it.each([true, false])("draws them as before with no spot (X-ray %s)", (xray) => {
     walkView("fuel", null);
     useView.setState({ xray });
     expect(tankLook()).toEqual([0.14, 0.62]);
-    expect(lineLook()).toEqual({ pipe: xray ? studyMaterial(fuel(), theme()) : mats(fuel()).on, dots: true });
+    expect(lineLook()).toEqual({ pipe: xray ? studyMaterial(fuel(), theme()) : mats(fuel()).on, dots: xray });
     expect(cableLook()).toBe(mats("#8C959C").on);
   });
 });

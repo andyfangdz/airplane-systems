@@ -82,16 +82,16 @@ const sill = [1.68, 1.62, 1.56, 1.5].map((x) =>
   DOOR_SKIN.parameter(onSkin(x, 0.235 + ((x - 1.5) * 0.06) / 0.18, 1, 1)),
 );
 registerCabinTrim(CAT, FUSE, DOOR_SKIN, {
-  aft: -0.5,
+  aft: -0.76,
   front: FW - 0.03,
   // Forward to the firewall below the windshield, whose side edge runs up the post to the roof.
   liningOutline: [
-    new Vector2(-0.5, -1),
+    new Vector2(-0.76, -1),
     new Vector2(FW - 0.03, -1),
     new Vector2(FW - 0.03, sill[0].y),
     ...sill,
     new Vector2(1.5, 1),
-    new Vector2(-0.5, 1),
+    new Vector2(-0.76, 1),
   ],
   doors: DOORS,
   windows: [

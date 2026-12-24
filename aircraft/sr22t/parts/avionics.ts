@@ -3,6 +3,7 @@
  * antennas and magnetometer. Positions follow POH 13772-007 Figure 7-20 Equipment Locations (7-88), which governs the
  * AMM text; the figure is a plan view without dimensions, so every LRU position is approximate.
  */
+import { RADIO_KEYS } from "@/aircraft/cirrus/cockpit";
 import type { PartAnim } from "@/lib/catalogue";
 import { toVec3, type Vec3 } from "@/lib/math";
 import { HH, box, botY, cyl, fLE, hingeX, topY, tubeGeo, wingP } from "../geometry";
@@ -104,7 +105,9 @@ export const MAG_1: Vec3 = toVec3(wingP(4.8, 0.45, 0));
 /** MAG 2 "adjacent to the first" (AMM 34-20 PDF p. 1675), on the same mounting plate (AMM Fig 34-20-3 sheet 1, PDF p. 1689);
  * spacing approximate. */
 export const MAG_2: Vec3 = toVec3(wingP(4.9, 0.45, 0));
-/** GMA 350 audio panel centre on the console slope (the avionics paths). */
+/** Radio centres on the console slope. The audio panel also anchors the avionics paths. */
+const GCU_479: Vec3 = STACK.at(0.29, 0.006, 0.005);
+const GMC_707: Vec3 = STACK.at(0.215, 0.006, 0.005);
 export const GMA_350: Vec3 = STACK.at(0.16, 0.006, 0.005);
 
 part(() => box(0.1, 0.09, 0.15), ["avionics", "pitot"], {
@@ -146,7 +149,7 @@ part(() => box(0.1, 0.07, 0.1), ["avionics", "engine"], {
 });
 part(() => box(0.012, 0.085, 0.15), ["avionics"], {
   id: "parts.avionics.gcu-479-fms-keyboard.012",
-  pos: STACK.at(0.29, 0.006, 0.005),
+  pos: GCU_479,
   rot: STACK.rot,
   color: "#15181B",
   name: "GCU 479 FMS keyboard",
@@ -154,7 +157,7 @@ part(() => box(0.012, 0.085, 0.15), ["avionics"], {
 });
 part(() => box(0.012, 0.04, 0.15), ["avionics", "controls"], {
   id: "parts.avionics.gmc-707-autopilot-mode-controller.013",
-  pos: STACK.at(0.215, 0.006, 0.005),
+  pos: GMC_707,
   rot: STACK.rot,
   color: "#15181B",
   name: "GMC 707 autopilot mode controller",
@@ -168,6 +171,15 @@ part(() => box(0.012, 0.045, 0.15), ["avionics"], {
   name: "GMA 350 audio panel",
   note: "Audio panel with marker beacon receiver, below the Flight Management System Keyboard in the centre console (POH 7-72, 7-78; position from Fig. 7-4, approximate).",
 });
+for (const [name, pos] of [
+  ["keyboard", GCU_479],
+  ["numbers", GCU_479],
+  ["autopilot", GMC_707],
+  ["audio", GMA_350],
+] as const) {
+  const { geo, color } = RADIO_KEYS[name];
+  part(geo, ["avionics"], { id: "parts.avionics.radio-keys", instance: name, pos, rot: STACK.rot, color });
+}
 // Aft of FS 222 on the right (Fig 7-20 item 20); box proportions from the figure (approximate).
 part(() => box(0.16, 0.09, 0.06), ["avionics"], {
   id: "parts.avionics.gtx-335-345-transponder.015",

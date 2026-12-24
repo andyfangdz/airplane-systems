@@ -16,6 +16,8 @@ export interface LinkSpec {
   chan?: Chan;
   sys: SysId[];
   color?: string;
+  /** Runs through the open cabin. Other linkages are behind trim or skin and show only in X-ray. */
+  exposed?: boolean;
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -70,7 +72,8 @@ export function Links({
             geometry={geo}
             position={V(0, -10, 0)}
             material={!xray && spot ? dimSolidMat(mats(c).on) : act || !xray ? mats(c).on : mats(c).dim}
-            userData={{ pick }}
+            visible={xray || !!l.exposed}
+            userData={{ pick, concealed: !l.exposed }}
           />
         );
       })}

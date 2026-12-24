@@ -92,6 +92,10 @@ export interface PartSpec {
   fitted?: () => boolean;
   /** Optional study-group memberships (e.g. the SR22T engine groups); `[]` is core. */
   groups?: StudyGroup[];
+  /** Sits behind trim that isn't modelled in full. Shown in X-ray, or when chosen, but not in the finished cabin. */
+  concealed?: boolean;
+  /** Window glass: dark from outside, clear from the cabin when X-ray is off. */
+  glazing?: boolean;
   /** Translucent plate (bulkheads, firewalls). */
   plate?: boolean;
   /**
@@ -104,6 +108,31 @@ export interface PartSpec {
   chan?: Chan[];
 }
 
+// X-ray and system views color parts by system. A finished airplane shows bare metal, black boxes and grey ducts instead.
+const FINISHES: Record<string, string> = Object.fromEntries(
+  (
+    [
+      [
+        "#8C959C",
+        "#7C57CF #9F85E6 #8B75AD #B9A3F0 #4F3D8F #3A9448 #2F7FE6 #4883B5 #0B3A80 #B85A2A #C68FB9 #E0B040 #899AA5",
+      ],
+      ["#4A5157", "#149C94 #62A59B #3E7FA8 #6EC9E6 #E0522B"],
+      ["#5A6168", "#D9960F #C9922C"],
+      ["#2F353A", "#C8399F"],
+      ["#7E878E", "#3D5A73 #5C6E7E #718999 #708796 #698278 #94A7AF"],
+    ] as const
+  ).flatMap(([finish, colors]) => colors.split(" ").map((color) => [color, finish])),
+);
+
+/** The color of a part with X-ray off, or undefined when it keeps its study color. */
+export const solidFinish = (p: Pick<PartSpec, "color" | "solidColor" | "ext" | "sys">) =>
+  p.solidColor ??
+  (p.color === undefined
+    ? "#8C959C"
+    : p.ext && p.color.toUpperCase() === "#C8399F"
+      ? "#E3E6E8" // antennas
+      : FINISHES[p.color.toUpperCase()]);
+
 export interface ShellSpec {
   id: string;
   geo: () => THREE.BufferGeometry;
@@ -112,6 +141,8 @@ export interface ShellSpec {
   /** Painter for the solid-mode skin texture (needs UVs on the geometry). */
   skin?: () => THREE.Texture;
   finish?: "polished" | "red" | "graphite";
+  /** Fuselage paint: from inside, its windows are clear and the rest is plain trim. */
+  cabin?: boolean;
 }
 
 /** Control surface hinged at `pivot` about `axis`; its geometry is already hinge-relative. */
@@ -146,6 +177,7 @@ export interface FlowSpec {
   count?: number;
   size?: number;
   tension?: number;
+  /** Runs outside the skin. Every other line is behind trim and panels, so only X-ray shows it. */
   ext?: boolean;
   /** Runs just inside an opening in the skin: its markers are left out of the solid overview, where they look like a part. */
   inOpening?: boolean;
@@ -294,6 +326,7 @@ export class Catalogue {
       name,
       note,
       skin: skin === true ? this.paintSkin : skin || undefined,
+      cabin: name === "Fuselage" || undefined,
     };
     this.shells.push(spec);
     return spec;

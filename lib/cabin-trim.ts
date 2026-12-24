@@ -28,6 +28,34 @@ export function cabinFloor(fuse: Fuse, aft: number, front: number, y: number) {
   return geo;
 }
 
+/** The underside of the lower panel and the wall ahead of the pedals. `gap` is the half-width of a nose-wheel well between. */
+export function cabinFootwell(
+  fuse: Fuse,
+  o: { panel: number; front: number; floor: number; under: number; top: number; gap?: number },
+) {
+  const half = (x: number) => Math.abs(fuse.onSkin(x, o.under, 1, 1).z) * 0.96;
+  const shelf = (z0: number, z1: number) =>
+    new THREE.BoxGeometry(o.front - o.panel, 0.008, z1 - z0).translate((o.panel + o.front) / 2, o.under, (z0 + z1) / 2);
+  const z = Math.min(half(o.panel), half(o.front));
+  const parts = [
+    fuse.slab(o.front, o.floor, o.top, 0.95, 0.008),
+    ...(o.gap ? [shelf(-z, -o.gap), shelf(o.gap, z)] : [shelf(-z, z)]),
+  ];
+  return mergeGeometries(parts.map((g) => (g.index ? g.toNonIndexed() : g)))!;
+}
+
+/**
+ * Hide what the real trim, headliner and floor cover, where the simplified cabin leaves it in view. These parts still show
+ * in X-ray and whenever they are chosen.
+ */
+export function concealBehindTrim(cat: Catalogue, names: string[]) {
+  for (const name of names) {
+    const parts = cat.parts.filter((p) => p.name === name || (!p.name && p.id.includes(name)));
+    if (!parts.length) throw new Error(`No part to conceal: ${name}`);
+    for (const p of parts) p.concealed = true;
+  }
+}
+
 export function registerCabinTrim(
   cat: Catalogue,
   fuse: Fuse,

@@ -26,8 +26,10 @@ struct Part: Decodable, Sendable {
   let color: Int
   let solid, interior: Int?
   let skin: Bool
-  let painted, glass, equipment, spotlightOnly: Bool?
+  let painted, glass, equipment, spotlightOnly, concealed, glazing: Bool?
   let screen: String?
+  /// The PFD and MFD open full screen. The other faces are ordinary parts.
+  var opensDisplay: Bool { screen == "pfd" || screen == "mfd" }
   func visible(equipped: Bool) -> Bool { equipment == nil || equipment == equipped }
   let center, extent: [Float]
   let size: Float
@@ -55,7 +57,19 @@ struct WalkStep: Decodable, Sendable {
   let cam: [[Float]]
 }
 
+/// Where each instrument face sits in the cockpit's shared picture.
+struct FaceAtlas: Decodable, Sendable {
+  struct Item: Decodable, Sendable {
+    let key: String
+    let x, y, w, h: Int
+    let px: [CGFloat]
+  }
+  let width, height: Int
+  let items: [Item]
+}
+
 struct Assembly: Decodable, Sendable {
+  let faces: FaceAtlas?
   let groundY: Float?
   let parts: [Part]
   let walk: [WalkStep]

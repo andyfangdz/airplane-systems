@@ -2,16 +2,16 @@ import { act } from "@react-three/fiber";
 import { paint } from "./paint.mjs";
 import { createElement } from "react";
 import { Color, Mesh } from "three";
-import { row, sample, writeMesh } from "./mesh.mjs";
+import { faceAtlas, row, sample, writeMesh } from "./mesh.mjs";
 
 export async function airplane(meta, load, output) {
   const { id } = meta;
   const source = (path) => load("aircraft/" + id + "/" + path);
   const { mountScene } = await load("tests/engine-mount.ts");
   const { useView } = await load("lib/view.ts");
-  const { specGeo } = await load("lib/catalogue.ts");
+  const { solidFinish, specGeo } = await load("lib/catalogue.ts");
   const { sysColor } = await load("lib/systems.ts");
-  const { finishMat } = await load("lib/materials.ts");
+  const { finishMat, SKIN_INTERIOR } = await load("lib/materials.ts");
   const { DOOR_INTERIOR } = await load("lib/doors.ts");
   const { CAT, TAIL_SHELLS = [], PROP, DOOR_POSE } = await source("parts/index.ts");
   const { Model } = await source("Airplane.tsx");
@@ -48,7 +48,8 @@ export async function airplane(meta, load, output) {
     // color when solid. Everything else in the skin takes the exterior white.
     function solidColor(p, sys) {
       const color =
-        p.solidColor ?? (p.sys && (p.fairing || p.plate) ? (p.color ?? sysColor(sys[0], "light")) : undefined);
+        (p.sys && !p.screen && solidFinish(p)) ??
+        (p.sys && (p.fairing || p.plate) ? (p.color ?? sysColor(sys[0], "light")) : undefined);
       if (color) return new Color(color).getHex();
       return p.finish ? finishMat[p.finish].color.getHex() : undefined;
     }
@@ -66,7 +67,11 @@ export async function airplane(meta, load, output) {
       const entry = row(mesh, {
         equipment: p.fitted ? p.fitted() === defaultEquipment : undefined,
         spotlightOnly: spotlightOnly(p, mesh),
+        concealed: mesh.userData.concealed || p.concealed || undefined,
+        // From the cabin the windows are clear.
+        glazing: p.glazing || (doorPaint && p.name === "Door window") || undefined,
         screen: p.screen,
+        face: p.screen && !["pfd", "mfd"].includes(p.screen) ? { px: p.px, size: p.size } : undefined,
         id: p.screen ? "screen:" + p.screen : (part?.id ?? (part?.key ? "surface:" + part.key : undefined)),
         name: p.name ?? "",
         note: p.note ?? "",
@@ -88,6 +93,25 @@ export async function airplane(meta, load, output) {
       }
       rows.push(entry);
     };
+    // The export mounts parts without their animations. These span two fittings, so they have no other resting place.
+    const struts = [];
+    mounted.scene.traverse((mesh) => {
+      const spec = mesh.userData.spec;
+      if (id === "sr22t" && spec?.anim && /strut|lanyard/i.test(spec.name ?? ""))
+        struts.push({ mesh, anim: spec.anim });
+    });
+    const span = () => {
+      for (const { mesh, anim } of struts) {
+        anim(mesh, 0);
+        if (mesh.userData.spec.name === "Gas strut piston") {
+          // A rigid rod that slides out of the barrel. Stretching it isn't a pose the app can interpolate.
+          mesh.translateY(0.13 - mesh.scale.y / 2);
+          mesh.scale.y = 0.26;
+        }
+        mesh.updateMatrixWorld(true);
+      }
+    };
+    span();
     await act(async () => mounted.scene.traverseVisible(collect));
     for (const p of [...CAT.visibleSnapshot(), ...CAT.shells, ...TAIL_SHELLS, ...CAT.surfaces]) {
       if (!found.has(p) && specGeo(p).attributes.position.count) throw Error(id + ": missing " + p.id);
@@ -214,11 +238,12 @@ export async function airplane(meta, load, output) {
           sample(rows, "door:" + key, 8, (t) => {
             doors[key] = t;
             mounted.frame();
+            span();
           });
       }
     }
-    await paint(id, rows, output);
-    await writeMesh(output, id, rows, { walk, standardWalk, groundY: GROUND_Y });
+    await paint(id, rows, output, SKIN_INTERIOR);
+    await writeMesh(output, id, rows, { walk, standardWalk, groundY: GROUND_Y, faces: faceAtlas(rows) });
     return {
       ...meta,
       category: "Airplanes",

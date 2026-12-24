@@ -1,9 +1,10 @@
-/** Fixed cabin parts stay off the displays as seen from the Avionics view, and Cirrus panels stay inside the glareshield. */
+/** Fixed cabin parts stay off the displays as seen from the Avionics view, and every panel stays inside its glareshield. */
 import { DoubleSide, Mesh, MeshBasicMaterial, Raycaster, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import * as c172s from "@/aircraft/c172s/parts";
 import * as c182t from "@/aircraft/c182t/parts";
 import * as da40 from "@/aircraft/da40/parts";
+import * as m20c from "@/aircraft/m20c/parts";
 import * as sr20 from "@/aircraft/sr20/parts";
 import * as sr22t from "@/aircraft/sr22t/parts";
 import { SYS as c172sSystems } from "@/aircraft/c172s/systems";
@@ -86,25 +87,33 @@ describe.each([
 });
 
 it.each([
-  ["sr20", sr20.CAT],
-  ["sr22t", sr22t.CAT],
-] as const)("%s glareshield covers the top of the panel and the defrost outlet", (_, cat) => {
+  ["sr20", sr20.CAT, "Windshield diffuser"],
+  ["sr22t", sr22t.CAT, "Windshield diffuser"],
+  ["c172s", c172s.CAT, null],
+  ["c182t", c182t.CAT, "Defroster outlet"],
+  ["da40", da40.CAT, null],
+  ["m20c", m20c.CAT, null],
+] as const)("%s glareshield covers the top of the panel and the defrost outlet", (_, cat, outletName) => {
   const cover = new Mesh(worldGeometry(namedPart(cat, "Glareshield")), material);
   const panel = worldGeometry(namedPart(cat, "Instrument panel"));
-  const outlet = partBounds(namedPart(cat, "Windshield diffuser"));
+  const top = partBounds(namedPart(cat, "Instrument panel")).max;
   try {
     const p = panel.getAttribute("position");
     let count = 0;
     for (let i = 0; i < p.count; i++) {
       const v = new Vector3().fromBufferAttribute(p, i);
-      if (v.y < 0.05 || Math.abs(v.z) > 0.47) continue;
+      // The last centimetre beside the cabin wall is behind the side lining.
+      if (v.y < top.y - 0.06 || Math.abs(v.z) > 0.76 * top.z) continue;
       count++;
       const above = new Raycaster(v.clone().setY(v.y - 0.001), new Vector3(0, 1, 0));
       expect(above.intersectObject(cover).length, v.toArray().join()).toBeGreaterThan(0);
     }
     expect(count).toBeGreaterThan(50);
-    const top = new Raycaster(new Vector3(outlet.min.x, 1, 0), new Vector3(0, -1, 0)).intersectObject(cover)[0];
-    expect(outlet.max.y - top.point.y).toBeLessThan(0.01);
+    if (!outletName) return;
+    const outlet = partBounds(cat.parts.find((part) => part.name === outletName)!);
+    const z = (outlet.min.z + outlet.max.z) / 2;
+    const above = new Raycaster(new Vector3(outlet.min.x, 1, z), new Vector3(0, -1, 0)).intersectObject(cover)[0];
+    expect(outlet.max.y - above.point.y).toBeLessThan(0.01);
   } finally {
     cover.geometry.dispose();
     panel.dispose();

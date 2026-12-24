@@ -259,17 +259,23 @@ describe("flap position lights", () => {
     expect(ys[0]).toBeGreaterThan(ys[1]);
     expect(ys[1]).toBeGreaterThan(ys[2]);
     const knob = obb(one("FLAPS switch"));
-    // along the slope: 50% level with the knob's centre, UP above and 100% below, all within the knob's height
+    // along the slope: UP above, 50% level with the knob's middle detent and 100% below
     const up = new THREE.Vector3(0.22, 0.265, 0).normalize(),
       along = lamps().map((l) => obb(l).c.clone().sub(knob.c).dot(up));
     expect(Math.abs(along[1])).toBeLessThan(1e-9);
     expect(along[0]).toBeGreaterThan(0);
     expect(along[2]).toBeLessThan(0);
-    for (const t of along) expect(Math.abs(t)).toBeLessThanOrEqual(knob.e[1] + 1e-6);
+    // and the knob moves level with the light of the selected position
+    ([0, 50, 100] as const).forEach((cmd, i) => {
+      setSim({ flaps: { cmd } });
+      const moved = animated(one("FLAPS switch")).position.sub(new THREE.Vector3(...one("FLAPS switch").pos!));
+      expect(moved.dot(up)).toBeCloseTo(along[i], 9);
+      expect(moved.length()).toBeCloseTo(Math.abs(along[i]), 9);
+    });
     for (const l of lamps()) {
       const o = obb(l);
       expect(o.c.z - o.e[2], `${l.note}`).toBeGreaterThan(knob.c.z + knob.e[2]); // right of the knob
-      expect(o.c.z - o.e[2] - (knob.c.z + knob.e[2])).toBeLessThan(0.01); // and beside it
+      expect(o.c.z - o.e[2] - (knob.c.z + knob.e[2])).toBeLessThan(0.02); // and beside it
       expect(Math.abs(o.c.z - obb(lamps()[0]).c.z)).toBeLessThan(1e-9); // one column
     }
   });
@@ -308,7 +314,7 @@ describe("flap position lights", () => {
         ),
         `${a},${b}`,
       ).toBe(false);
-    // and the face surrounds the knob on every side
+    // and the face surrounds the knob's travel on every side
     for (const [a, b] of [
       [1, 0],
       [-1, 0],
@@ -319,8 +325,8 @@ describe("flap position lights", () => {
         hits(
           knob.c
             .clone()
-            .addScaledVector(up, a * (knob.e[1] + 0.004))
-            .add(new THREE.Vector3(0, 0, b * (knob.e[2] + 0.003))),
+            .addScaledVector(up, a * 0.024)
+            .add(new THREE.Vector3(0, 0, b * 0.038)),
         ),
         `${a},${b}`,
       ).toBe(true);

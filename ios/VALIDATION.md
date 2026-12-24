@@ -79,7 +79,15 @@ A second pass on December 24, 2026 covered all seven airplanes from the Avionics
 - The SR22T gained the fixed cabin lining, floor covering and footwell trim. The C172S, C182T, M20C and DA40 linings now reach the firewall, so exterior white no longer shows in the footwells. The M20C nose wheel well is closed at its aft end.
 - The Falcon 6X wing fairing no longer pokes through the cabin wall, and its head-up display glass is translucent.
 
-Trim shapes are illustrative. Wiring, ducts and control runs under the panels remain visible, and the control wheels still overlap the bottom of the PFD in the C172S and C182T. The M20C gauges, the Falcon 6X displays and the SR20 standby display are still blank or missing in the native app.
+A third pass the same day compared each cabin with photographs of the real airplane:
+
+- Wiring, ducts, flow lines and control runs behind finished trim are hidden with X-ray off, in both apps. X-ray still shows them.
+- The DA40 panel and glareshield were rebuilt as one shape. The M20C and both Cessnas use the same construction. A test checks that every glareshield covers the top of its panel; it caught Cessna panel corners standing up to 2.5 cm above the cover.
+- Every gauge and display is now drawn on iPhone and Mac with X-ray off: the M20C gauges and radios, all Falcon 6X displays, the MD302, the Cessna and DA40 round standby instruments, and the PFD and MFD in place on the panel. The app replays the web drawing code through a small canvas recorder. The library check replays every face of all seven airplanes and confirms that a paused airplane sends nothing new.
+- Seats have shaped cushions, backs and head cushions. The SR22T shares the SR20's keypads, pedals, air vents, climate knobs, flap knob and parking brake handle. The C172S belts are flat black webbing.
+- Windshields and windows are clear from inside instead of tinted by the livery.
+
+Seats, trim and panel layouts are visual fits, not measurements. The control wheels overlap the bottom of the PFD in the C172S and C182T, as in the real airplanes.
 
 ## Mini G1000 and Perspective+
 
@@ -269,7 +277,7 @@ A simulator `leaks` snapshot of the C172S autopilot study reported a 58.5 MB phy
 
 ## Scope and remaining work
 
-- **Displays and wiring.** The five glass cockpits use the shared mini G1000 and Perspective+ renderer. The Cirrus cruise pictures and the schematic moving map follow the web study model. The app omits a real navigation database, full Garmin menus, interactive softkey pages, the separate MD302 and the round standby instruments in the 3D cockpit. The power panel shows documented source descriptions and solved bus voltages. It does not reproduce the complete interactive wiring schematics.
+- **Displays and wiring.** The five glass cockpits use the shared mini G1000 and Perspective+ renderer. The Cirrus cruise pictures and the schematic moving map follow the web study model. The app omits a real navigation database, full Garmin menus and interactive softkey pages. The power panel shows documented source descriptions and solved bus voltages. It does not reproduce the complete interactive wiring schematics.
 - **Systems.** The C172S and DA40 expose GFC 700 keys and the C182T exposes KAP 140 keys through the existing simulation handlers. Full hardware bezels, all long presses, optional installations, failure combinations and the M20C autopilot interface remain incomplete.
 - **Rendering.** Solid liveries, X-ray, animated transforms and group isolation are native. Lighting and transparency are approximate. The web renderer has additional material detail, part labels, flow particles, clipped fluids, light effects, parachute sequences and internal engine views. The C-5 reconstruction has no terrain or audio.
 - **Walks.** Exported ramp poses and highlights support guided study. A walk does not evaluate a real inspection or simulate every action. Progress is separate from the live simulation.

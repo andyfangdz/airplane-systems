@@ -1,0 +1,38 @@
+/** What the finished cabin covers: closed footwells and rear wall, and the systems behind trim. Shapes are illustrative. */
+import { concealBehindTrim } from "@/lib/cabin-trim";
+import { CAT } from "./catalogue";
+
+concealBehindTrim(CAT, [
+  "CAPS activation cable",
+  "Elevator torque tube",
+  "Torque tube bearing block",
+  "KN 63 DME receiver (optional)",
+  "A/C evaporator",
+  "A/C condenser",
+  "Blower fan assembly",
+  "Condenser blower",
+  "Receiver-drier",
+  "Recirculation check valve",
+  "Center cabin low pressure oxygen line",
+  "Overhead distribution manifold",
+  "Tail harness",
+  "ELT remote cable",
+  "In-line strainer",
+  "Slinger supply line",
+  "TKS pump supply line",
+  "Empennage unit supply line",
+  "Windshield solenoid",
+  "Windshield / priming pump",
+  "Metering pump 2",
+  "Flow meter",
+  "Wing attach point",
+  "Pitch servo actuator (GSA 81)",
+  "Pitch trim adapter",
+  "Servo mounting bracket",
+  "GTA 82 mounting plate",
+  "Rudder/elevator pulley gang bracket",
+  "Aft elevator pulleys",
+  "Mixture control cable",
+  "Throttle control cable",
+  "Selector valve enclosure",
+]);

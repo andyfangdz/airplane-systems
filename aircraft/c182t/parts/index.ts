@@ -48,3 +48,5 @@ import "./hardware-detail";
 export { BRS_TOP, BRS_HARNESS, strapPeel as brsStrapPeel } from "./brs";
 
 export { DOOR_POSE, doorTarget } from "./door-motion";
+
+import "./cabin-finish";

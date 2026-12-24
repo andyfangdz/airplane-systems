@@ -20,7 +20,12 @@ import Observation
   nonisolated static let width = 1024
   nonisolated static let height = 768
 
-  func update(_ flight: FlightInstruments?) {
+  /// In other systems the 3D cockpit still shows its PFD and MFD, without the full-screen viewer.
+  func update(_ flight: FlightInstruments?, viewer: Bool = true) {
+    if !viewer {
+      expanded = false
+      mfd = false
+    }
     guard let flight, let json = flight.gdu else {
       pending = nil
       if power != nil {
@@ -38,7 +43,7 @@ import Observation
     if power != nextPower {
       // Follow automatic reversion once on a bus transition. Afterwards
       // users can still deliberately inspect the failed, black screen.
-      if nextPower[0] != nextPower[1] { mfd = nextPower[1] }
+      if viewer, nextPower[0] != nextPower[1] { mfd = nextPower[1] }
       power = nextPower
     }
     // Text layout takes longer than half a frame at 60 Hz. Paint off the main
@@ -68,10 +73,9 @@ import Observation
   }
 }
 
-/// Core Graphics player for the private display list in simulation/src/gdu.rs.
-/// Coordinates are points on the original web design grid, with Y down.
+/// Paints the PFD and MFD side by side.
 private actor DisplayPainter {
-  private let space = CGColorSpace(name: CGColorSpace.sRGB)!
+  private let player = DisplayListPlayer()
   // The last picture stays readable while the next one takes shape.
   private var last: (lists: [[UInt32]], canvas: CGContext, image: CGImage)?
 
@@ -89,7 +93,7 @@ private actor DisplayPainter {
     guard
       let ctx = CGContext(
         data: nil, width: w * 2, height: h, bitsPerComponent: 8,
-        bytesPerRow: 0, space: space,
+        bytesPerRow: 0, space: player.space,
         bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue
           | CGImageAlphaInfo.premultipliedFirst.rawValue)
     else { return nil }
@@ -110,7 +114,7 @@ private actor DisplayPainter {
         ctx.saveGState()
         ctx.translateBy(x: CGFloat(index) * 640, y: 0)
         ctx.clip(to: CGRect(x: 0, y: 0, width: 640, height: 480))
-        draw(commands, in: ctx)
+        player.draw(commands, in: ctx)
         ctx.restoreGState()
       }
     }
@@ -130,12 +134,95 @@ private actor DisplayPainter {
           from: from.advanced(by: row * source.bytesPerRow + half * bytes), byteCount: bytes)
     }
   }
+}
 
+/// The other instruments on the panel: standby gauges, breaker panels and the
+/// M20C's dials. They share one picture, laid out by ios/Export/mesh.mjs.
+@MainActor final class CockpitFaces {
+  private(set) var image: CGImage?
+  private let painter = FacePainter()
+  private var pending: (words: [UInt32], atlas: FaceAtlas)?
+  private var drawing: Task<Void, Never>?
+  private var session = 0
+  var onImage: (() -> Void)?
+
+  func reset() {
+    pending = nil
+    image = nil
+    session += 1
+  }
+
+  /// Adds the changed faces from Study.faces.
+  func update(_ words: [UInt32], atlas: FaceAtlas) {
+    guard !words.isEmpty else { return }
+    // Each update holds changed faces only, so keep those still waiting.
+    // A later copy of the same face paints over the earlier one.
+    pending = ((pending?.words ?? []) + words, atlas)
+    guard drawing == nil else { return }
+    drawing = Task {
+      while let next = pending {
+        pending = nil
+        let current = session
+        let picture = await painter.paint(next.words, atlas: next.atlas, session: current)
+        guard current == session, let picture else { continue }
+        image = picture
+        onImage?()
+      }
+      drawing = nil
+    }
+  }
+
+  func finishDrawing() async { await drawing?.value }
+}
+
+private actor FacePainter {
+  private let player = DisplayListPlayer()
+  private var canvas: (session: Int, context: CGContext)?
+
+  func paint(_ words: [UInt32], atlas: FaceAtlas, session: Int) -> CGImage? {
+    if canvas?.session != session {
+      guard
+        let ctx = CGContext(
+          data: nil, width: atlas.width, height: atlas.height, bitsPerComponent: 8,
+          bytesPerRow: 0, space: player.space,
+          bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue
+            | CGImageAlphaInfo.premultipliedFirst.rawValue)
+      else { return nil }
+      ctx.setFillColor(gray: 0, alpha: 1)
+      ctx.fill(CGRect(x: 0, y: 0, width: atlas.width, height: atlas.height))
+      ctx.translateBy(x: 0, y: CGFloat(atlas.height))
+      ctx.scaleBy(x: 1, y: -1)
+      canvas = (session, ctx)
+    }
+    guard let ctx = canvas?.context else { return nil }
+    var i = 0
+    while i + 1 < words.count {
+      let index = Int(words[i])
+      let end = i + 2 + Int(words[i + 1])
+      guard atlas.items.indices.contains(index), end <= words.count else { return nil }
+      let face = atlas.items[index]
+      ctx.saveGState()
+      ctx.translateBy(x: CGFloat(face.x), y: CGFloat(face.y))
+      ctx.clip(to: CGRect(x: 0, y: 0, width: face.w, height: face.h))
+      ctx.scaleBy(x: CGFloat(face.w) / face.px[0], y: CGFloat(face.h) / face.px[1])
+      player.draw(Array(words[(i + 2)..<end]), in: ctx)
+      ctx.restoreGState()
+      i = end
+    }
+    return ctx.makeImage()
+  }
+}
+
+/// Core Graphics player for the private display lists in simulation/src/gdu.rs
+/// and ios/Export/canvas.js. Coordinates are points on the web design grid, with Y down.
+private final class DisplayListPlayer {
+  let space = CGColorSpace(name: CGColorSpace.sRGB)!
   private var palette = [UInt32: CGColor]()
   private struct Label: Hashable {
     let text: String
     let size: CGFloat
     let bold: Bool
+    var mono = false
   }
   private struct Glyphs {
     let line: CTLine
@@ -154,8 +241,10 @@ private actor DisplayPainter {
 
   private func glyphs(_ label: Label) -> Glyphs {
     if let cached = labels[label] { return cached }
-    let font = CTFontCreateWithName(
-      (label.bold ? "Arial-BoldMT" : "ArialMT") as CFString, label.size, nil)
+    let name =
+      label.mono
+      ? (label.bold ? "Menlo-Bold" : "Menlo-Regular") : label.bold ? "Arial-BoldMT" : "ArialMT"
+    let font = CTFontCreateWithName(name as CFString, label.size, nil)
     let line = CTLineCreateWithAttributedString(
       NSAttributedString(
         string: label.text,
@@ -172,8 +261,11 @@ private actor DisplayPainter {
     return glyphs
   }
 
-  private func draw(_ words: [UInt32], in ctx: CGContext) {
+  func draw(_ words: [UInt32], in ctx: CGContext) {
     var i = 0
+    // Set by operation 18 for the next label.
+    var mono = false
+    var limit: CGFloat = 0
     func word() -> UInt32 {
       defer { i += 1 }
       return words[i]
@@ -191,6 +283,22 @@ private actor DisplayPainter {
         ctx.setLineWidth(width)
       }
       ctx.drawPath(using: fill == 0 ? .stroke : stroke == 0 ? .fill : .fillStroke)
+    }
+    func path() {
+      ctx.beginPath()
+      for _ in 0..<Int(word()) {
+        switch word() {
+        case 0: ctx.move(to: point())
+        case 1: ctx.addLine(to: point())
+        case 2, 3:
+          let back = words[i - 1] == 3
+          ctx.addArc(
+            center: point(), radius: number(), startAngle: number(), endAngle: number(),
+            clockwise: back)
+        case 4: ctx.addRect(rect())
+        default: ctx.closePath()
+        }
+      }
     }
     while i < words.count {
       let op = word()
@@ -252,12 +360,16 @@ private actor DisplayPainter {
           String(decoding: $0[i * 4..<(i * 4 + bytes)], as: UTF8.self)
         }
         i += (bytes + 3) / 4
-        let run = glyphs(Label(text: text, size: size, bold: bold))
+        let run = glyphs(Label(text: text, size: size, bold: bold, mono: mono))
+        // Like canvas, squeeze a label that is wider than its limit.
+        let squeeze = limit > 0 && run.width > limit ? limit / run.width : 1
         ctx.setFillColor(color(ink))
-        ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
+        ctx.textMatrix = CGAffineTransform(scaleX: squeeze, y: -1)
         ctx.textPosition = CGPoint(
-          x: anchor.x - run.width * CGFloat(align) / 2, y: anchor.y + run.baseline)
+          x: anchor.x - run.width * squeeze * CGFloat(align) / 2, y: anchor.y + run.baseline)
         CTLineDraw(run.line, ctx)
+        mono = false
+        limit = 0
       case 13, 14:
         let start = point()
         let end = op == 13 ? point() : start
@@ -296,8 +408,28 @@ private actor DisplayPainter {
         }
         ctx.strokePath()
         ctx.restoreGState()
+      case 16:
+        let fill = word()
+        let stroke = word()
+        ctx.setLineCap(word() == 1 ? .round : .butt)
+        let width = number()
+        path()
+        if fill != 0 {
+          ctx.setFillColor(color(fill))
+          ctx.fillPath()
+        } else {
+          ctx.setStrokeColor(color(stroke))
+          ctx.setLineWidth(width)
+          ctx.strokePath()
+        }
+      case 17:
+        path()
+        ctx.clip()
+      case 18:
+        mono = word() != 0
+        limit = number()
       default:
-        assertionFailure("Unexpected GDU operation")
+        assertionFailure("Unexpected display operation")
         return
       }
     }

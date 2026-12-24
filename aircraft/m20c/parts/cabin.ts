@@ -1,16 +1,44 @@
 /** M20C cabin: instrument panel, glareshield, compass, seats, baggage, doors, storm window, control wheels, trim wheel and jack screw. */
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { backInserts, cushionInserts, seatBackrest, seatCushion, type SeatSize } from "@/lib/seats";
 import * as THREE from "three";
 
 import { V } from "@/lib/math";
 
-import { PANEL_X, SY, box, cyl, onSkin, sectionSlab } from "../geometry";
+import { glareshieldGeo, lippedPanelGeo, type GlareshieldSpec } from "@/lib/glareshield";
+import { FUSE, PANEL_X, SY, box, cyl, onSkin } from "../geometry";
 
 import { ELEV_HORN, JACK, TRIM_WHEEL, WHEEL } from "../rig";
 import { CABIN, cabinFloorGeo } from "../placement";
 import { P, onSurf, part, sim, trimWheelAnim } from "./catalogue";
 
 /* ---------- cabin ---------- */
-part(() => sectionSlab(PANEL_X, -0.26, 0.2, 0.95, 0.04, PANEL_X), ["cabin", "vacuum"], {
+/** The padded hood arches over the flight panel and stops at its ends. The cover meets the base of the windshield. */
+const HOOD: GlareshieldSpec = {
+  fuse: FUSE,
+  lip: [
+    [0, 0.227],
+    [0.15, 0.225],
+    [0.3, 0.217],
+    [0.42, 0.193],
+    [0.464, 0.145],
+    [0.495, 0.07],
+    [0.505, -0.02],
+  ],
+  pad: 0.016,
+  aft: PANEL_X - 0.07,
+  root: PANEL_X + 0.01,
+  cover: [
+    [PANEL_X + 0.05, 0.253],
+    [PANEL_X + 0.12, 0.254],
+    [PANEL_X + 0.22, 0.246],
+    [PANEL_X + 0.3, 0.238],
+  ],
+  coverLow: 0.05,
+  crown: 0.12,
+  panel: { x: PANEL_X - 0.02, depth: 0.04, bottom: -0.26, fill: 0.95 },
+};
+part(() => lippedPanelGeo(HOOD), ["cabin", "vacuum"], {
   id: "parts.cabin.instrument-panel.001",
   color: "#2B3238",
   name: "Instrument panel",
@@ -18,9 +46,9 @@ part(() => sectionSlab(PANEL_X, -0.26, 0.2, 0.95, 0.04, PANEL_X), ["cabin", "vac
   pin: true,
   pinIn: ["cabin"],
 });
-part(() => sectionSlab(PANEL_X + 0.1, 0.2, 0.26, 0.94, 0.16, PANEL_X + 0.16), ["cabin"], {
+part(() => glareshieldGeo(HOOD), ["cabin"], {
   id: "parts.cabin.glareshield.002",
-  color: "#2B3238",
+  color: "#1F2429",
   name: "Glareshield",
   note: "Over the panel; the defroster outlets are along its front edge.",
 });
@@ -63,15 +91,23 @@ part(() => box(0.05, 0.05, 0.05), ["cabin", "vacuum"], {
   [
     ["member-1", [CABIN.frontSeatX, -0.295, "Pilot seat"] as [number, number, string]],
     ["member-2", [CABIN.frontSeatX, 0.295, "Co-pilot seat"] as [number, number, string]],
-    ["member-3", [CABIN.rearSeatX, -0.3, "Rear seat (L)"] as [number, number, string]],
-    ["member-4", [CABIN.rearSeatX, 0.3, "Rear seat (R)"] as [number, number, string]],
+    ["member-3", [CABIN.rearSeatX, -0.25, "Rear seat (L)"] as [number, number, string]],
+    ["member-4", [CABIN.rearSeatX, 0.25, "Rear seat (R)"] as [number, number, string]],
   ] as const
 ).forEach(([instance2, [x, z, name]], i) => {
-  part(() => box(0.44, 0.08, 0.4), ["cabin"], {
+  // The backs are low, without head cushions. The rear pair leaves room for the Johnson bar and flap indicator cable.
+  const size: SeatSize = {
+    length: 0.44,
+    width: i < 2 ? 0.4 : 0.42,
+    backHeight: 0.55,
+    backWidth: i < 2 ? 0.38 : 0.42,
+    backDepth: 0.08,
+  };
+  part(() => seatCushion(size), ["cabin"], {
     id: "parts.cabin.part.006",
     instance: [instance2],
     pos: [x, -0.5, z],
-    color: "#6B5A48",
+    color: "#5A4332",
     name,
     note:
       i < 2
@@ -79,15 +115,26 @@ part(() => box(0.05, 0.05, 0.05), ["cabin", "vacuum"], {
         : "Rear bench (TCDS arm +70); the backs can be removed for cargo (Ranger 2-18). Full fuel, 120 lb baggage, pilot and two rear passengers can exceed the aft limit (OM p. 14).",
     pin: i === 0 || i === 2,
   });
-  part(() => box(0.08, 0.55, 0.38), ["cabin"], {
+  part(() => seatBackrest(size), ["cabin"], {
     id: "parts.cabin.part.007",
     instance: [instance2],
     pos: [x - 0.25, -0.2, z],
     rot: [0, 0, 0.2],
-    color: "#6B5A48",
+    color: "#5A4332",
     name,
     note: "",
   });
+  part(
+    () =>
+      mergeGeometries([
+        cushionInserts(size).translate(x, -0.5, z),
+        backInserts(size)
+          .rotateZ(0.2)
+          .translate(x - 0.25, -0.2, z),
+      ])!,
+    ["cabin"],
+    { id: "parts.cabin.seat-upholstery", instance: instance2, color: "#7D6148" },
+  );
 });
 part(() => box(0.5, 0.05, 0.8), ["cabin"], {
   id: "parts.cabin.baggage-compartment.008",

@@ -58,7 +58,7 @@ part(() => box(0.012, 0.05, 0.16), ["cabin"], {
 // AMM Fig 27-50-3 Flap Switch Panel Installation (PDF p. 1065; 22T-1460, 22T-1471, 22T-1473 thru 22T-9749): one panel face
 // carries the airfoil knob with the UP, 50% and 100% indicator positions in a column along its RIGHT side, UP at the top
 // (POH 7-23: a light at each switch position). The bezel surrounds the knob (cabin.ts "FLAPS switch" at
-// STACK.at(0.08, 0.02, 0.04), 0.04 × 0.07, not moved) through an opening, with the lights to its right. In the slope frame:
+// STACK.at(0.08, 0.02, 0.04)) through an opening that spans its travel, with the lights to its right. In the slope frame:
 // t up the slope from FLAP_T, z across. The oxygen display in the same integrated panel is modelled in oxygen.ts.
 const FLAP_T = 0.08;
 /** Flap panel face (slope frame, relative to FLAP_T): outline and the knob opening, each [t0, t1, z0, z1]. */

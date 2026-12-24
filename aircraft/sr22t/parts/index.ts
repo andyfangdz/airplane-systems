@@ -224,3 +224,5 @@ import "./cowl-fasteners";
 export { FIN } from "../geometry";
 export type { PartSpec } from "@/lib/catalogue";
 import "./cabin-trim";
+
+import "./cabin-finish";

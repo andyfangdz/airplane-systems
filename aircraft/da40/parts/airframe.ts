@@ -1,7 +1,7 @@
 import { sidePaintUV } from "@/lib/livery";
 import { TAIL_PAINT_BOX, paintTail } from "../geometry";
 import * as THREE from "three";
-import { skinMat } from "@/lib/materials";
+import { cabinSkinMat } from "@/lib/materials";
 import { sided } from "@/lib/geometry";
 import type { Vec3 } from "@/lib/math";
 import {
@@ -160,7 +160,7 @@ export const CANOPY_SHELL = part(() => rel(canopyGeo(), CANOPY_HINGE), ["airfram
   color: "#F4F6F7",
   name: "Front canopy",
   note: "Large one-piece canopy, hinged at the front. Pull the frame down and lock it with the handle on the left; steel bolts lock into polyethylene blocks. A second latch setting leaves a 'cooling gap' — ground only (AFM 7-17).",
-  solidMaterial: () => skinMat(paintSkin),
+  solidMaterial: () => cabinSkinMat(paintSkin),
 });
 export const DOOR_SHELL = part(() => rel(doorGeo(), DOOR_HINGE), ["airframe", "cabin"], {
   id: "door",
@@ -170,7 +170,7 @@ export const DOOR_SHELL = part(() => rel(doorGeo(), DOOR_HINGE), ["airframe", "c
   color: "#F4F6F7",
   name: "Rear passenger door (left)",
   note: "Opens upward; a gas-pressure damper holds it up and an additional safety lever guards against unintentional opening (AFM 7-18). Its front hinge can be released for emergency exit after a roll-over (AFM 3-41).",
-  solidMaterial: () => skinMat(paintSkin),
+  solidMaterial: () => cabinSkinMat(paintSkin),
 });
 
 const acrylic = new THREE.MeshStandardMaterial({
@@ -186,6 +186,7 @@ export const glazing = {
   solidMaterial: () => acrylic,
   fairing: true,
   ext: true,
+  glazing: true,
 };
 part(() => rel(canopyGlassGeo(), CANOPY_HINGE), ["airframe", "cabin"], {
   ...glazing,

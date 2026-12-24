@@ -90,6 +90,37 @@ final class StudyTests: XCTestCase {
     }
   }
 
+  func testEveryCockpitFaceIsDrawnWithXrayOff() async throws {
+    let study = try session()
+    for id in ["sr20", "sr22t", "c172s", "c182t", "da40", "m20c", "falcon6x"] {
+      study.choose(try XCTUnwrap(study.models.first { $0.id == id }))
+      await study.loadModel()
+      study.paused = true
+      study.xray = false
+      await study.faces.finishDrawing()
+      let atlas = try XCTUnwrap(study.assets?.assembly.faces, id)
+      let image = try XCTUnwrap(study.faces.image, id)
+      XCTAssertEqual([image.width, image.height], [atlas.width, atlas.height], id)
+      let pixels = try XCTUnwrap(image.dataProvider?.data) as Data
+      for face in atlas.items {
+        var colors = Set<[UInt8]>()
+        for y in stride(from: Int(face.y), to: Int(face.y + face.h), by: 3) {
+          for x in stride(from: Int(face.x), to: Int(face.x + face.w), by: 3) {
+            let i = pixels.startIndex + y * image.bytesPerRow + x * 4
+            colors.insert(Array(pixels[i..<(i + 3)]))
+          }
+        }
+        XCTAssertGreaterThan(colors.count, 3, "\(id) \(face.key) is blank")
+      }
+      // Turning X-ray on and off keeps the same instruments.
+      study.xray = true
+      study.xray = false
+      await study.faces.finishDrawing()
+      XCTAssertNotNil(study.faces.image, id)
+    }
+    XCTAssertNil(study.error)
+  }
+
   func testGDUAutopilotAndPitotStudy() async throws {
     let study = try session()
     let plane = try XCTUnwrap(study.models.first { $0.id == "c172s" })

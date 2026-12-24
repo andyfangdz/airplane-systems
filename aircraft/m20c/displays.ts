@@ -584,7 +584,7 @@ export function drawPanel(ctx: Ctx, W: number, H: number, s: Sim, E: Elec) {
   });
   // bottom row: master, ignition, switch-breakers
   ctx.fillStyle = "#1C1F22";
-  ctx.fillRect(14, 296, 500, 90);
+  ctx.fillRect(14, 296, 368, 90);
   lamp(ctx, 40, 326, 7, E.bus > 0, "#D9960F", "MASTER");
   ctx.fillStyle = s.elec.master ? "#C9D2D8" : "#56626B";
   ctx.fillRect(34, s.elec.master ? 298 : 330, 12, 20);
@@ -600,7 +600,7 @@ export function drawPanel(ctx: Ctx, W: number, H: number, s: Sim, E: Elec) {
   });
   txt(ctx, "MAGNETO / START", 90, 364, "#B8BEC4", 7);
   SWITCH_CB.forEach(({ key, label: name }, i) => {
-    const x = 160 + i * 64,
+    const x = 150 + i * 52,
       on = s.sw[key] && !s.cb[name];
     ctx.fillStyle = "#1A2127";
     ctx.fillRect(x - 10, 310, 20, 34);

@@ -1,3 +1,4 @@
+import { fillGlass } from "@/lib/livery";
 import { cutCowlInlets } from "@/lib/cowl";
 import { COWL_INLETS } from "../cowl-inlets";
 import { drawLivery, liveryLabels, tailTexture } from "../liveries";
@@ -312,12 +313,10 @@ export function paintSkin(): THREE.CanvasTexture {
     [1.72, 1.0],
     [2.47, 1.0],
   ]);
-  g.fillStyle = glass();
-  g.fill();
+  fillGlass(g, glass());
   [WIN.rear].forEach((w) => {
     path(w);
-    g.fillStyle = glass();
-    g.fill();
+    fillGlass(g, glass());
     g.strokeStyle = "#0B1014";
     g.lineWidth = 3;
     g.stroke();
