@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useLiveSnapshot } from "@/lib/useLiveSnapshot";
-import { bladeAngle, fuelAvail, live, mapInHg } from "../model";
+import { bladeAngle, fuelAvail, live, mapInHg, powerNow } from "../model";
 import { CAT } from "../parts";
 import { useSR20 } from "../store";
 import { engineOperation } from "../operation";
@@ -142,7 +142,9 @@ export function Engine() {
                     : ["STOPPED", "bad"],
             ],
             ["RPM", rpm10(snapshot.rpm)],
-            ["MAP in", mapInHg(s, snapshot.rpm).toFixed(1)],
+            ["MAP in", mapInHg(s, snapshot.rpm, snapshot.fs.alt).toFixed(1)],
+            ["Power", Math.round(powerNow(s, snapshot.rpm, snapshot.fs.alt).pct) + "%"],
+            ["Fuel flow", powerNow(s, snapshot.rpm, snapshot.fs.alt).ff.toFixed(1) + " GPH"],
             [
               "Plugs firing",
               operation.leftMag && operation.rightMag
@@ -158,9 +160,11 @@ export function Engine() {
       </Ctl>
       <Small>
         RPM follows the POH governor schedule (2,500 target from idle through cruise, 2,700 at full power); actual idle
-        RPM depends on available power. MAP and flow speeds are illustrative. Starting needs BAT 1, selected-tank fuel,
-        mixture out of cutoff and an available air source. With the normal filter blocked, pull ALT AIR to admit warm
-        unfiltered air manually. Shutdown after blockage is a simplified demonstration, not a timed POH procedure.
+        RPM depends on available power. MAP, percent power and fuel flow follow altitude and mixture, fitted to the POH
+        5-32 cruise table and the 4-15 maximum-power fuel flows; the lever and mixture curves between those points are
+        illustrative. Starting needs BAT 1, selected-tank fuel, mixture out of cutoff and an available air source. With
+        the normal filter blocked, pull ALT AIR to admit warm unfiltered air manually. Shutdown after blockage is a
+        simplified demonstration, not a timed POH procedure.
       </Small>
       <H3>Ignition wiring</H3>
       <Facts

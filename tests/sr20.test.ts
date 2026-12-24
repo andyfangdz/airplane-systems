@@ -147,8 +147,8 @@ describe("SR20 CAS messages", () => {
   });
 
   it("STALL needs the stall-warning breaker; PITOT HEAT FAIL / REQD follow the heater and the switch", () => {
-    expect(texts({ stall: { aoa: 15 } })).toContain("STALL");
-    expect(texts({ stall: { aoa: 15 }, cb: { "STALL WARNING": true } })).not.toContain("STALL");
+    expect(texts({ ann: { stall: true } })).toContain("STALL");
+    expect(texts({ ann: { stall: true }, cb: { "STALL WARNING": true } })).not.toContain("STALL");
     expect(texts({ pitot: { heaterFail: true } })).toContain("PITOT HEAT FAIL");
     expect(texts({ pitot: { heat: false, oat: 2 } })).toContain("PITOT HEAT REQD");
   });
