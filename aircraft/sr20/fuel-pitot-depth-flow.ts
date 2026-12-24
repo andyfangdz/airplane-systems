@@ -321,7 +321,7 @@ export function fuelPitotDepthRates(s: Sim, E: Elec): Record<string, number> {
   R.staticAdahrs2 = s.avx.dualAdahrs ? 0.4 : 0;
   R.oat1 = E.ahrs1 ? 0.4 : 0;
   R.oat2 = E.ahrs2 ? 0.4 : 0;
-  R.stall = s.stall.aoa >= 14 && !s.stall.fault ? -1 : 0;
-  R.stallSignal = E.stallPwr && s.stall.aoa >= 14 && !s.stall.fault ? 0.6 : 0;
+  R.stall = s.ann.stall && !s.stall.fault ? -1 : 0;
+  R.stallSignal = E.stallPwr && s.ann.stall && !s.stall.fault ? 0.6 : 0;
   return R;
 }

@@ -1,7 +1,10 @@
 "use client";
+import { useLiveSnapshot } from "@/lib/useLiveSnapshot";
+import { flownAoa } from "../flight";
+import { live } from "../model";
 import { useSR20 } from "../store";
 import { cabinOperation } from "../environment";
-import { Caution, Check, Ctl, Facts, H3, Notes, Readouts, Seg, Slider, Small } from "@/components/ui/controls";
+import { BtnRow, Caution, Check, Ctl, Facts, H3, Notes, Readouts, Seg, Slider, Small } from "@/components/ui/controls";
 
 export function Environment() {
   const s = useSR20((x) => x.s),
@@ -161,7 +164,10 @@ export function Pitot() {
   const s = useSR20((x) => x.s),
     E = useSR20((x) => x.E),
     up = useSR20((x) => x.update);
-  const stalled = s.stall.aoa >= 14;
+  const snapshot = useLiveSnapshot(live, 200);
+  const stalled = s.ann.stall,
+    aoa = flownAoa(snapshot),
+    airborne = !snapshot.fs.onGround;
   return (
     <>
       <p className="lead">
@@ -220,18 +226,32 @@ export function Pitot() {
       <Ctl>
         <Slider
           id="aoa"
-          label="Angle of attack (illustrative)"
+          label="Hold an angle of attack (illustrative)"
           min={0}
           max={18}
           step={0.1}
-          value={s.stall.aoa}
+          value={s.stall.aoa ?? Math.min(18, Math.max(0, aoa))}
           onChange={(v) =>
             up((d) => {
               d.stall.aoa = v;
             })
           }
-          fmt={(v) => v.toFixed(1) + "°"}
+          fmt={(v) => (s.stall.aoa == null ? "As flown · " : "Holding ") + v.toFixed(1) + "°"}
         />
+        <BtnRow>
+          <button
+            type="button"
+            className="btn"
+            disabled={s.stall.aoa == null}
+            onClick={() =>
+              up((d) => {
+                d.stall.aoa = null;
+              })
+            }
+          >
+            Release and fly level
+          </button>
+        </BtnRow>
         <Check
           id="sfault"
           label="Inlet iced / contaminated (fault)"
@@ -244,6 +264,8 @@ export function Pitot() {
         />
         <Readouts
           items={[
+            ["Airspeed", airborne ? Math.round(snapshot.fs.ias) + " KIAS" : "On the ground"],
+            ["Angle of attack", airborne ? aoa.toFixed(1) + "°" : "—"],
             ["Horn", s.stall.fault ? ["MUTED", "warnc"] : stalled && E.stallPwr ? ["SOUNDING", "bad"] : "Quiet"],
             ["Autopilot", stalled && !s.stall.fault && E.stallPwr ? ["DISCONNECT", "bad"] : "—"],
             ["Static source", s.pitot.alt ? ["CABIN", "warnc"] : "Ports"],
@@ -283,7 +305,7 @@ export function Pitot() {
           "The heated mast near the left wingtip feeds the pitot water trap, then separate pressure branches to each fitted GSU 75 and the MD302. The mast heater and current-sensing circuit are separate from the pressure line (POH 7-69–72; AMM 34-10).",
           "Both static buttons feed sumps and a crossover tee. The alternate-source valve substitutes cabin pressure before the static branches reach the instruments. Selecting it changes the highlighted source path; calibrated pressure/airspeed errors are not computed.",
           "Pressure paths remain physically connected when avionics power is lost. Animated particles illustrate connectivity; they do not represent a constant flow of air through the instruments.",
-          "A separate right-wing pneumatic inlet leads through a trap to the stall pressure switch. The electrical signal reaches the warning circuit and avionics; blockage and loss of STALL WARNING power suppress the modeled horn. The angle-of-attack slider is illustrative, not a certified trigger angle.",
+          "A separate right-wing pneumatic inlet leads through a trap to the stall pressure switch. The electrical signal reaches the warning circuit and avionics; blockage and loss of STALL WARNING power suppress the modeled horn. Raising the angle of attack slows the airplane over about half a minute, and the warning operates about 5 knots before the stall (POH 7-69). The angles are illustrative; the stall speeds are the POH 5-17 values scaled to 2,600 lb.",
         ]}
       />
     </>

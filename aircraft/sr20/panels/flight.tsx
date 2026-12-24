@@ -89,6 +89,8 @@ export function Flaps() {
     E = useSR20((x) => x.E),
     up = useSR20((x) => x.update);
   const at = Math.abs(snapshot.flapAng - s.flaps.cmd * 0.32) < 0.3 && E.flapsPwr;
+  const flap = snapshot.flapAng / 32,
+    tooFast = snapshot.capsT < 0 && snapshot.fs.ias > (flap > 0.52 ? 110 : flap > 0.02 ? 150 : Infinity);
   return (
     <>
       <p className="lead">
@@ -103,6 +105,11 @@ export function Flaps() {
           items={[
             ["Position", snapshot.flapAng.toFixed(1) + "°"],
             ["FLAPS 10 A", E.flapsPwr ? "NON ESS OK" : ["NO POWER", "bad"]],
+            [
+              "Airspeed",
+              snapshot.fs.onGround ? "On the ground" : [Math.round(snapshot.fs.ias) + " KIAS", tooFast ? "bad" : ""],
+            ],
+            ["Flap alert", s.ann.flapsOverspeed ? ["FLAPS OVERSPEED", "warnc"] : "—"],
           ]}
         />
       </Ctl>
@@ -120,6 +127,7 @@ export function Flaps() {
           ["Positions", "0% · 50% (16°) · 100% (32°)"],
           ["VFE 50%", "150 KIAS"],
           ["VFE 100%", "110 KIAS"],
+          ["FLAPS OVERSPEED", "Above 155 KIAS at 50%, or 115 KIAS at 100%, for 5 seconds (POH 3A-19)"],
           ["Hinges", "3 per flap, rub strips at cove"],
           ["Lights", "UP green · 50/100 amber"],
           ["Power", "10 A FLAPS, NON ESS BUS"],
@@ -131,6 +139,7 @@ export function Flaps() {
       />
       <Notes
         items={[
+          "Lower the flaps in cruise and watch the airspeed tape: the drag slows the airplane, and FLAPS OVERSPEED posts if it is still too fast after 5 seconds. Full-flap drag is fitted to the balked landing climb table (POH 5-38); 50% is interpolated. TAKEOFF FLAPS and FLAPS CLIMB (POH 3A-20) are not modelled, because the POH gives no thresholds for them.",
           "The clutch limits deployment under high airload. The simulator does not model clutch slip; observe the 150 / 110 KIAS limits (AMM 27-50 p. 1; POH 2-4).",
           "Torque-tube/actuator geometry limits the consequences of a proximity-sensor failure (AMM 27-50 p. 1). A flap position light confirms the selected position, not movement in progress (POH 7-23).",
           "Source: POH 11934-005 7-22–24, Fig 7-6; AMM 12137-002 27-50 pp. 1–4, 8–13, 17–18, Fig 27-50-2. Linkage locations and stroke are approximate.",

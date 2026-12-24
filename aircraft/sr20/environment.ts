@@ -2,7 +2,7 @@ import type { Elec, Sim } from "./model";
 
 /** Effective cabin-air operation (POH 7-62–7-67; electrical supplies in Fig. 7-10).
  * Valve positions remain the selected positions; loss of power removes the blower and refrigeration.
- * Airflow magnitudes are illustrative. The SR20 has no flight-state model, so ram air is assumed while its engine runs.
+ * Airflow magnitudes are illustrative. Ram air is assumed while the engine runs, whatever the flight state (flight.ts).
  */
 export function cabinOperation(s: Sim, E: Elec) {
   const { env } = s;

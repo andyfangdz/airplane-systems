@@ -3,6 +3,7 @@
  * Everything here is pure so it can run in the store, in useFrame, or in tests.
  */
 import type { CasLevel } from "../types";
+import { CRUISE_ALT, ambientInHg, cruiseFlight, enginePower, throttleMap } from "./flight";
 import {
   ELECTRICAL_FACTS,
   BREAKERS,
@@ -48,7 +49,8 @@ export interface Sim {
   /** fan: -1 OFF, 0 ram air, 1–3 blower */
   env: { fan: number; temp: number; vent: Vent; ac: boolean; recirc: boolean };
   pitot: { heat: boolean; oat: number; heaterFail: boolean; alt: boolean };
-  stall: { aoa: number; fault: boolean };
+  /** `aoa`: angle of attack the pilot is holding on the Pitot panel, or null to fly by the yoke. */
+  stall: { aoa: number | null; fault: boolean };
   /** Cabin switch + door state, and the bolster exterior light switches. */
   lights: {
     cabin: CabinSwitch;
@@ -62,6 +64,8 @@ export interface Sim {
     ice: boolean;
   };
   avx: { backup: boolean; pfdFail: boolean; dualAdahrs: boolean; ahrs1Fail: boolean; ahrs2Fail: boolean };
+  /** Alert conditions the flight state sets (step.ts): the stall switch has operated; flaps out too fast for 5 s. */
+  ann: { stall: boolean; flapsOverspeed: boolean };
   /** CAPS deployment active (time itself lives in `live`). */
   capsOn: boolean;
 }
@@ -84,7 +88,7 @@ export const initialSim: Sim = {
   gear: { diff: 0, park: false },
   env: { fan: 1, temp: 0.35, vent: "PF", ac: false, recirc: false },
   pitot: { heat: true, oat: 8, heaterFail: false, alt: false },
-  stall: { aoa: 6, fault: false },
+  stall: { aoa: null, fault: false },
   lights: {
     cabin: "AUTO",
     door: false,
@@ -97,11 +101,24 @@ export const initialSim: Sim = {
     ice: false,
   },
   avx: { backup: false, pfdFail: false, dualAdahrs: true, ahrs1Fail: false, ahrs2Fail: false },
+  ann: { stall: false, flapsOverspeed: false },
   capsOn: false,
 };
 
+/** Seconds after the handle is pulled at which the canopy begins to fill (POH 7-99). */
+export const CANOPY_T = 2;
+
 /** Fast-changing values advanced every frame; kept out of React state on purpose. */
 export const initialLive = () => ({
+  /** Airspeed, altitude, attitude and heading (flight.ts). */
+  fs: cruiseFlight({
+    pct: powerNow(initialSim, 2500, CRUISE_ALT).pct,
+    oat: initialSim.pitot.oat,
+    flap: 0,
+  }),
+  /** Seconds beyond the flap alert speed, and fuel burned (gal) not yet taken from the tank. */
+  flapsOverT: 0,
+  burn: 0,
   rpm: 2500,
   flapAng: 0,
   capsT: -1,
@@ -114,7 +131,6 @@ export const initialLive = () => ({
   startCharge: 0,
   starve: 0,
 });
-export const live = initialLive();
 
 /** BAT 2 alone keeps the PFD going "approximately 30 minutes" (POH 3-13). */
 const BAT2_LIFE = 30;
@@ -249,8 +265,13 @@ export function solve(s: Sim, _prev?: Elec): Elec {
 export const fuelAvail = (s: Sim) => s.fuel.sel !== "OFF" && (s.fuel.sel === "L" ? s.fuel.qL : s.fuel.qR) > 0.05;
 /** Pilot-operated alternate induction air bypasses a blocked paper filter (POH 7-34, 7-39). */
 export const inductionAvailable = (s: Sim) => !s.eng.filterBlocked || s.eng.altAir;
-export const mapInHg = (s: Sim, rpm: number) =>
-  rpm < 200 ? 29.9 : +(11.5 + s.eng.lever * 17.8 - (s.eng.altAir ? 0.6 : 0)).toFixed(1);
+/** Manifold pressure (inHg) at a pressure altitude; ambient with the engine stopped. The ALT AIR loss is illustrative. */
+export const mapInHg = (s: Sim, rpm: number, alt = CRUISE_ALT) =>
+  +(rpm < 200 ? ambientInHg(alt) : throttleMap(s.eng.lever, alt) - (s.eng.altAir ? 0.6 : 0)).toFixed(1);
+/** Percent power and fuel flow (flight.ts) from the engine controls, RPM, altitude and outside air temperature. */
+export const powerNow = (s: Sim, rpm: number, alt: number) =>
+  enginePower(s.eng, mapInHg(s, rpm, alt), rpm, alt, s.pitot.oat);
+export const live = initialLive();
 
 /** Seconds of stable fuel flow that prime a cold engine: the low end of the POH's 3–5 (4-11). */
 export const PRIME_SECONDS = 3;
@@ -305,7 +326,7 @@ export function casMessages(s: Sim, E: Elec): [CasLevel, string][] {
     tot = f.qL + f.qR,
     imb = Math.abs(f.qL - f.qR);
   const imbalance: CasLevel | null = imb > 9.5 ? "w" : imb > 7.5 ? "c" : imb > 5.5 ? "a" : null;
-  if (s.stall.aoa >= 14 && !s.stall.fault && E.stallPwr) m.push(["w", "STALL"]);
+  if (s.ann.stall && !s.stall.fault && E.stallPwr) m.push(["w", "STALL"]);
   if (E.ess1 < 24.5) m.push(["w", "ESS BUS"]);
   if (f.qL < 1) m.push(["w", "FUEL LOW LEFT"]);
   if (f.qR < 1) m.push(["w", "FUEL LOW RIGHT"]);
@@ -319,6 +340,7 @@ export function casMessages(s: Sim, E: Elec): [CasLevel, string][] {
   if (s.pitot.heat && (s.pitot.heaterFail || !E.pitotPwr)) m.push(["c", "PITOT HEAT FAIL"]);
   if (!s.pitot.heat && s.pitot.oat < 5) m.push(["c", "PITOT HEAT REQD"]);
   if (s.stall.fault) m.push(["c", "STALL WARN FAIL"]);
+  if (s.ann.flapsOverspeed) m.push(["c", "FLAPS OVERSPEED"]); // 3A-19
   if (s.gear.park) m.push(["c", "PARK BRAKE"]);
   if (!s.elec.avionics) m.push(["c", "AVIONICS OFF"]); // 3A-14
   if (E.pfd && !E.fan2) m.push(["a", "PFD FAN FAIL"]); // 3A-15

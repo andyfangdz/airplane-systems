@@ -9,6 +9,7 @@ import { mats } from "@/lib/materials";
 import { clamp } from "@/lib/math";
 import { magFires, sysNow } from "@/lib/anims";
 import { paintSkin, wingP } from "../geometry";
+import { STALL_WARN_AOA, flownAoa } from "../flight";
 import { live } from "../model";
 import { useSR20 } from "../store";
 import { useView } from "@/lib/view";
@@ -81,9 +82,9 @@ export const altDoorAnim =
 /** Stall warning inlet span station (pitot.ts); here so `suctionAnim` doesn't import a later section. */
 export const STALL_Z = 3.0;
 export const suctionAnim: PartAnim = (m) => {
-  const aoa = useSR20.getState().s.stall.aoa,
-    xc = clamp(0.32 - (aoa / 14) * 0.32, 0, 0.32);
-  m.position.copy(wingP(STALL_Z, xc, aoa >= 14 ? 0 : 1));
+  const aoa = flownAoa(live),
+    xc = clamp(0.32 - (aoa / STALL_WARN_AOA) * 0.32, 0, 0.32);
+  m.position.copy(wingP(STALL_Z, xc, aoa >= STALL_WARN_AOA ? 0 : 1));
   m.visible = sysNow() === "pitot";
 };
 

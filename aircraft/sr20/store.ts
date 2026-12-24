@@ -17,6 +17,9 @@ export function startCaps() {
   revealStage();
 }
 
+/** Start from level cruise at 4,500 ft, or from the ground with the engine idling. */
+export const startFrom = (name: "cruise" | "ground") => sr20Runtime.dispatch({ type: "scenario", name });
+
 export function resetCaps() {
   sr20Runtime.dispatch({ type: "caps", playing: false });
 }

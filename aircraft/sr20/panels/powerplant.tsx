@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useLiveSnapshot } from "@/lib/useLiveSnapshot";
-import { PRIME_SECONDS, bladeAngle, fuelAvail, governorTarget, live, mapInHg, readyToFire } from "../model";
+import { PRIME_SECONDS, bladeAngle, fuelAvail, governorTarget, live, mapInHg, powerNow, readyToFire } from "../model";
 import { CAT } from "../parts";
 import { useSR20 } from "../store";
 import { engineOperation } from "../operation";
@@ -175,7 +175,9 @@ export function Engine() {
                     : [`${snapshot.prime.toFixed(0)} of ${PRIME_SECONDS} s`, "warnc"],
             ],
             ["RPM", rpm10(snapshot.rpm)],
-            ["MAP in", mapInHg(s, snapshot.rpm).toFixed(1)],
+            ["MAP in", mapInHg(s, snapshot.rpm, snapshot.fs.alt).toFixed(1)],
+            ["Power", Math.round(powerNow(s, snapshot.rpm, snapshot.fs.alt).pct) + "%"],
+            ["Fuel flow", powerNow(s, snapshot.rpm, snapshot.fs.alt).ff.toFixed(1) + " GPH"],
             [
               "Plugs firing",
               operation.leftMag && operation.rightMag
@@ -191,9 +193,11 @@ export function Engine() {
       </Ctl>
       <Small>
         RPM follows the POH governor schedule (2,500 target from idle through cruise, 2,700 at full power); actual idle
-        RPM depends on available power. MAP and flow speeds are illustrative. Starting needs BAT 1, selected-tank fuel,
-        an available air source and, for a cold engine, priming. With the normal filter blocked, pull ALT AIR to admit
-        warm unfiltered air manually. Shutdown after blockage is a simplified demonstration, not a timed POH procedure.
+        RPM depends on available power. MAP, percent power and fuel flow follow altitude and mixture, fitted to the POH
+        5-32 cruise table and the 4-15 maximum-power fuel flows; the lever and mixture curves between those points are
+        illustrative. Starting needs BAT 1, selected-tank fuel, an available air source and, for a cold engine, priming.
+        With the normal filter blocked, pull ALT AIR to admit warm unfiltered air manually. Shutdown after blockage is a
+        simplified demonstration, not a timed POH procedure.
       </Small>
       <H3>Engine start (POH 4-10–4-11)</H3>
       <Notes

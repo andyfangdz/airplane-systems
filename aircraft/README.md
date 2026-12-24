@@ -44,6 +44,8 @@ To add one:
 - `simulation.ts`: `create<Aircraft>Simulation()` creates an independent runtime with its own state, live values, latch
   memory and clock. It defines typed scenario commands ("Start from" buttons), including their live-state changes.
   Commands, checkpoints, serialization, forks and disposal do not require the UI.
+- `flight.ts` (SR20): Performance model behind the displays (cruise, climb, glide, fuel flow and stall speeds fitted to POH
+  Section 5) and the pilot model that flies `live.fs` with the shared flight-state integrator.
 - `step.ts`: Simulation integration with an injected `{store, live}` context: engine, RPM, flap motor, timers, flight
   state and autopilot. Writes this runtime's live values; discrete changes go through its store. It must not read the
   module's presentation store or global live facade.
@@ -94,15 +96,15 @@ To add one:
 - `aircraft/cirrus/` is the Cirrus G6 base used by the SR20 and SR22T. Each airplane keeps its own numbers, text and
   citations (from its own POH/AFM) and passes them, with its store and `live` values, as props or arguments:
 
-  | File               | Role                                                                                                          |
-  | ------------------ | ------------------------------------------------------------------------------------------------------------- |
-  | `ControlRig.tsx`   | Moving flight-control linkage drawn from the airplane's `rig.ts` (Figures 7-1 – 7-3)                          |
-  | `Parachute.tsx`    | Parachute deployment overlay (CAPS by default, or a `ParachuteProfile`) and the HUD phases                    |
-  | `displays.ts`      | Perspective+ plumbing: fixed-cruise flight data, UTC clock, reversionary mode, PFD / MFD screens              |
-  | `distribution.tsx` | Live Figure 7-10 power distribution diagram                                                                   |
-  | `display-feeds.ts` | Matched redundant display/standby circuits; each installation supplies source references and rating overrides |
-  | `panels.tsx`       | Bolster master switches with failures, scenarios and readouts; circuit-breaker bus card                       |
-  | `flight-panel.tsx` | Yoke and pedal inputs, cable-run steps, FLAPS switch                                                          |
+  | File               | Role                                                                                                                    |
+  | ------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+  | `ControlRig.tsx`   | Moving flight-control linkage drawn from the airplane's `rig.ts` (Figures 7-1 – 7-3)                                    |
+  | `Parachute.tsx`    | Parachute deployment overlay (CAPS by default, or a `ParachuteProfile`) and the HUD phases                              |
+  | `displays.ts`      | Perspective+ plumbing: radio windows, fixed-cruise flight data (SR22T), UTC clock, reversionary mode, PFD / MFD screens |
+  | `distribution.tsx` | Live Figure 7-10 power distribution diagram                                                                             |
+  | `display-feeds.ts` | Matched redundant display/standby circuits; each installation supplies source references and rating overrides           |
+  | `panels.tsx`       | Bolster master switches with failures, scenarios and readouts; circuit-breaker bus card                                 |
+  | `flight-panel.tsx` | Yoke and pedal inputs, cable-run steps, FLAPS switch                                                                    |
 
 - `lib/engine-groups.ts` and `lib/engine-group-store.ts` hold the Engine-view study groups and the factory for each
   airplane's toggle store; `lib/surface-angles.ts` the cached control-surface angles for airplanes whose `live.eff` and

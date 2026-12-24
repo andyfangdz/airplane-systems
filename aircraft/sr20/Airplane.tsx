@@ -163,7 +163,7 @@ const SCREENS: ScreenSpec[] = [
     pinAt: [0, 0.085, 0],
     sys: ["avionics"],
     name: "MFD — GDU 1050A",
-    note: "Engine Strip on the left, map on the right. MFD A (MAIN BUS 3) or MFD B (MAIN BUS 1). % power is estimated from RPM and manifold pressure and fuel flow is illustrative; GAL Used, oil, CHT and EGT aren't simulated.",
+    note: "Engine Strip on the left, map on the right. MFD A (MAIN BUS 3) or MFD B (MAIN BUS 1). % power and fuel flow follow the engine controls, altitude and temperature, fitted to the POH 5-32 cruise table and the 4-15 fuel flows; GAL Used, oil, CHT and EGT aren't simulated.",
     draw: (ctx, W, H) => {
       const { s, E } = useSR20.getState();
       if (E.mfd) drawMfdScreen(ctx, W, H, s, E);
@@ -180,8 +180,7 @@ const SCREENS: ScreenSpec[] = [
     name: "Standby — MD302",
     note: "Attitude on the left screen, airspeed and altitude on the right. STDBY ATTD A (ESS BUS 1) + STDBY ATTD B (MAIN BUS 1) through diodes.",
     draw: (ctx, W, H) => {
-      const { s, E } = useSR20.getState();
-      if (E.stby) drawStandby(ctx, W, H, s);
+      if (useSR20.getState().E.stby) drawStandby(ctx, W, H);
       else drawOff(ctx, W, H);
     },
   },
