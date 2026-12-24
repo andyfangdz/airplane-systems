@@ -413,6 +413,7 @@ record!(Cirrus {
     capsPlaying,
     capsT
 });
+record!(CirrusStart { prime, startCharge });
 record!(CirrusOutput {
     running,
     releaseKey
@@ -424,6 +425,9 @@ record!(CirrusInput {
     single,
     starterPwr,
     available,
+    priming,
+    primeNeeded,
+    chargeSeconds,
     mix,
     lever,
     turbo,
@@ -459,6 +463,7 @@ record!(CirrusExtra {
 
 pub(super) fn cirrus(mut data: &mut [f64]) -> Option<()> {
     let s = Cirrus::take(&mut data)?;
+    let p = CirrusStart::take(&mut data)?;
     let o = CirrusOutput::take(&mut data)?;
     let t = CirrusTimers::take(&mut data)?;
     let doors = CirrusDoors::take(&mut data)?;
@@ -466,12 +471,27 @@ pub(super) fn cirrus(mut data: &mut [f64]) -> Option<()> {
     let i = CirrusInput::take(&mut data)?;
     let dt = i.dt;
     let turbo = i.turbo != 0.;
+    let metering = i.mix > 0.05;
+    // SR20 POH 4-11 steps 8-10: pump on and mixture out of CUTOFF, engine stopped.
+    if !turbo && i.priming != 0. && metering && o.running == 0. {
+        p.prime = (p.prime + dt).min(5.);
+    }
     if i.start != 0. {
         s.startTimer -= dt;
         if i.starterPwr != 0. && o.running == 0. {
             s.crankT += dt;
-            if s.crankT > 1.3 && i.available != 0. && i.mix > 0.05 {
+            // The SR20 fires in CUTOFF, on residual fuel when warm or priming when cold (POH 4-10).
+            let charged = if turbo {
+                metering
+            } else {
+                p.prime >= i.primeNeeded
+            };
+            if s.crankT > 1.3 && i.available != 0. && charged {
                 o.running = 1.;
+                if !turbo {
+                    p.prime = 0.;
+                    p.startCharge = i.chargeSeconds;
+                }
             }
         }
         if s.startTimer <= 0. {
@@ -479,12 +499,20 @@ pub(super) fn cirrus(mut data: &mut [f64]) -> Option<()> {
             o.releaseKey = 1.;
         }
     }
+    // The mixture must come up to RICH before the starting charge is gone (POH 4-11 steps 10-12).
+    if !turbo && o.running != 0. {
+        p.startCharge = if metering {
+            0.
+        } else {
+            (p.startCharge - dt).max(0.)
+        };
+    }
     s.starve = timer(s.starve, o.running != 0. && i.available == 0., dt);
     if s.starve > 3. {
         s.starve = 0.;
         o.running = 0.;
     }
-    if i.off != 0. || i.mix <= 0.05 {
+    if i.off != 0. || (!metering && (turbo || p.startCharge == 0.)) {
         o.running = 0.;
     }
     let l = i.lever;

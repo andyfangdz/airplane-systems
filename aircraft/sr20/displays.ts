@@ -60,7 +60,8 @@ export function flight(s: Sim, E: Elec, l: typeof live = live): FlightData {
  * Percent power from manifold pressure, RPM, altitude, outside air temperature and fuel flow, the inputs the airplane uses
  * (POH 7-38), fitted to the POH 5-32 cruise table (flight.ts). Null without ENGINE INSTR power, like the rest of the engine data.
  */
-export const pctPower = (s: Sim, E: Elec, sample = live) => (E.eisPwr ? powerNow(s, sample.rpm, sample.fs.alt).pct : null);
+export const pctPower = (s: Sim, E: Elec, sample = live) =>
+  E.eisPwr ? powerNow(s, sample.rpm, sample.fs.alt).pct : null;
 
 // No AFCS status: the model has no autopilot sim, and with the flight director off the Perspective+ AFCS row is blank (PG Fig 2-1).
 const pfdData = (s: Sim, E: Elec, sample = live): PfdData => ({

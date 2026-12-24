@@ -33,6 +33,9 @@ export function stepModel(context: SimulationContext<Sim, Elec, typeof presentat
     lever: g.lever,
     flapsPwr: E.flapsPwr,
     available: fuelAvail(s),
+    priming: false,
+    primeNeeded: 0,
+    chargeSeconds: 0,
     turbo: true,
     govFail: g.govFail,
     govRpm: GOV_RPM,
@@ -42,6 +45,7 @@ export function stepModel(context: SimulationContext<Sim, Elec, typeof presentat
     layout.Operation.aircraftCirrus,
     [
       [layout.Cirrus, live],
+      [layout.CirrusStart, {}],
       [layout.CirrusOutput, out],
       [layout.CirrusTimers, live],
       [layout.CirrusDoors, live.doors],

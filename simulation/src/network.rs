@@ -78,7 +78,8 @@ pub(super) fn cirrus(mut data: &mut [f64]) -> Option<()> {
             first,
             second,
             i.bat1Fail != 0. || (!first && i.minutes >= if second { 30. } else { 15. }),
-            !first && !second && i.minutes >= 60.,
+            // POH 3-13: BAT 2 alone lasts about 30 min, counted from when BAT 1 stops carrying the load.
+            !first && !second && i.minutes >= 30. + 15. * flag(bat1 && i.bat1Fail == 0.),
         )
     };
     let ok1 = bat1 && !d1;
@@ -96,7 +97,14 @@ pub(super) fn cirrus(mut data: &mut [f64]) -> Option<()> {
     b.edb = r(edb);
     b.ess1 = r(ess1);
     b.ess2 = r(edb);
-    b.conv = if d1 { 0. } else { 24.4 };
+    // SR20 Fig 7-10: BAT 1 ahead of its relay sees the charging voltage while ALT 1 charges it.
+    b.conv = if d1 {
+        0.
+    } else if !turbo && a1 && ok1 {
+        r(main1)
+    } else {
+        24.4
+    };
     b.alt1 = flag(a1);
     b.alt2 = flag(a2);
     b.bat1ok = flag(ok1);
@@ -484,4 +492,31 @@ pub(super) fn mooney(mut data: &mut [f64]) -> Option<()> {
     m.batLoad = tenth(load);
     m.endurance = round(endurance);
     Some(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// SR20 with both alternators off the line unless `alt1`; returns (BAT 2 dead, CONV volts).
+    fn sr20(alt1: f64, bat1: f64, minutes: f64) -> (f64, f64) {
+        let mut data = [0.; 31];
+        data[18..].copy_from_slice(&[
+            0., alt1, 0., 0., 0., bat1, 1., 0., 1., 1., minutes, 28., 28.7,
+        ]);
+        cirrus(&mut data).unwrap();
+        (data[11], data[5])
+    }
+    #[test]
+    fn sr20_battery_two_lasts_thirty_minutes_after_battery_one() {
+        assert_eq!(sr20(0., 1., 44.9).0, 0.);
+        assert_eq!(sr20(0., 1., 45.).0, 1.);
+        assert_eq!(sr20(0., 0., 29.9).0, 0.);
+        assert_eq!(sr20(0., 0., 30.).0, 1.);
+    }
+    #[test]
+    fn sr20_convenience_bus_sees_the_charging_voltage() {
+        assert_eq!(sr20(1., 1., 0.).1, 28.);
+        assert_eq!(sr20(0., 1., 0.).1, 24.4);
+        assert_eq!(sr20(0., 1., 20.).1, 0.);
+    }
 }

@@ -14,7 +14,7 @@ import { kapView } from "@/aircraft/c182t/step";
 import { gfc700Key, gfc700Fail } from "@/lib/avionics/gfc700";
 import { kap140Key, kap140Fail, kap140Phase } from "@/lib/avionics/kap140";
 import { NAV3_BUSES } from "@/aircraft/cessna/electrical";
-import { BUSES as sr20 } from "@/aircraft/sr20/model";
+import { BUSES as sr20, CANOPY_T } from "@/aircraft/sr20/model";
 import { busTable } from "@/aircraft/sr22t/model";
 import { BUSES as diamond } from "@/aircraft/da40/model";
 
@@ -64,7 +64,9 @@ export function instruments(id, system, s, E, live, ui, time) {
   const reversion = (E.pfd || E.mfd) && (s.avx.backup || !E.pfd || !E.mfd);
   const { fs, afcs, kap } = live;
   // A switch can change during pause, before the next fixed flight step.
-  const sample = fs
+  // The SR20 flies without an autopilot and reports its own ADAHRS failures.
+  const guided = afcs || kap;
+  const sample = guided
     ? {
         ...live,
         fs: {
@@ -78,8 +80,8 @@ export function instruments(id, system, s, E, live, ui, time) {
   data.t ??= time;
   ui.flight = displayInputs(data, E.pfd, E.mfd);
   if (system === "avionics") ui.flight.distribution = distribution(id, s, E);
-  if (!fs) {
-    if (live.capsT >= 0) ui.flight.airspeed = null;
+  if (!guided) {
+    if (live.capsT >= (fs ? CANOPY_T : 0)) ui.flight.airspeed = null;
     return;
   }
   if (system !== "autopilot") return selections(id, live, ui);

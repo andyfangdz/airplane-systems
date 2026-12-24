@@ -7,7 +7,14 @@ import { createC172Simulation } from "@/aircraft/c172s/simulation";
 import { createC182Simulation } from "@/aircraft/c182t/simulation";
 import { createDA40Simulation } from "@/aircraft/da40/simulation";
 import { createM20CSimulation } from "@/aircraft/m20c/simulation";
-import { casMessages as sr20Alerts, BUSES as sr20Buses } from "@/aircraft/sr20/model";
+import {
+  casMessages as sr20Alerts,
+  BUSES as sr20Buses,
+  PRIME_SECONDS,
+  powerNow,
+  readyToFire,
+} from "@/aircraft/sr20/model";
+import { flownAoa, tasFrom } from "@/aircraft/sr20/flight";
 import { casMessages as sr22Alerts, busTable } from "@/aircraft/sr22t/model";
 import { annunciations as c172Alerts, BREAKERS as c172Breakers } from "@/aircraft/c172s/model";
 import { annunciations as c182Alerts, BREAKERS as c182Breakers } from "@/aircraft/c182t/model";
@@ -55,12 +62,14 @@ const flapStops = {
   c182t: [0, 10, 20, 38],
 };
 const presets = {
+  sr20: ["cruise", "ground"],
   c172s: ["coldDark", "runUp", "cruise"],
   c182t: ["coldDark", "runUp", "cruise"],
   da40: ["ramp", "cruise", "pitotGround"],
   m20c: ["ramp", "cruise"],
 };
 const labels = {
+  ground: "On the ground",
   coldDark: "Cold and dark",
   runUp: "Run-up",
   cruise: "Cruise",
@@ -75,6 +84,30 @@ function breakers(id, s) {
   if (id === "m20c") return [...SWITCH_CB.map((b) => [b.label, b.label]), ...PUSH_CB.map(([k]) => [k, k])];
   const buses = id === "sr20" ? sr20Buses : id === "da40" ? daBuses : busTable(s.equip);
   return buses.flatMap(([, bus, , loads]) => loads.map(([k]) => [k, k + " · " + bus]));
+}
+/** Flight and engine readings that follow the SR20's flight state (aircraft/sr20/flight.ts). */
+function sr20Readings(system, s, live, read) {
+  const { fs, rpm } = live;
+  if (["overview", "avionics", "pitot", "flaps"].includes(system)) {
+    read("Airspeed", fs.onGround ? "On the ground" : fs.ias, " KIAS");
+    if (system === "avionics") read("True airspeed", tasFrom(fs.ias, fs.alt, fs.oat, live.flapAng / 32), " KTAS");
+    if (system === "pitot") read("Angle of attack", fs.onGround ? null : flownAoa(live), "°", 1);
+    if (system !== "flaps") read("Altitude", fs.alt, " ft");
+  }
+  if (["overview", "avionics", "engine", "propeller"].includes(system)) {
+    const { pct, ff } = powerNow(s, rpm, fs.alt);
+    read("Power", pct, "%");
+    read("Fuel flow", ff, " GPH", 1);
+  }
+  if (system === "engine" && !s.eng.running)
+    read(
+      "Prime",
+      !s.eng.cold
+        ? "Not needed, warm"
+        : readyToFire(s, live.prime)
+          ? "Primed"
+          : live.prime.toFixed(0) + " of " + PRIME_SECONDS + " s",
+    );
 }
 function aircraft(id) {
   const [create, alerts] = fleet[id];
@@ -141,6 +174,24 @@ function aircraft(id) {
         read("ADAHRS 1", E.ahrs1);
         if (s.avx.dualAdahrs) read("ADAHRS 2", E.ahrs2);
       }
+      // Pilot inputs and readings from the SR20 panels on the web.
+      if (system === "engine" && !s.eng.running)
+        control("eng.cold", "Cold engine", s.eng.cold, (cold) => {
+          live.prime = 0;
+          update((d) => {
+            d.eng.cold = cold;
+          });
+        });
+      if (system === "pitot") {
+        const hold = (aoa) =>
+          update((d) => {
+            d.stall.aoa = aoa;
+          });
+        const aoa = Math.min(18, Math.max(0, s.stall.aoa ?? flownAoa(live)));
+        control("stall.aoa", "Hold angle of attack (°)", aoa, hold, { max: 18 }, "Stall warning");
+        action("levelOff", "Release and fly level", () => hold(null), "Stall warning");
+        edit("stall.fault", "Stall inlet blocked", undefined, "Failures");
+      }
     }
     if (id === "da40") {
       motion.equipment = +s.env.extraVents;
@@ -157,7 +208,7 @@ function aircraft(id) {
         edit("equip.fiki", "FIKI ice protection installed", undefined, "Equipment");
       if (system === "ice" && !s.equip.fiki) ui.note = "Not installed on this configuration";
     }
-    if (["overview", "engine", "electrical", "autopilot"].includes(system)) {
+    if (["overview", "engine", "electrical", id === "sr20" ? "avionics" : "autopilot"].includes(system)) {
       for (const name of presets[id] ?? [])
         action(name, labels[name], () => sim.dispatch({ type: "scenario", name }), "Start from");
     }
@@ -369,6 +420,7 @@ function aircraft(id) {
     read("Engine", s.eng.running ? "Running" : "Stopped");
     read("RPM", live.rpm);
     read("Flaps", live.flapAng, "°", 1);
+    if (id === "sr20") sr20Readings(system, s, live, read);
     if (system === "fuel" || system === "overview" || system === "engine") {
       read("Left fuel", s.fuel.qL, " gal", 1);
       read("Right fuel", s.fuel.qR, " gal", 1);
