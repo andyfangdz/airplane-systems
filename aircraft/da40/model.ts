@@ -1,3 +1,5 @@
+import { exchange } from "@/simulation/records";
+import { Operation, DiamondSupply, DiamondBuses, DiamondLoads, DiamondMeters } from "@/simulation/layout.generated";
 /**
  * DA40 XLS simulation model: discrete state, the pure electrical solver, engine/fuel helpers and the
  * G1000 annunciations. Sources: DA 40 AFM Doc. 6.01.01-E Rev. 8 (§7), Garmin AFMS 190-00492-10 Rev. 7
@@ -330,7 +332,7 @@ const LOAD = {
   field: 2.6,
 };
 /** Battery: 11 Ah lead-acid, 70 % available = 7.7 Ah (ELA). Emergency pack: 1 h 30 min (AFM 7.11). */
-const RECHARGE_AMPS = 6; // illustrative recharge current used by the ammeter and charge integrator
+export const RECHARGE_AMPS = 6; // illustrative recharge current used by the ammeter and charge integrator
 export const BAT_AH = 7.7,
   EMERG_MIN = 90;
 
@@ -355,26 +357,41 @@ export function solve(s: Sim, prev?: ElectricalMemory): Elec {
   const excited = prev ? prev.altOn : true;
   const e = s.elec,
     cb = (n: string) => !s.cb[n];
-  const batCharge = e.usedAh < BAT_AH;
-  const batOk = e.bat && !e.fail.bat && batCharge;
-  const bar = batOk || e.ext;
-  const essBat = bar && cb("BATT");
   const tie = cb("ESS TIE") && cb("MAIN TIE");
-  const mstrCb = cb("MSTR CNTRL");
-  // MAIN from the battery alone (tie relay closed unless ESS BUS ON has power to open it)
-  const mainBat = essBat && tie && !(e.essBus && mstrCb);
-  // field supply: MAIN live from the battery, or the alternator already online and feeding MAIN (self-excited)
-  const field = mainBat || (excited && cb("ALT"));
-  const altOn = s.eng.running && e.alt && !e.fail.alt && cb("ALT CONT") && cb("ALT PROT") && field;
-  const altFeed = altOn && cb("ALT");
-  const essAlt = altFeed && tie; // through the tie relay or the bypass diode
-  const essOn = essBat || essAlt;
-  const mstr = essOn && mstrCb;
-  const tieClosed = !(e.essBus && mstr);
-  const mainOn = altFeed || (essBat && tie && tieClosed);
-  const mainFromBat = mainOn && !altFeed;
-  // avionics relay coil: MSTR CNTRL on ESSENTIAL (AMM-E); the AFMS outcome with ESSENTIAL dead is kept (see above)
-  const avOn = mainOn && cb("AV BUSS") && e.avMaster && mstrCb;
+  const supply = {
+    capacity: BAT_AH,
+    usedAh: e.usedAh,
+    external: e.ext,
+    bat: e.bat,
+    batFail: e.fail.bat,
+    batBreaker: cb("BATT"),
+    tie,
+    essBus: e.essBus,
+    master: cb("MSTR CNTRL"),
+    excited,
+    enabled: s.eng.running && e.alt && !e.fail.alt && cb("ALT CONT") && cb("ALT PROT"),
+    altBreaker: cb("ALT"),
+    avionics: cb("AV BUSS") && e.avMaster,
+  } satisfies Record<(typeof DiamondSupply)[number], number | boolean>;
+  const buses = {
+    bar: false,
+    batOk: false,
+    batDead: false,
+    altOn: false,
+    altFeed: false,
+    essAlt: false,
+    essBat: false,
+    essOn: false,
+    mainOn: false,
+    avOn: false,
+    mstr: false,
+    tieClosed: false,
+    batCharging: false,
+  };
+  // Establish powered buses before resolving the switched load table.
+  exchange(Operation.networkDiamond, [[DiamondBuses, buses]], [[DiamondSupply, supply]]);
+  const { essOn, mainOn, avOn, ...sources } = buses;
+  const { altOn, bar } = sources;
   const pw = (bus: boolean, name: string) => bus && cb(name);
 
   // loads
@@ -435,50 +452,23 @@ export function solve(s: Sim, prev?: ElectricalMemory): Elec {
   add("main", cduFan, LOAD.fans / 2);
   add("main", avFan, LOAD.fans / 2);
   add("main", altOn, LOAD.field);
-  const load = ld.ess + ld.main + ld.av;
-
-  // battery state while it carries ESSENTIAL (and MAIN through the closed tie) without the alternator or external power
-  const onBattery = essBat && !essAlt && !e.ext;
-  const batLoad = onBattery ? ld.ess + (mainFromBat ? ld.main + ld.av : 0) : 0;
-  const endurance = batLoad > 0 ? ((BAT_AH - e.usedAh) / batLoad) * 60 : 0;
-  const batFrac = e.usedAh / BAT_AH;
-  const vBat = 24.8 - 2.6 * Math.min(batFrac, 1);
-  const vAlt = 28.0;
-  const r = (v: number) => Math.round(v * 10) / 10;
-  const ess = !essOn ? 0 : essAlt ? (tieClosed ? vAlt : vAlt - 0.7) : e.ext ? 28.0 : vBat;
-  const main = !mainOn ? 0 : altFeed ? vAlt : ess;
-  const av = avOn ? main : 0;
-  const batCharging = e.bat && !e.fail.bat && cb("BATT") && (essAlt || e.ext);
-  // AMPS: alternator output current (sensor on the ALT breaker cable) = the loads it carries + battery recharge
-  const altLoad = altFeed ? ld.main + ld.av + (essAlt ? ld.ess : 0) : 0;
-  const amps = altFeed ? altLoad + (batCharging && essAlt ? (e.usedAh > 0 ? RECHARGE_AMPS : 1.5) : 0) : 0;
-
+  const meters = { ess: 0, main: 0, av: 0, batFrac: 0, amps: 0, load: 0, endurance: 0, batLoad: 0 };
+  exchange(Operation.networkDiamond, [
+    [DiamondBuses, buses],
+    [DiamondSupply, supply],
+    [DiamondLoads, { ...ld, recharge: RECHARGE_AMPS }],
+    [DiamondMeters, meters],
+  ]);
   // starter: START 5 A (ESSENTIAL) → key START contact → START relay → starter fed straight from the relay-box bus bar
   const starterPwr = bar && essOn && cb("START");
   const starterOn = starterPwr && (s.eng.key === "START" || (s.eng.fail.starterStuck && s.eng.running));
 
   const emergDead = e.emergencyMinutes >= EMERG_MIN;
   return {
-    ess: r(ess),
-    main: r(main),
-    av: r(av),
-    bar,
-    batOk,
-    batDead: e.bat && !e.fail.bat && !batCharge,
-    altOn,
-    altFeed,
-    tieClosed,
-    mstr,
-    essBat,
+    ...meters,
+    ...sources,
+    volts: meters.ess,
     tieCb: tie,
-    essAlt,
-    batCharging,
-    batFrac: Math.min(batFrac, 1),
-    volts: r(ess),
-    amps: Math.round(amps),
-    load: r(load),
-    endurance: Math.round(endurance),
-    batLoad: r(batLoad),
     emergDead,
     pfd,
     mfd,

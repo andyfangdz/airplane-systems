@@ -3,34 +3,75 @@
  * Writes continuous values to `live`; only discrete changes go through the store.
  */
 import type { Sim, Elec } from "./model";
-import { clamp, lerp } from "@/lib/math";
 import {
   FLAP_DEG,
   OXY_RQD_MIN,
-  above12k5,
+  OXY_FT,
   expireIce,
   fuelAvail,
   live as presentationLive,
-  rpmTarget,
+  GOV_RPM,
   rpmWarning,
-  liftHeatGroundTime,
+  liftHeatDuty,
 } from "./model";
+import { exchange } from "@/simulation/records";
+import * as layout from "@/simulation/layout.generated";
 import type { SimulationContext } from "@/lib/simulation";
 
 export function stepModel(context: SimulationContext<Sim, Elec, typeof presentationLive>, dt: number) {
   const { store: sim, live } = context;
   const { s, E, update } = sim.getState();
   const g = s.eng;
-  // Illustrative door transit rate, formerly advanced by the canvas. The runtime owns this checkpointed pose.
-  for (const key of ["L", "R", "bag"] as const) {
-    const target = s.doors[key] === "open" ? 1 : 0;
-    live.doors[key] += Math.sign(target - live.doors[key]) * Math.min(Math.abs(target - live.doors[key]), dt * 1.8);
-  }
-  live.liftHeatGroundSec = liftHeatGroundTime(live.liftHeatGroundSec, s, E, dt);
-  live.icePhase = s.equip.fiki && s.ice.on ? (live.icePhase + dt) % 120 : 0;
-  // MAX and WINDSHLD run in `live`; the store changes only when one expires or display backup forces AUTO
-  live.iceMaxRun = s.ice.maxT > 0 ? live.iceMaxRun + dt : 0;
-  live.iceWsRun = s.ice.ws > 0 ? live.iceWsRun + dt : 0;
+  const out = { running: g.running, releaseKey: false };
+  const input = {
+    dt,
+    start: g.key === "START",
+    off: g.key === "OFF",
+    single: g.key === "L" || g.key === "R",
+    starterPwr: E.starterPwr,
+    mix: g.mix,
+    lever: g.lever,
+    flapsPwr: E.flapsPwr,
+    available: fuelAvail(s),
+    priming: false,
+    primeNeeded: 0,
+    chargeSeconds: 0,
+    turbo: true,
+    govFail: g.govFail,
+    govRpm: GOV_RPM,
+    target: FLAP_DEG[s.flaps.cmd],
+  } satisfies Record<(typeof layout.CirrusInput)[number], boolean | number>;
+  exchange(
+    layout.Operation.aircraftCirrus,
+    [
+      [layout.Cirrus, live],
+      [layout.CirrusStart, {}],
+      [layout.CirrusOutput, out],
+      [layout.CirrusTimers, live],
+      [layout.CirrusDoors, live.doors],
+      [layout.CirrusWarning, live.rpmHi],
+    ],
+    [
+      [layout.CirrusInput, input],
+      [
+        layout.CirrusExtra,
+        {
+          L: s.doors.L === "open",
+          R: s.doors.R === "open",
+          bag: s.doors.bag === "open",
+          groundHeat: s.stall.onGround && liftHeatDuty(s, E) > 0,
+          ice: s.equip.fiki && s.ice.on,
+          maxT: s.ice.maxT,
+          ws: s.ice.ws,
+          eisPwr: E.eisPwr,
+          stored: s.oxy.above12k5Min,
+          paFt: s.paFt,
+          caution: OXY_FT.rqdCaution,
+          required: OXY_RQD_MIN,
+        },
+      ],
+    ],
+  );
   const ice = expireIce(s.ice, live.iceMaxRun, live.iceWsRun);
   if (ice.maxT !== s.ice.maxT || ice.ws !== s.ice.ws || (s.avx.backup && s.ice.sel !== "AUTO"))
     update((d) => {
@@ -39,79 +80,21 @@ export function stepModel(context: SimulationContext<Sim, Elec, typeof presentat
     });
 
   // ignition key START is spring-loaded: cranks while held, then returns to BOTH
-  if (g.key === "START") {
-    live.startTimer -= dt;
-    if (E.starterPwr && !g.running) {
-      live.crankT += dt;
-      if (live.crankT > 1.3 && fuelAvail(s) && g.mix > 0.05)
-        update((d) => {
-          d.eng.running = true;
-        });
-    }
-    if (live.startTimer <= 0) {
-      live.crankT = 0;
-      update((d) => {
-        d.eng.key = "BOTH";
-      });
-    }
-  }
-  const cur = sim.getState().s;
-  if (cur.eng.running && (cur.eng.key === "OFF" || cur.eng.mix <= 0.05))
+  if (g.running !== out.running)
     update((d) => {
-      d.eng.running = false;
+      d.eng.running = out.running;
     });
-  if (cur.eng.running && !fuelAvail(cur)) {
-    live.starve += dt;
-    if (live.starve > 3) {
-      live.starve = 0;
-      update((d) => {
-        d.eng.running = false;
-      });
-    }
-  } else live.starve = 0;
-
-  // RPM: 2,500 from the governing range to full power; no propeller control (rpmTarget)
-  const now = sim.getState();
-  const target = rpmTarget(now.s, now.E.starterPwr);
-  live.rpm = lerp(live.rpm, target, clamp(dt * (target > live.rpm ? 2.2 : 1.1), 0, 1));
-  if (live.rpm < 3) live.rpm = 0;
-
-  // RPM warning timers (AMM 77-10), run by the Engine Airframe Unit only while ENGINE INSTR powers it;
-  // the store only hears about a change
-  const hi = live.rpmHi,
-    eau = now.E.eisPwr;
-  hi.t2560 = eau && live.rpm > 2560 ? hi.t2560 + dt : 0;
-  hi.t2580 = eau && live.rpm > 2580 ? hi.t2580 + dt : 0;
-  const warn = rpmWarning(hi.t2560, hi.t2580);
-  if (warn !== now.s.eng.rpmWarn)
+  if (out.releaseKey)
+    update((d) => {
+      d.eng.key = "BOTH";
+    });
+  const warn = rpmWarning(live.rpmHi.t2560, live.rpmHi.t2580);
+  if (warn !== s.eng.rpmWarn)
     update((d) => {
       d.eng.rpmWarn = warn;
     });
-
-  // Illustrative flap motor rate (~4°/s, unsourced); only with FLAPS power.
-  const tgt = FLAP_DEG[now.s.flaps.cmd];
-  if (now.E.flapsPwr && live.flapAng !== tgt)
-    live.flapAng += Math.sign(tgt - live.flapAng) * Math.min(Math.abs(tgt - live.flapAng), 4 * dt);
-
-  // time above 12,500 ft (OXYGEN RQD caution, POH 3A-24): counted in `live` and written to the store at each whole minute,
-  // on the first tick past 30 min (so the caution shows then, not a minute later) and on reset; a slider or scenario that
-  // sets the store value restarts the count from there
-  const stored = now.s.oxy.above12k5Min;
-  if (stored !== live.above12k5Written) live.above12k5Min = live.above12k5Written = stored;
-  const was = live.above12k5Min,
-    min = above12k5(was, now.s.paFt, dt);
-  live.above12k5Min = min;
-  const crossed = Math.floor(min) !== Math.floor(was) || (was <= OXY_RQD_MIN && min > OXY_RQD_MIN);
-  if (min !== stored && (crossed || min === 0)) {
-    live.above12k5Written = min;
+  if (live.above12k5Written !== s.oxy.above12k5Min)
     update((d) => {
-      d.oxy.above12k5Min = min;
+      d.oxy.above12k5Min = live.above12k5Written;
     });
-  }
-
-  // CAPS clock
-  if (live.capsPlaying) {
-    live.capsT = Math.min(16, live.capsT + dt);
-    if (live.capsT >= 16) live.capsPlaying = false;
-  }
 }

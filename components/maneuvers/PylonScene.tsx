@@ -41,7 +41,7 @@ const tail = surfaceOutline([
   [-0.19, 0.39],
 ]);
 
-function Trainer() {
+export function Trainer() {
   return (
     <group>
       <mesh scale={[0.084, 0.09, 0.42]}>
@@ -71,7 +71,7 @@ function Trainer() {
 }
 
 const FIELD_COLORS = ["#a3ae7b", "#bdaf7d", "#9dab79", "#acb68a", "#c0b38a", "#95a77f"];
-function Farmland() {
+export function Farmland() {
   return (
     <group>
       <mesh position={[0, -0.1, 0]}>
@@ -131,7 +131,7 @@ function MapLabel({ text, position, active = false }: { text: string; position: 
   );
 }
 
-function Pylon({ x, active }: { x: number; active: boolean }) {
+export function Pylon({ x, active, label = true }: { x: number; active: boolean; label?: boolean }) {
   return (
     <group position={[x, 0, 0]}>
       <mesh position={[0, 0.11, 0]}>
@@ -146,7 +146,7 @@ function Pylon({ x, active }: { x: number; active: boolean }) {
         <ringGeometry args={[0.15, 0.19, 36]} />
         <meshBasicMaterial color={active ? SIGHTLINE : "#405849"} />
       </mesh>
-      <MapLabel text={x < 0 ? "Pylon A" : "Pylon B"} position={[0, 0, 0.23]} active={active} />
+      {label && <MapLabel text={x < 0 ? "Pylon A" : "Pylon B"} position={[0, 0, 0.23]} active={active} />}
     </group>
   );
 }

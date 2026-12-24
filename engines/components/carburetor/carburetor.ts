@@ -1,3 +1,5 @@
+import { exchange } from "@/simulation/records";
+import { Operation, Primer as PrimerLayout } from "@/simulation/layout.generated";
 /**
  * The float carburetor on its own: a Marvel-Schebler MA-4-5 on a running Lycoming O-360-A1D. The engine is the
  * O-360's own simulation (`engines/model/`, calibrated to the OM); this file reads the carburetor's side of it each
@@ -131,7 +133,6 @@ export const PRIMER_IDLE: Primer = { t: -1, queued: 0, knob: 0, discharging: fal
 
 /** Pull out, hold, push in, seconds (display). */
 const STROKE = { out: 0.5, hold: 0.25, push: 0.9 } as const;
-const STROKE_S = STROKE.out + STROKE.hold + STROKE.push;
 
 /** Ask for one more stroke. */
 export const primerStroke = (p: Primer): Primer => (p.t < 0 ? { ...p, t: 0 } : { ...p, queued: p.queued + 1 });
@@ -142,17 +143,10 @@ export const primerStroke = (p: Primer): Primer => (p.t < 0 ? { ...p, t: 0 } : {
  */
 export function primerStep(p: Primer, dt: number): { primer: Primer; fire: boolean } {
   if (p.t < 0 || !(dt > 0)) return { primer: p, fire: false };
-  const pushAt = STROKE.out + STROKE.hold;
-  let t = p.t + dt,
-    queued = p.queued;
-  const fire = p.t < pushAt && t >= pushAt;
-  if (t >= STROKE_S) {
-    t = queued > 0 ? 0 : -1;
-    queued = Math.max(0, queued - 1);
-  }
-  const knob =
-    t < 0 ? 0 : t < STROKE.out ? t / STROKE.out : t < pushAt ? 1 : Math.max(0, 1 - (t - pushAt) / STROKE.push);
-  return { primer: { t, queued, knob, discharging: t >= pushAt }, fire };
+  const data = { ...p, ...STROKE, dt, fire: false };
+  exchange(Operation.componentsPrimer, [[PrimerLayout, data]]);
+  const { t, queued, knob, discharging, fire } = data;
+  return { primer: { t, queued, knob, discharging }, fire };
 }
 
 /** Advance the primer and, as each stroke's plunger starts in, put its fuel into the engine's cylinders. */

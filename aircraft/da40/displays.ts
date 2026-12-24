@@ -52,10 +52,10 @@ export const STBY_SPEEDS: SpeedBands = { white: [49, 91], green: [52, 129], yell
 type Band = GaugeBand;
 
 /** EIS strip items, top to bottom (CRG p. 6). Values are null (red X) when the GEA 71 or both GIAs are lost. */
-export function eisGauges(s: Sim, E: Elec): Gauge[] {
+export function eisGauges(s: Sim, E: Elec, sample = live): Gauge[] {
   const ok = engineDataAvailable(E);
   const v = (x: number) => (ok ? x : null);
-  const rpm = Math.round(live.rpm / 10) * 10;
+  const rpm = Math.round(sample.rpm / 10) * 10;
   const g = (
     key: string,
     label: string,
@@ -87,11 +87,11 @@ export function eisGauges(s: Sim, E: Elec): Gauge[] {
     [3, 16, "green"],
     [19, 24, "green"],
   ];
-  const qL = ok ? live.gaugeL : null,
-    qR = ok ? live.gaugeR : null;
+  const qL = ok ? sample.gaugeL : null,
+    qR = ok ? sample.gaugeR : null;
   const qAlert = qL == null || qR == null ? null : bandAlert(Math.min(qL, qR), fuelBands);
   return [
-    g("map", "MAN IN", "dial", 10, 31, [[13, 30, "green"]], v(live.map), f1),
+    g("map", "MAN IN", "dial", 10, 31, [[13, 30, "green"]], v(sample.map), f1),
     // RPM legend only turns red/flashes above 2,780 (AFMS Note 3)
     g(
       "rpm",
@@ -117,7 +117,7 @@ export function eisGauges(s: Sim, E: Elec): Gauge[] {
         [1, 20, "green"],
         [20, 25, "red"],
       ],
-      fuelFlowAvailable(s, E) ? live.ff : null,
+      fuelFlowAvailable(s, E) ? sample.ff : null,
       f1,
       undefined,
       "GPH",
@@ -133,9 +133,9 @@ export function eisGauges(s: Sim, E: Elec): Gauge[] {
         [FUEL_PRESSURE.low, FUEL_PRESSURE.high, "green"],
         [FUEL_PRESSURE.high, 40, "red"],
       ],
-      v(live.fuelP),
+      v(sample.fuelP),
       f0,
-      ok && fuelPressureState(live.fuelP) !== "normal" ? "warning" : null,
+      ok && fuelPressureState(sample.fuelP) !== "normal" ? "warning" : null,
       "PSI",
     ),
     g(
@@ -149,7 +149,7 @@ export function eisGauges(s: Sim, E: Elec): Gauge[] {
         [475, 500, "yellow"],
         [500, 525, "red"],
       ],
-      v(live.cht),
+      v(sample.cht),
       f0,
       undefined,
       "°F",
@@ -165,7 +165,7 @@ export function eisGauges(s: Sim, E: Elec): Gauge[] {
         [230, 245, "yellow"],
         [245, 260, "red"],
       ],
-      v(live.oilT),
+      v(sample.oilT),
       f0,
       undefined,
       "°F",
@@ -183,7 +183,7 @@ export function eisGauges(s: Sim, E: Elec): Gauge[] {
         [95, 97, "yellow"],
         [97, 115, "red"],
       ],
-      v(live.oilP),
+      v(sample.oilP),
       f0,
       undefined,
       "PSI",
@@ -244,8 +244,8 @@ export function indicated(s: Sim, fs: FlightState) {
 }
 
 /** PFD data from the flight state, annunciations and AFCS status. */
-export function pfdData(s: Sim, E: Elec): PfdData {
-  const fs = live.fs;
+export function pfdData(s: Sim, E: Elec, sample = live): PfdData {
+  const fs = sample.fs;
   const f = flightData(fs, {
     ...indicated(s, fs),
     time: clock(),
@@ -257,11 +257,23 @@ export function pfdData(s: Sim, E: Elec): PfdData {
     nav2: E.gia2 ? ["117.40", "110.30"] : ["----", "----"],
     ...(fs.onGround ? { gs: 0, ias: 0, tas: 0 } : {}),
   });
-  return { f, speeds: SPEEDS, alerts: annunciations(s, E), afcs: gfc700Annunc(live.afcs, fs, AFCS_CFG), t: fs.t };
+  return {
+    f,
+    speeds: SPEEDS,
+    alerts: annunciations(s, E, sample),
+    afcs: gfc700Annunc(sample.afcs, fs, AFCS_CFG),
+    t: fs.t,
+  };
 }
 
-export function mfdData(s: Sim, E: Elec, reversion: boolean): MfdData {
-  return { ...pfdData(s, E), eis: eisGauges(s, E), eisTitle: "ENGINE", reversion, page: "MAP - NAVIGATION MAP" };
+export function mfdData(s: Sim, E: Elec, reversion: boolean, sample = live): MfdData {
+  return {
+    ...pfdData(s, E, sample),
+    eis: eisGauges(s, E, sample),
+    eisTitle: "ENGINE",
+    reversion,
+    page: "MAP - NAVIGATION MAP",
+  };
 }
 
 export function drawPfdScreen(ctx: CanvasRenderingContext2D, W: number, H: number, s: Sim, E: Elec) {

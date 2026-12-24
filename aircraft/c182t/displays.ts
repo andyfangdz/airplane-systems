@@ -43,9 +43,9 @@ const clock = (t: number) => {
   const s = Math.floor(14 * 3600 + 5 * 60 + t);
   return [Math.floor(s / 3600) % 24, Math.floor(s / 60) % 60, s % 60].map((v) => String(v).padStart(2, "0")).join(":");
 };
-function data(s: Sim, E: Elec): FlightData {
-  const fs = live.fs,
-    ind = indicated(s, fs);
+function data(s: Sim, E: Elec, sample: typeof live): FlightData {
+  const fs = sample.fs,
+    ind = indicated(s, fs, sample);
   const dash: [string, string] = ["------", "------"];
   return flightData(
     { ...fs, ias: ind.ias, alt: ind.alt, vs: ind.vs },
@@ -68,13 +68,13 @@ const f0 = (x: number) => String(Math.round(x)),
  * ENGINE: MAN IN, RPM, FFLOW, OIL PRES, OIL TEMP, CHT and EGT (pointers carry the hottest cylinder), FUEL QTY, ELECTRICAL — no VAC.
  * SYSTEM: MAN IN, RPM, OIL PSI, OIL °F, ENG HRS, VAC, FUEL CALC (FFLOW GPH, GAL USED, GAL REM), FUEL QTY, ELECTRICAL.
  */
-export function eisGauges(s: Sim, E: Elec): Gauge[] {
+export function eisGauges(s: Sim, E: Elec, sample = live): Gauge[] {
   const ok = E.gea,
     v = (x: number) => (ok ? x : null);
   const iL = fuelInd(s.fuel.qL),
     iR = fuelInd(s.fuel.qR);
   const fuelAlert = iL <= 0.05 || iR <= 0.05 ? "warning" : s.ann.lowFuelL || s.ann.lowFuelR ? "caution" : null;
-  const rpm = Math.round(live.rpm / 10) * 10;
+  const rpm = Math.round(sample.rpm / 10) * 10;
   const top: Gauge[] = [
     // MAN IN green 15–23 (POH 2-6); the white arcs 10–15 and 23–35 are from the 2007 edition only (GFC 7-31)
     {
@@ -89,7 +89,7 @@ export function eisGauges(s: Sim, E: Elec): Gauge[] {
         [15, 23, "green"],
         [23, 35, "white"],
       ],
-      value: v(live.map),
+      value: v(sample.map),
       fmt: f1,
     },
     // RPM pointer, value and label turn red and flash at 2,472 RPM or more (POH 7-29)
@@ -109,9 +109,9 @@ export function eisGauges(s: Sim, E: Elec): Gauge[] {
       alert: rpm >= 2472 ? "warning" : null,
     },
   ];
-  const oilPAlert = ok && (live.oilP <= 20 || live.oilP >= 115) ? "warning" : null,
-    oilTAlert = live.oilT >= 245 ? "warning" : null,
-    chtAlert = live.cht >= 500 ? "warning" : null;
+  const oilPAlert = ok && (sample.oilP <= 20 || sample.oilP >= 115) ? "warning" : null,
+    oilTAlert = sample.oilT >= 245 ? "warning" : null,
+    chtAlert = sample.cht >= 500 ? "warning" : null;
   const fuel: Gauge = {
     key: "fuel",
     label: "FUEL QTY GAL",
@@ -130,7 +130,7 @@ export function eisGauges(s: Sim, E: Elec): Gauge[] {
   const elec = nav3ElecGauges({ ...E, mBus: ok ? E.mBus : null, eBus: ok ? E.eBus : null });
   // an exceedance starting on SYSTEM switches the page back to ENGINE (tick.ts, POH 7-29 – 7-33): the page and its title stay in step
   if (s.avx.eisPage === "SYSTEM") {
-    const rem = Math.max(0, live.galStart - live.galUsed);
+    const rem = Math.max(0, sample.galStart - sample.galUsed);
     return [
       ...top,
       {
@@ -139,7 +139,7 @@ export function eisGauges(s: Sim, E: Elec): Gauge[] {
         style: "text",
         min: 0,
         max: 120,
-        value: v(live.oilP),
+        value: v(sample.oilP),
         fmt: f0,
         alert: oilPAlert,
       },
@@ -149,7 +149,7 @@ export function eisGauges(s: Sim, E: Elec): Gauge[] {
         style: "text",
         min: 75,
         max: 250,
-        value: v(live.oilT),
+        value: v(sample.oilT),
         fmt: f0,
         alert: oilTAlert,
       },
@@ -159,8 +159,8 @@ export function eisGauges(s: Sim, E: Elec): Gauge[] {
         style: "text",
         min: 0,
         max: 1,
-        value: v(live.engHrs),
-        text: ok ? live.engHrs.toFixed(1) : undefined,
+        value: v(sample.engHrs),
+        text: ok ? sample.engHrs.toFixed(1) : undefined,
       },
       {
         key: "vac",
@@ -170,11 +170,11 @@ export function eisGauges(s: Sim, E: Elec): Gauge[] {
         min: 3,
         max: 7,
         bands: [[4.5, 5.5, "green"]],
-        value: v(Math.max(3, live.vac)),
+        value: v(Math.max(3, sample.vac)),
       },
       { key: "calc", label: "FUEL CALC", style: "head", min: 0, max: 1, value: 0 },
-      { key: "ffs", label: "FFLOW GPH", style: "text", min: 0, max: 22, value: v(live.ff), fmt: f1 },
-      { key: "used", label: "GAL USED", style: "text", min: 0, max: 99, value: v(live.galUsed), fmt: f1 },
+      { key: "ffs", label: "FFLOW GPH", style: "text", min: 0, max: 22, value: v(sample.ff), fmt: f1 },
+      { key: "used", label: "GAL USED", style: "text", min: 0, max: 99, value: v(sample.galUsed), fmt: f1 },
       { key: "rem", label: "GAL REM", style: "text", min: 0, max: 99, value: v(rem), fmt: f0 },
       fuel,
       ...elec,
@@ -190,7 +190,7 @@ export function eisGauges(s: Sim, E: Elec): Gauge[] {
       min: 0,
       max: 22,
       bands: [[0, 15, "green"]],
-      value: v(live.ff),
+      value: v(sample.ff),
       fmt: f1,
     },
     {
@@ -205,7 +205,7 @@ export function eisGauges(s: Sim, E: Elec): Gauge[] {
         [50, 90, "green"],
         [115, 120, "red"],
       ],
-      value: v(live.oilP),
+      value: v(sample.oilP),
       alert: oilPAlert,
     },
     {
@@ -219,7 +219,7 @@ export function eisGauges(s: Sim, E: Elec): Gauge[] {
         [100, 245, "green"],
         [245, 250, "red"],
       ],
-      value: v(live.oilT),
+      value: v(sample.oilT),
       alert: oilTAlert,
     },
     {
@@ -230,9 +230,9 @@ export function eisGauges(s: Sim, E: Elec): Gauge[] {
       min: 100,
       max: 500,
       bands: [[200, 500, "green"]],
-      value: v(Math.max(100, live.cht)),
+      value: v(Math.max(100, sample.cht)),
       alert: chtAlert,
-      ptrLabel: String(live.hotCyl),
+      ptrLabel: String(sample.hotCyl),
     },
     {
       key: "egt",
@@ -241,8 +241,8 @@ export function eisGauges(s: Sim, E: Elec): Gauge[] {
       compact: true,
       min: 1100,
       max: 1500,
-      value: v(Math.min(1500, Math.max(1100, live.egt))),
-      ptrLabel: String(live.hotCyl),
+      value: v(Math.min(1500, Math.max(1100, sample.egt))),
+      ptrLabel: String(sample.hotCyl),
     },
     fuel,
     ...elec,
@@ -250,20 +250,20 @@ export function eisGauges(s: Sim, E: Elec): Gauge[] {
 }
 
 /** The PFD's red PITCH TRIM box (KAP 140 trim fault or self-test lamp check; WARN breaker power). */
-const pitchTrim = (E: Elec) => (E.warnPwr ? kap140Pfd(live.kap, live.fs.t) : null);
-function pfdData(s: Sim, E: Elec): PfdData {
+const pitchTrim = (E: Elec, sample: typeof live) => (E.warnPwr ? kap140Pfd(sample.kap, sample.fs.t) : null);
+function pfdData(s: Sim, E: Elec, sample = live): PfdData {
   return {
-    f: data(s, E),
+    f: data(s, E, sample),
     speeds: SPEEDS,
-    alerts: annunciations(s, E, false),
+    alerts: annunciations(s, E, false, sample),
     afcs: null,
-    pitchTrim: pitchTrim(E),
-    t: live.fs.t,
+    pitchTrim: pitchTrim(E, sample),
+    t: sample.fs.t,
   };
 }
-const mfdData = (s: Sim, E: Elec, reversion: boolean): MfdData => ({
-  ...pfdData(s, E),
-  eis: eisGauges(s, E),
+export const mfdData = (s: Sim, E: Elec, reversion: boolean, sample = live): MfdData => ({
+  ...pfdData(s, E, sample),
+  eis: eisGauges(s, E, sample),
   eisTitle: s.avx.eisPage === "SYSTEM" ? "SYSTEM" : "ENGINE",
   reversion,
 });

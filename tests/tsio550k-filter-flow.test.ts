@@ -1,15 +1,14 @@
 // vitest: isolate
 /** Automatic alternate air under induction failures (POH 3-27, 3A-11, 7-37). */
-import { afterEach, expect, test, vi } from "vitest";
+import { expect, test } from "vitest";
 import { TSIO550K as K } from "@/engines/tsio550k/spec";
 import { noFailures, step } from "@/engines/model/engine";
-import { LB_KG } from "@/engines/model/atmosphere";
+import { inductionCal } from "@/engines/model/induction";
+import { LB_KG, atmosphere, ramPressure } from "@/engines/model/atmosphere";
 import { limitFlags } from "@/engines/model/alerts";
 import { scenarioById } from "@/engines/model/scenarios";
 import * as turbo from "@/engines/model/turbo";
 import { createEngineSimulation, replaceState } from "@/components/engine/store";
-
-afterEach(() => vi.restoreAllMocks());
 
 test.each(["induction", "intercooler"])(
   "a blocked filter with an %s leak opens alternate air without chatter (POH 3A-11)",
@@ -35,17 +34,27 @@ test("the next filter balance includes relief and deck leakage (AMM 71-60)", () 
   f.filter = true;
   f.inductionLeak = true;
   x.s.deckInHg = 42;
-  const relief = vi.spyOn(turbo, "reliefFlow"),
-    power = vi.spyOn(turbo, "equilibriumPR"),
-    filter = vi.spyOn(turbo, "filterOutletInHg");
+  const air = atmosphere(x.env.altFt, x.env.isaDevC);
+  const relief = turbo.reliefFlow(K.turbo!, 42, x.s.matC! + 273.15, air.p);
   step(K, x.s, x.c, x.env, f, 0.001);
-  expect(relief.mock.results[0].value).toBeGreaterThan(0);
-  expect(x.s.deckLossKgS).toBeGreaterThan(relief.mock.results[0].value);
-  const flow = (x.s.air * LB_KG) / 3600 + x.s.deckLossKgS!;
-  filter.mockClear();
-  step(K, x.s, x.c, x.env, f, 0.001);
-  expect(filter.mock.calls[0][3]).toBe(flow);
-  expect(power.mock.calls.length).toBeGreaterThan(0);
+  expect(relief).toBeGreaterThan(0);
+  expect(x.s.reliefOpen).toBe(true);
+  expect(x.s.deckLossKgS).toBeGreaterThan(relief);
+  // Isolate the filter pressure by holding the alternate door shut. The
+  // partial restriction keeps this test away from the choked-flow plateau.
+  const spec = { ...K, induction: { ...K.induction!, filterBlockedArea: 0.65, doorOpenInH2O: Infinity } };
+  const ram = ramPressure(air.p, air.t, x.env.tasKt, spec.induction.ramEta ?? 0.7);
+  const outlet = (loss: number) =>
+    turbo.filterOutletInHg(
+      spec.induction.filterBlockedArea * inductionCal(spec).cdAFull,
+      ram,
+      air.t + 273.15,
+      (x.s.air * LB_KG) / 3600 + loss,
+    );
+  const expected = outlet(x.s.deckLossKgS!);
+  expect(expected).toBeLessThan(outlet(0));
+  step(spec, x.s, x.c, x.env, f, 0.001);
+  expect(x.s.inletInHg).toBeCloseTo(expected, 10);
 });
 
 test("saved filter-flow history survives restore and fork, while legacy and cold replacement clear it", () => {

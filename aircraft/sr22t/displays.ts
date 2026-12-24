@@ -9,7 +9,7 @@
 import { type Comparator, type FlightData, type Gauge, type PfdData, type SpeedBands } from "@/lib/avionics/g1000";
 import { f0, f1, gauge, sgn, type GaugeBand } from "@/lib/avionics/g1000/gauges";
 import { drawMd302 } from "@/lib/avionics/md302";
-import { cruiseFlight, perspectiveScreens, pw } from "../cirrus/displays";
+import { cruiseFlight, perspectiveData, perspectiveScreen, pw } from "../cirrus/displays";
 import { clamp } from "@/lib/math";
 import { altAirOpen, casMessages, live, MAP_FULL, mapInHg, type Elec, type Sim } from "./model";
 
@@ -89,7 +89,7 @@ const TAS = 156,
   BARO = 29.92;
 
 /** Under the CAPS canopy the airspeed shows dashes. */
-const ias = () => (live.capsT >= 0 ? 0 : IAS);
+const ias = (sample = live) => (sample.capsT >= 0 ? 0 : IAS);
 
 /** Which ADAHRS feeds the PFD: 1 or 2, or null with none valid. */
 export type AdahrsSide = 1 | 2 | null;
@@ -139,10 +139,10 @@ export function adahrsAnnunciations(E: Elec): { comparators: Comparator[]; rever
   return { comparators, reversionary };
 }
 
-function flight(s: Sim, E: Elec): FlightData {
+function flight(s: Sim, E: Elec, sample: typeof live): FlightData {
   const src = adahrsSources(E);
   return cruiseFlight(s, E, {
-    ias: ias(),
+    ias: ias(sample),
     tas: TAS,
     alt: s.paFt,
     hdg: HDG,
@@ -167,11 +167,11 @@ export const pctPower = (s: Sim, E: Elec, rpm = live.rpm) => {
 };
 
 // No AFCS status: the model has no autopilot sim, and with the flight director off the Perspective+ AFCS row is blank (PG Fig 2-1).
-export const pfdData = (s: Sim, E: Elec): PfdData => ({
-  f: flight(s, E),
+export const pfdData = (s: Sim, E: Elec, sample = live): PfdData => ({
+  f: flight(s, E, sample),
   speeds: pfdSpeeds(s.paFt),
   alerts: casMessages(s, E),
-  pctPower: pctPower(s, E),
+  pctPower: pctPower(s, E, sample.rpm),
   style: "perspective",
   ...adahrsAnnunciations(E),
 });
@@ -184,10 +184,10 @@ export const pfdData = (s: Sim, E: Elec): PfdData => ({
  * the ENGINE page, not the strip (POH 7-53), so they aren't drawn here (the Electrical panel shows them). Everything comes
  * through the Engine Airframe Unit (POH 7-33, 7-42, 7-53), so every item shows a red X when it loses ENGINE INSTR power.
  */
-export function eisGauges(s: Sim, E: Elec): Gauge[] {
+export function eisGauges(s: Sim, E: Elec, sample = live): Gauge[] {
   const ok = E.eisPwr,
     v = (x: number) => (ok ? x : null);
-  const rpm = Math.round(live.rpm / 10) * 10;
+  const rpm = Math.round(sample.rpm / 10) * 10;
   // Float sensors: FUEL QTY on MAIN BUS 1; red 0, yellow 0–14, green 14–46 gal
   // (POH 13772-007 2-10, 7-43). Each pointer takes its band's colour; fuel flow beside it.
   const fq = ok && pw(s, E, "main1", "FUEL QTY");
@@ -197,7 +197,7 @@ export function eisGauges(s: Sim, E: Elec): Gauge[] {
   const ff = s.eng.running ? fullRich * s.eng.mix : 0;
   // POH 7-44: expanded green arc at ≤30.5 in.Hg. The model uses >30.5 across
   // the text's 30.5 / 30.6 gap; the narrow ±1 GPH band is illustrative.
-  const narrow = mapInHg(s, live.rpm) > 30.5;
+  const narrow = mapInHg(s, sample.rpm) > 30.5;
   const ffBands: GaugeBand[] = [[narrow ? fullRich - 1 : 10, narrow ? fullRich + 1 : fullRich, "green"]];
   const fuel: Gauge = {
     key: "fuel",
@@ -214,7 +214,7 @@ export function eisGauges(s: Sim, E: Elec): Gauge[] {
     value2: fq ? s.fuel.qR : null,
     side: gauge("ff", "FFlow GPH", "bar", 0, 45, ffBands, v(ff), f1),
   };
-  const pct = pctPower(s, E);
+  const pct = pctPower(s, E, sample.rpm);
   return [
     gauge("pwr", "% Pwr", "dial", 0, 100, [[0, 100, "green"]], pct == null ? null : Math.round(pct), f0),
     // RPM: 0–3000, green 500–2550, red above 2550 (POH 2-9); the readout turns red with the RPM warning (POH 3-32;
@@ -247,7 +247,7 @@ export function eisGauges(s: Sim, E: Elec): Gauge[] {
         [36.5, 37.5, "yellow"],
         [37.5, 40, "red"],
       ],
-      v(mapInHg(s, live.rpm)),
+      v(mapInHg(s, sample.rpm)),
       f1,
     ),
     fuel,
@@ -282,7 +282,9 @@ export function eisGauges(s: Sim, E: Elec): Gauge[] {
 }
 
 export { mfdReversion, pfdReversion } from "../cirrus/displays";
-export const { drawPfdScreen, drawMfdScreen } = perspectiveScreens(pfdData, eisGauges);
+export const mfdData = perspectiveData(pfdData, eisGauges);
+export const drawPfdScreen = /* @__PURE__ */ perspectiveScreen(mfdData, pfdData);
+export const drawMfdScreen = /* @__PURE__ */ perspectiveScreen(mfdData);
 
 /**
  * MD302 standby (lib/avionics/md302.ts): attitude follows the yokes, airspeed the fixed cruise IAS, altitude s.paFt and

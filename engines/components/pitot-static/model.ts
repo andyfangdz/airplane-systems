@@ -1,3 +1,6 @@
+import * as layout from "@/simulation/layout.generated";
+import { pack, unpack } from "@/simulation/records";
+import { invoke } from "@/simulation/wasm";
 /**
  * The pitot-static system as pure functions of the spec and a mutable state.
  *
@@ -479,32 +482,7 @@ export function initialState(spec: PitotStaticSpec, i: Inputs = defaultInputs())
  * steady flight first and fails parts after.
  */
 export function settle(spec: PitotStaticSpec, s: PSState, i: Inputs) {
-  const src = sources(spec, s.h, s.kcas, i);
-  record(s, src);
-  const healthy = noFailures();
-  const n = network(spec, s, src, { ...i, failures: healthy }, 0);
-  s.pitot = n.pitotSteady;
-  s.stat = n.staticSteady;
-  s.vsiCase = s.stat;
-  readInstruments(spec, s, i, 0);
-}
-
-// ---------------------------------------------------------------- the network
-
-interface Link {
-  g: number;
-  p: number;
-}
-
-/** Implicit update of a volume (capacity 1) open to sources through conductances g (1/s); returns its new pressure. */
-function relax(p: number, links: Link[], dt: number) {
-  let gs = 0,
-    gp = 0;
-  for (const l of links) {
-    gs += l.g;
-    gp += l.g * l.p;
-  }
-  return (p + dt * gp) / (1 + dt * gs);
+  advance(spec, s, i, 0, 1);
 }
 
 /** Static-line conductance with water in it: sloshing between `min` and `max` (intermittent), none once frozen. */
@@ -515,70 +493,78 @@ export function waterFactor(spec: PitotStaticSpec, t: number, ice: number) {
   return (w.min + (w.max - w.min) * slosh) * (1 - ice);
 }
 
-/** The conductances open on the pitot side, the static side and the VSI case, and their steady pressures. */
-function network(spec: PitotStaticSpec, s: PSState, src: Sources, i: Inputs, t: number) {
+// Pressure volumes, trapped air, ice, faults, test-set motion and instrument lag
+// are stepped together. Only chart sampling and object identity live here.
+function advance(spec: PitotStaticSpec, s: PSState, i: Inputs, dt: number, count: number) {
   const m = spec.model,
-    f = i.failures;
-  const gRam = 1 / m.tauRam,
-    gDrain = gRam * m.drainRatio;
-  const test = i.mode === "test";
-  // ---- pitot side: ram inlet to total pressure, drain hole to outside air; on the ramp, the test set's adapter
-  const ramOpen = f.ram ? 0 : (1 - s.iceRam) ** 2;
-  const drainOpen = f.drain ? 0 : (1 - s.iceDrain) ** 2;
-  const testOpen = test && !i.test.sealed;
-  const pTestStatic = pressureAt(pressureAltitude(src.air.p) + s.testAlt);
-  const pTestPitot = pTestStatic + qcFromCas(s.testKt);
-  const pitot: Record<"ram" | "drain" | "pitotLeak" | "testPitot", Link> = {
-    ram: { g: test ? 0 : gRam * ramOpen, p: src.pt },
-    drain: { g: test ? 0 : gDrain * drainOpen, p: src.local },
-    pitotLeak: { g: f.pitotLeak ? 1 / m.pitotLeakTau : 0, p: src.cabin },
-    // the adapter seals over the whole head: its pressure gets in through whichever holes are open
-    testPitot: { g: testOpen ? (ramOpen + m.drainRatio * drainOpen) / m.testSet.tau : 0, p: pTestPitot },
-  };
-  // ---- static side: the port(s) through the line (water in it), or the cabin through the ALT STATIC AIR selector
-  const water = f.water ? waterFactor(spec, t, s.waterIce) : 1;
-  const ext = i.cockpit.altStatic ? 0 : water / m.tauPort;
-  const paired = i.ports === "paired";
-  const gPort = paired ? ext / 2 : ext;
-  // the G1000 has no mechanical VSI on the static line
-  const sixPack = i.avionics === "six-pack";
-  const gV = sixPack ? m.vsiCase / m.tauVsi : 0;
-  // on the ramp the test set's adapters seal over the port (both of a pair): it reaches the line through open ports
-  const reach = (paired ? (f.portL ? 0 : 0.5) + (f.portR ? 0 : 0.5) : f.portL ? 0 : 1) * water;
-  const stat: Record<"portL" | "portR" | "alt" | "leak" | "testStatic", Link> = {
-    portL: { g: test || f.portL ? 0 : gPort, p: src.portL },
-    portR: { g: test || !paired || f.portR ? 0 : gPort, p: src.portR },
-    alt: { g: i.cockpit.altStatic ? 1 / m.tauAlt : 0, p: src.cabin },
-    leak: { g: f.leak === "none" ? 0 : 1 / m.leakTau[f.leak], p: src.cabin },
-    testStatic: { g: testOpen && !i.cockpit.altStatic ? reach / m.testSet.tau : 0, p: pTestStatic },
-  };
-  const steady = (links: Link[], fallback: number) => {
-    let gs = 0,
-      gp = 0;
-    for (const l of links) {
-      gs += l.g;
-      gp += l.g * l.p;
+    f = dt ? i.failures : noFailures();
+  const normal = spec.poh.normal[i.controls.flaps],
+    alt = spec.poh.alternate[i.controls.flaps];
+  const n = layout.Pitot.length + layout.AirData.length + layout.Flows.length + layout.Leak.length;
+  const data = new Float64Array(
+    n + layout.PitotInput.length + layout.PitotConfig.length + (normal.length + alt.length) * 2,
+  );
+  let at = pack(data, 0, layout.Pitot, s);
+  at = pack(data, at, layout.AirData, s.pfd);
+  at = pack(data, at, layout.Flows, s.flows);
+  const leak = at;
+  at = pack(data, at, layout.Leak, { ...s.leakTest, t0: s.leakTest.t0 ?? NaN });
+  at = pack(data, at, layout.PitotInput, {
+    ...i.controls,
+    ...i.cockpit,
+    ...i.weather,
+    ...f,
+    dt,
+    adc: i.failures.adc,
+    paired: i.ports === "paired",
+    six: i.avionics === "six-pack",
+    test: i.mode === "test",
+    sealed: i.test.sealed,
+    testAlt: i.test.alt,
+    testKt: i.test.kt,
+    leakG: f.leak === "none" ? 0 : 1 / m.leakTau[f.leak],
+  });
+  at = pack(data, at, layout.PitotConfig, {
+    ...m,
+    ...m.water,
+    ...m.pointer,
+    ...m.cabin,
+    ...m.ice,
+    ...m.airplane,
+    ftPerMin: m.testSet.ftPerMin,
+    testRate: m.testSet.ktPerS,
+    testTau: m.testSet.tau,
+    adcTau: m.adc.tau,
+    adcVs: m.adc.vsTau,
+    trendTau: m.adc.trendTau,
+    modeCft: spec.handbook.modeCft,
+    leakTime: spec.handbook.leakTest.s,
+    normal: normal.length * 2,
+  });
+  for (const rows of [normal, alt])
+    for (const [ias, cas] of rows) {
+      data[at++] = ias;
+      data[at++] = cas;
     }
-    return gs > 0 ? gp / gs : fallback;
-  };
-  return {
-    pitot,
-    stat,
-    gV,
-    gGlass: f.vsiGlass && sixPack ? m.glass * gV : 0,
-    pitotSteady: steady(Object.values(pitot), s.pitot),
-    staticSteady: steady(Object.values(stat), s.stat),
-  };
+  for (let j = 0; j < count; j++) {
+    invoke(layout.Operation.pitotStep, data);
+    if (j === count - 1 || data[0] - (s.hist.t.at(-1) ?? -Infinity) >= HIST_DT) {
+      const off = unpack(data, 0, layout.Pitot, s);
+      unpack(data, off, layout.AirData, s.pfd);
+      if (dt) sample(s, i);
+    }
+  }
+  unpack(data, layout.Pitot.length + layout.AirData.length, layout.Flows, s.flows);
+  if (Number.isNaN(data[leak])) s.leakTest = noLeakTest();
+  else unpack(data, leak, layout.Leak, s.leakTest);
 }
-
-// ---------------------------------------------------------------- stepping
 
 /** Advance the state by dt seconds (split into steps no longer than the spec's). */
 export function step(spec: PitotStaticSpec, s: PSState, i: Inputs, dt: number) {
   // a repeated frame time passes no time
-  if (!(dt > 0)) return;
+  if (!(dt > 0) || !Number.isFinite(dt)) return;
   const n = Math.max(1, Math.ceil(dt / spec.model.maxStep - 1e-9));
-  for (let k = 0; k < n; k++) substep(spec, s, i, dt / n);
+  advance(spec, s, i, dt / n, n);
 }
 
 /** Run for `seconds` (tests and set-ups). */
@@ -586,85 +572,6 @@ export function run(spec: PitotStaticSpec, s: PSState, i: Inputs, seconds: numbe
   const dt = spec.model.maxStep;
   for (let t = 0; t < seconds - 1e-9; t += dt) step(spec, s, i, Math.min(dt, seconds - t));
   return s;
-}
-
-function flyAirplane(spec: PitotStaticSpec, s: PSState, i: Inputs, dt: number) {
-  const a = spec.model.airplane;
-  if (i.mode === "test") {
-    // on the ramp, engine off
-    s.kcas = 0;
-    s.vs = 0;
-    return;
-  }
-  const c = i.controls;
-  s.kcas += clamp(c.kcas - s.kcas, -a.ktPerS * dt, a.ktPerS * dt);
-  const onGround = s.h <= 0 && s.kcas < a.liftOffKcas;
-  const rate = Math.abs(c.rate);
-  const cmd = onGround ? 0 : clamp((c.alt - s.h) * a.levelOff, -rate, rate);
-  s.vs += (cmd - s.vs) * Math.min(1, dt / a.vsTau);
-  s.h += (s.vs / 60) * dt;
-  if (s.h <= 0) {
-    s.h = 0;
-    if (s.vs < 0) s.vs = 0;
-  }
-}
-
-function icePitot(spec: PitotStaticSpec, s: PSState, i: Inputs, dt: number) {
-  const ice = spec.model.ice;
-  const on = i.cockpit.pitotHeat && !i.failures.heater && i.mode === "flight";
-  s.heat += ((on ? 1 : 0) - s.heat) * Math.min(1, dt / ice.heaterTau);
-  s.headC = s.oat + ice.heatRiseC * s.heat;
-  if (s.headC <= 0 && i.weather.moisture && s.ktas > 30) {
-    // supercooled droplets freeze on the head, faster the faster it meets them
-    const r = ice.rate * (s.ktas / 100) * dt;
-    s.iceRam = Math.min(1, s.iceRam + r);
-    if (s.iceRam > ice.drainAfter) s.iceDrain = Math.min(1, s.iceDrain + r * ice.drainRate);
-  } else if (s.headC > 0) {
-    const melt = s.headC * ice.meltPerDegS * dt;
-    s.iceRam = Math.max(0, s.iceRam - melt);
-    s.iceDrain = Math.max(0, s.iceDrain - melt);
-  }
-  // water in the static line freezes below 0 °C and thaws above
-  const w = spec.model.water;
-  if (i.failures.water) s.waterIce = clamp(s.waterIce + (s.oat <= 0 ? dt / w.freezeS : -dt / w.thawS), 0, 1);
-  else s.waterIce = 0;
-}
-
-function moveTestSet(spec: PitotStaticSpec, s: PSState, i: Inputs, dt: number) {
-  const ts = spec.model.testSet;
-  if (i.mode !== "test") {
-    s.testAlt = 0;
-    s.testKt = 0;
-    s.leakTest = noLeakTest();
-    return;
-  }
-  const lt = s.leakTest;
-  if (i.test.sealed) {
-    const t0 = lt.t0 ?? s.t;
-    if (lt.t0 === null) {
-      const staticFt = pressureAltitude(s.stat) - s.pa;
-      Object.assign(lt, {
-        t0,
-        alt0: s.alt,
-        ias0: s.ias,
-        testFt: s.testAlt,
-        staticFt,
-        altLoss: 0,
-        iasLoss: 0,
-        done: false,
-      });
-    }
-    if (!lt.done) {
-      lt.altLoss = lt.alt0 - s.alt;
-      lt.iasLoss = lt.ias0 - s.ias;
-      lt.done = s.t - t0 >= spec.handbook.leakTest.s - 1e-9;
-    }
-    return;
-  }
-  if (lt.t0 !== null) s.leakTest = noLeakTest();
-  // applied and released slowly (AMT p. 10-81)
-  s.testAlt += clamp(i.test.alt - s.testAlt, (-ts.ftPerMin / 60) * dt, (ts.ftPerMin / 60) * dt);
-  s.testKt += clamp(i.test.kt - s.testKt, -ts.ktPerS * dt, ts.ktPerS * dt);
 }
 
 /**
@@ -675,104 +582,10 @@ function moveTestSet(spec: PitotStaticSpec, s: PSState, i: Inputs, dt: number) {
 export const leakTestReached = (spec: PitotStaticSpec, lt: LeakTest) =>
   lt.t0 !== null && Math.abs(lt.testFt - lt.staticFt) <= spec.model.testSet.reachFt;
 
-function substep(spec: PitotStaticSpec, s: PSState, i: Inputs, dt: number) {
-  s.t += dt;
-  flyAirplane(spec, s, i, dt);
-  const src = sources(spec, s.h, s.kcas, i);
-  record(s, src);
-  icePitot(spec, s, i, dt);
-  moveTestSet(spec, s, i, dt);
-
-  // ---- air through the openings
-  const n = network(spec, s, src, i, s.t);
-  s.pitot = relax(s.pitot, Object.values(n.pitot), dt);
-  // the static side also feeds the VSI case through the calibrated leak (its pressure taken from the last step)
-  s.stat = relax(s.stat, [...Object.values(n.stat), { g: n.gV, p: s.vsiCase }], dt);
-  // the case: from the static side through the leak, from the cabin through broken glass
-  const cv = spec.model.vsiCase;
-  s.vsiCase = relax(
-    s.vsiCase,
-    [
-      { g: n.gV / cv, p: s.stat },
-      { g: n.gGlass / cv, p: src.cabin },
-    ],
-    dt,
-  );
-
-  // flows, from the pressures after the step (implicit): positive into the volume
-  const fl = s.flows;
-  const into = (l: Link, p: number) => l.g * (l.p - p);
-  fl.ram = into(n.pitot.ram, s.pitot);
-  fl.drain = into(n.pitot.drain, s.pitot);
-  fl.pitotLeak = into(n.pitot.pitotLeak, s.pitot);
-  fl.testPitot = into(n.pitot.testPitot, s.pitot);
-  fl.portL = into(n.stat.portL, s.stat);
-  fl.portR = into(n.stat.portR, s.stat);
-  fl.alt = into(n.stat.alt, s.stat);
-  fl.leak = into(n.stat.leak, s.stat);
-  fl.testStatic = into(n.stat.testStatic, s.stat);
-  fl.vsi = (n.gV / cv) * (s.stat - s.vsiCase);
-  fl.glass = (n.gGlass / cv) * (src.cabin - s.vsiCase);
-
-  if (i.avionics !== "six-pack") s.vsiCase = s.stat;
-
-  readInstruments(spec, s, i, dt);
-  sample(s, i);
-}
-
-function record(s: PSState, src: Sources) {
-  s.pInf = src.air.p;
-  s.pt = src.pt;
-  s.portL = src.portL;
-  s.portR = src.portR;
-  s.cabin = src.cabin;
-  s.oat = src.air.oat;
-  s.pa = pressureAltitude(src.air.p);
-  s.ktas = tasFromCas(s.kcas, src.air);
-}
-
 /** Raw instrument readings for the system's pressures. */
 export function readings(spec: PitotStaticSpec, pitot: number, stat: number, vsiCase: number, kollsman: number) {
   const vsi = ((vsiCase - stat) / (spec.model.tauVsi * rhoStd(stat) * G0)) * FPM;
   return { ias: casFromQc(pitot - stat), alt: altitudeFor(stat, kollsman), vsi };
-}
-
-function readInstruments(spec: PitotStaticSpec, s: PSState, i: Inputs, dt: number) {
-  const r = readings(spec, s.pitot, s.stat, s.vsiCase, i.cockpit.kollsman);
-  const p = spec.model.pointer,
-    stop = spec.model.vsiStop;
-  const lag = (v: number, to: number, tau: number) => (dt > 0 ? v + (to - v) * Math.min(1, dt / tau) : to);
-  s.ias = lag(s.ias, r.ias, p.asi);
-  s.alt = lag(s.alt, r.alt, p.alt);
-  s.vsiPegged = Math.abs(r.vsi) > stop;
-  s.vsi = lag(s.vsi, clamp(r.vsi, -stop, stop), p.vsi);
-  const step100 = spec.handbook.modeCft;
-  s.modeC = Math.round(pressureAltitude(s.stat) / step100) * step100;
-  readAdc(spec, s, i, dt);
-}
-
-/**
- * The air data computer: airspeed from the pitot side against the static side, altitude from the static side and the
- * PFD's BARO setting, vertical speed from the rate its pressure altitude changes, true airspeed from its airspeed,
- * the static pressure it senses and the OAT probe (POH p. 7-70; Garmin 190-00498-07 p. 2).
- */
-function readAdc(spec: PitotStaticSpec, s: PSState, i: Inputs, dt: number) {
-  const a = spec.model.adc,
-    p = s.pfd;
-  p.valid = i.avionics === "g1000" && !i.failures.adc;
-  const pa = pressureAltitude(s.stat);
-  const ias = casFromQc(s.pitot - s.stat);
-  const alt = altitudeFor(s.stat, i.cockpit.baro);
-  if (dt > 0) {
-    const before = p.ias;
-    p.ias += (ias - p.ias) * Math.min(1, dt / a.tau);
-    p.alt += (alt - p.alt) * Math.min(1, dt / a.tau);
-    p.vs += (((pa - p.pa) / dt) * 60 - p.vs) * Math.min(1, dt / a.vsTau);
-    p.iasTrend += (((p.ias - before) / dt) * 6 - p.iasTrend) * Math.min(1, dt / a.trendTau);
-  } else Object.assign(p, { ias, alt, vs: 0, iasTrend: 0 });
-  p.pa = pa;
-  const T = s.oat + 273.15;
-  p.tas = tasFromCas(p.ias, { p: s.stat, T, oat: s.oat, rho: s.stat / (R_AIR * T) });
 }
 
 /** The primary instruments' readings: the six-pack's, or the PFD's (none while it shows a red X). */

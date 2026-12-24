@@ -4,7 +4,7 @@
  * flight-state stepping. Continuous values go to `live`; only discrete changes go through the store.
  */
 import type { Sim, Elec } from "./model";
-import { navReceiverValid, pitchFor, stepFlight, yokeCmd, type FlightCmd } from "@/lib/avionics/flight";
+import { navReceiverValid, stepSurfaces, stepFlight, yokeCmd, type FlightCmd } from "@/lib/avionics/flight";
 import {
   gfc700Command,
   gfc700Engaged,
@@ -20,7 +20,7 @@ import {
   AFCS_CFG,
   BAT_AH,
   EMERG_MIN,
-  chargeUsed,
+  RECHARGE_AMPS,
   DA40_FLIGHT,
   FLAP_ANGLES,
   flapDetent,
@@ -35,6 +35,8 @@ import {
 } from "./model";
 import { chartHp, lycomingChartFlow } from "@/engines/model/performance";
 import { M1A_CHARTS, M1A_RATED_HP } from "@/engines/io360-m1a/charts";
+import { exchange } from "@/simulation/records";
+import * as layout from "@/simulation/layout.generated";
 import type { SimulationContext } from "@/lib/simulation";
 
 /** Ignition key START hold (s): released when the engine fires, or after this (AFM: crank at most 10 s). */
@@ -63,27 +65,42 @@ export function runningFlow(power: number, rpm: number, mix: number) {
 /** Accumulate delivered gallons, amp-hours and standby-pack use between store publications.
  * Publish at one-second intervals and exactly when the selected supply is depleted or fully recharged. */
 function accrueResources(s: Sim, E: Elec, live: typeof presentationLive, dt: number, deliveredGph: number) {
-  const p = live.pending;
-  let tankEmpty = false;
-  if (deliveredGph > 0 && s.fuel.sel !== "OFF") {
-    const tank = s.fuel.sel === "L" ? "qL" : "qR";
-    const delivered = Math.min(s.fuel[tank] - p[tank], (deliveredGph * dt) / 3600);
-    p[tank] += delivered;
-    if (fuelFlowAvailable(s, E) && (E.mfd || E.pfd)) {
-      live.totalizer.used += delivered;
-      live.totalizer.remaining = Math.max(0, live.totalizer.remaining - delivered);
-    }
-    tankEmpty = p[tank] >= s.fuel[tank];
-  }
-  p.ah += chargeUsed(E, dt);
-  if (s.elec.emerg && !E.emergDead) p.emergencyMinutes += dt / 60;
-  if (p.qL === 0 && p.qR === 0 && p.ah === 0 && p.emergencyMinutes === 0) return false;
-  p.seconds += dt;
-  const usedAh = s.elec.usedAh + p.ah;
-  const batteryLimit = (p.ah > 0 && usedAh >= BAT_AH) || (p.ah < 0 && usedAh <= 0);
-  const packEmpty = p.emergencyMinutes > 0 && s.elec.emergencyMinutes + p.emergencyMinutes >= EMERG_MIN;
-  return p.seconds >= 1 - 1e-9 || tankEmpty || batteryLimit || packEmpty;
+  const resources = {
+    dt,
+    amps: E.batCharging && E.batFrac > 0 ? -RECHARGE_AMPS : E.batLoad,
+    emergency: s.elec.emerg && !E.emergDead,
+    qL: s.fuel.qL,
+    qR: s.fuel.qR,
+    left: s.fuel.sel === "L",
+    right: s.fuel.sel === "R",
+    flow: deliveredGph,
+    count: fuelFlowAvailable(s, E) && (E.mfd || E.pfd),
+    usedAh: s.elec.usedAh,
+    minutes: s.elec.emergencyMinutes,
+    capacity: BAT_AH,
+    duration: EMERG_MIN,
+    flush: false,
+  } satisfies Record<(typeof layout.Resources)[number], boolean | number>;
+  exchange(layout.Operation.aircraftResources, [
+    [layout.Pending, live.pending],
+    [layout.Totalizer, live.totalizer],
+    [layout.Resources, resources],
+  ]);
+  return resources.flush;
 }
+
+// Keep the performance tables shared with the standalone M1A (Fig. 3-1 and 3-2).
+const { performance, fuelFlow } = M1A_CHARTS;
+const charts = [
+  M1A_RATED_HP,
+  fuelFlow.slope,
+  performance.lines.length,
+  ...performance.lines.flatMap((l) => [l.rpm, l.ftMap, l.hp20k, ...l.a, ...l.b]),
+  ...[fuelFlow.bestEconomy, fuelFlow.bestPower].flatMap((lines) => [
+    lines.length,
+    ...lines.flatMap((l) => [l.rpm, l.base]),
+  ]),
+];
 
 /** PFD lost (AFMS p. 59): the AP disconnects (red, continuous tone) and the AP and FD are inoperative; MET stays available. */
 function pfdLost(st: Gfc700State): Gfc700State {
@@ -123,135 +140,69 @@ export function stepModel(context: SimulationContext<Sim, Elec, typeof presentat
       });
   }
   ({ s, E } = sim.getState());
-  const cranking = E.starterOn && !s.eng.running;
-  live.crankT = E.starterOn ? live.crankT + dt : 0;
-  const avail = fuelAvail(s);
-  const pumping = s.fuel.pump && E.pumpPwr && avail;
-  const fuelFed = fuelDeliveryAvailable(s, E, live);
-
-  // ---------- priming and starting ----------
-  if (!s.eng.running) {
-    const windmilling = live.rpm > 100 && !cranking; // the turning engine draws the fuel through instead of pooling it
-    if (pumping && s.eng.mix > 0.5 && !windmilling)
-      live.prime = Math.min(12, live.prime + dt); // electric pump ON + mixture RICH = priming
-    else if (cranking && s.eng.mix <= 0.05 && s.eng.throttle > 0.35)
-      live.prime = Math.max(0, live.prime - dt * 1.5); // flooded start: mixture LEAN, throttle half
-    else live.prime = Math.max(0, live.prime - dt * (windmilling ? 1 : 0.03));
-    const flooded = live.prime > 7,
-      ign = ignitionAvailable(s) && inductionAvailable(s);
-    // windmilling relight in flight (AFM 3.2.4): fuel back at the engine with the ignition on and the mixture rich enough
-    const relight =
-      s.air && !cranking && live.rpm > 500 && fuelFed && ign && s.eng.mix > 0.3 && live.fuelP >= 8 && !flooded;
-    if (relight) {
-      live.prime = 0;
-      live.fireT = -1;
-      up((d) => {
-        d.eng.running = true;
-      });
-    } else if (cranking && fuelFed && ign) {
-      const primed = live.prime >= 1 && !flooded;
-      const fires =
-        (primed && live.crankT > 1.0) || (!flooded && live.prime < 1 && s.eng.mix > 0.3 && live.crankT > 3.5);
-      // it fires: the pilot lets the key spring back to BOTH
-      if (fires) {
-        live.prime = 0;
-        live.fireT = 0;
-        live.startTimer = 0;
-        up((d) => {
-          d.eng.running = true;
-          if (d.eng.key === "START") d.eng.key = "BOTH";
-        });
-      }
-    }
+  const engine = s.eng,
+    avail = fuelAvail(s);
+  const result = { running: engine.running, released: false, power: 0, delivering: false };
+  const input = {
+    dt,
+    diamond: true,
+    air: s.air,
+    ias: fs.ias,
+    alt: fs.alt,
+    oat: s.pitot.oat,
+    throttle: engine.throttle,
+    mix: engine.mix,
+    starter: E.starterOn,
+    available: avail,
+    mechPump: engine.fail.mechPump,
+    governor: engine.fail.governor,
+    govRpm: govRpm(s),
+    oilLeak: engine.fail.oilLeak,
+    pumping: s.fuel.pump && E.pumpPwr && avail,
+    fed: fuelDeliveryAvailable(s, E, live),
+    ignition: ignitionAvailable(s),
+    induction: inductionAvailable(s),
+    single: engine.key === "L" || engine.key === "R" || engine.fail.magL || engine.fail.magR,
+    fuelHi: engine.fail.fuelHi,
+    alternate: engine.altAir,
+  } satisfies Record<(typeof layout.PistonInput)[number], boolean | number>;
+  exchange(
+    layout.Operation.aircraftLycoming,
+    [
+      [layout.Piston, live],
+      [layout.PistonResult, result],
+      [layout.Mooney, {}],
+    ],
+    [
+      [layout.PistonInput, input],
+      [layout.MooneyInput, {}],
+    ],
+    charts,
+  );
+  if (engine.running !== result.running || result.released) {
+    up((d) => {
+      d.eng.running = result.running;
+      if (result.released && d.eng.key === "START") d.eng.key = "BOTH";
+    });
+    ({ s, E } = sim.getState());
   }
-  ({ s, E } = sim.getState());
-
-  // ---------- fuel pressure: engine-driven pump + electric pump ----------
-  const mechNom = live.rpm > 500 ? 16 + 12 * clamp((live.rpm - 600) / 2100, 0, 1) : live.rpm > 100 ? 4 : 0;
-  // pressure-regulation failure: the engine-driven pump delivers well above the 35 psi red line
-  const mech = s.eng.fail.mechPump ? 0 : s.eng.fail.fuelHi && mechNom > 0 ? mechNom + 14 : mechNom;
-  const elecP = pumping ? 26 : 0;
-  const fuelPT = !avail ? 0 : Math.max(mech, elecP) + (mech > 0 && elecP > 0 ? 2 : 0);
-  live.fuelP = lerp(live.fuelP, fuelPT, clamp(dt * 3, 0, 1));
-
-  // ---------- running checks: key OFF, mixture cut-off, starvation ----------
-  if (s.eng.running) {
-    if (live.fireT >= 0) {
-      live.fireT += dt;
-      if (s.eng.mix > 0.05) live.fireT = -1;
-    }
-    const cutoff = s.eng.mix <= 0.05 && (live.fireT < 0 || live.fireT > 3);
-    const starved = !avail || live.fuelP < 8 || !inductionAvailable(s);
-    live.starve = starved ? live.starve + dt : 0;
-    if (!ignitionAvailable(s) || cutoff || live.starve > 3) {
-      live.starve = 0;
-      live.fireT = -1;
-      up((d) => {
-        d.eng.running = false;
-      });
-    }
-  }
-  ({ s, E } = sim.getState());
-  const run = s.eng.running;
-
-  // ---------- RPM: governor (blue lever) or fine-pitch stop (throttle) ----------
-  const gov = govRpm(s),
-    govOk = !s.eng.fail.governor && live.oilP >= 15;
-  const fine = 650 + s.eng.throttle * 2350 + (s.air ? fs.ias * 4 : 0);
-  let target = 0;
-  const windmill = s.air && fs.ias > 65 ? 600 + (fs.ias - 65) * 12 : 0; // windmilling (AFM 3-17: keeps turning above ~65 KIAS)
-  if (run) {
-    target = govOk ? Math.min(fine, gov) : Math.min(fine, 2950);
-    if ((s.eng.key === "L" || s.eng.key === "R" || s.eng.fail.magL || s.eng.fail.magR) && fine <= gov + 30)
-      target -= 90; // single-magneto drop below the governing range
-    if (s.eng.mix < 0.25) target -= (0.25 - s.eng.mix) * 1600; // too lean: rough running
-  } else if (cranking) target = Math.max(260, windmill);
-  else target = windmill;
-  live.rpm = lerp(live.rpm, target, clamp(dt * (target > live.rpm ? 2.0 : 1.2), 0, 1));
-  if (live.rpm < 3) live.rpm = 0;
-
-  // ---------- MAP, power, fuel flow ----------
-  const ambient = 29.92 - (s.air ? fs.alt / 1000 : 0.19);
-  const mapT = run
-    ? Math.min(ambient, 10 + 19.5 * Math.pow(s.eng.throttle, 0.85) - (s.air ? fs.alt / 1000 : 0) * 0.15) -
-      (s.eng.altAir ? 0.8 : 0)
-    : ambient;
-  live.map = lerp(live.map, mapT, clamp(dt * 3, 0, 1));
-  const pwr = run ? powerFrac(live.map, live.rpm, fs.alt, s.pitot.oat) : 0;
-  const delivering = fuelFed && s.eng.mix > 0.05 && (run || (pumping && s.eng.mix > 0.5));
-  const ffT = !delivering ? 0 : run ? runningFlow(pwr, live.rpm, s.eng.mix) : 4;
-  live.ff = lerp(live.ff, ffT, clamp(dt * 2, 0, 1));
-
-  if (accrueResources(s, E, live, dt, delivering ? live.ff : 0)) {
+  const pwr = result.power;
+  if (accrueResources(s, E, live, dt, result.delivering ? live.ff : 0)) {
     up(() => {}); // settle this sample and solve the resulting bus and fuel state
     ({ s, E } = sim.getState());
   }
 
-  // ---------- oil and temperatures ----------
-  const oatF = s.pitot.oat * 1.8 + 32;
-  const oilTT = run ? 160 + 55 * pwr + (s.pitot.oat - 15) * 0.8 : oatF;
-  live.oilT = lerp(live.oilT, oilTT, clamp(dt / 40, 0, 1));
-  // oil loss: pressure decays over ~40 s; below 15 psi the governor loses oil and the blades go to fine pitch (AFM 7-22)
-  live.oilLoss = s.eng.fail.oilLeak ? Math.min(1, live.oilLoss + dt / 40) : 0;
-  const oilPT =
-    run || live.rpm > 300
-      ? (35 + 45 * clamp((live.rpm - 600) / 2100, 0, 1) + clamp((180 - live.oilT) * 0.2, 0, 15)) * (1 - live.oilLoss)
-      : 0;
-  live.oilP = lerp(live.oilP, oilPT, clamp(dt * 2, 0, 1));
-  // Stronger ram cooling at higher IAS (XLS Intro slides 36–37). Preserve the existing
-  // reference at cruise. The bounded heat-transfer response is illustrative.
-  const ramCooling = s.air ? 0.32 * (clamp(fs.ias, 40, 165) - 120) : 0;
-  const chtTarget = run ? 210 + 190 * pwr + 40 * (1 - s.eng.mix) - ramCooling * pwr : oatF;
-  live.cht = lerp(live.cht, chtTarget, clamp(dt / 25, 0, 1));
-  live.egt = lerp(
-    live.egt,
-    run ? 1150 + 260 * pwr + 220 * Math.exp(-(((s.eng.mix - 0.55) / 0.2) ** 2)) : oatF,
-    clamp(dt / 4, 0, 1),
-  );
-
-  // ---------- flaps: electric motor (travel time not in the AFM; ~7°/s assumed) ----------
-  const ft = FLAP_ANGLES[s.flaps.cmd];
-  if (E.flapsPwr) live.flapAng += clamp(ft - live.flapAng, -7 * dt, 7 * dt);
+  const systems = {
+    dt,
+    flapsPwr: E.flapsPwr,
+    target: FLAP_ANGLES[s.flaps.cmd],
+    warming: !s.air && E.pitotAmps > 0,
+    qL: s.fuel.qL,
+    qR: s.fuel.qR,
+    targetL: gaugeTarget(s.fuel.qL),
+    targetR: gaugeTarget(s.fuel.qR),
+  } satisfies Record<(typeof layout.DiamondSystemsInput)[number], number | boolean>;
+  exchange(layout.Operation.aircraftDiamond, [[layout.DiamondSystems, live]], [[layout.DiamondSystemsInput, systems]]);
   const detent = flapDetent(live.flapAng);
   if (detent !== s.flaps.detent) {
     up((d) => {
@@ -260,24 +211,12 @@ export function stepModel(context: SimulationContext<Sim, Elec, typeof presentat
     ({ s, E } = sim.getState());
   }
 
-  // AFM 7.11: prolonged ground heating opens the thermostat, then cooling resets it.
-  // The warm-up and cool-down times are illustrative. In flight the ELA models a mean duty cycle.
-  const warming = !s.air && E.pitotAmps > 0;
-  live.pitotWarmth = clamp(live.pitotWarmth + (warming ? dt / 30 : -dt / 20), 0, 1);
   if ((!s.pitot.thermalOpen && live.pitotWarmth === 1) || (s.pitot.thermalOpen && live.pitotWarmth === 0)) {
     up((d) => {
       d.pitot.thermalOpen = live.pitotWarmth === 1;
     });
     ({ s, E } = sim.getState());
   }
-
-  // ---------- long-range fuel gauges: pointer migrates to 16 over 30 s (AFMS §7.10) ----------
-  const gauge = (cur: number, q: number) => {
-    const t = gaugeTarget(q);
-    return t === 16 && cur > 16 && cur <= 24.01 && q <= 19 ? Math.max(16, Math.min(cur, 19) - (3 / 30) * dt) : t;
-  }; // 19 → 16 in 30 s
-  live.gaugeL = gauge(live.gaugeL, s.fuel.qL);
-  live.gaugeR = gauge(live.gaugeR, s.fuel.qR);
 
   // ---------- GFC 700 and flight state ----------
   const fail = { att: !E.ahrs, hdg: !E.ahrs, air: !E.adc };
@@ -309,28 +248,12 @@ export function stepModel(context: SimulationContext<Sim, Elec, typeof presentat
   live.fs = stepFlight({ ...live.fs, power: pwr }, cmd, dt, DA40_FLIGHT);
   live.afcs = gfc700Tick(live.afcs, live.fs, AFCS_CFG);
 
-  // servos drive the stick and surfaces while engaged; autotrim offloads the pitch servo (CRG 6-21)
-  const f = live.fs;
-  let tgt = s.ctrl;
-  if (ap) {
-    const pitchT = ap.pitch ?? pitchFor(f, ap.vs ?? f.vs);
-    tgt = {
-      pitch: clamp((pitchT - f.pitch) / 3, -1, 1) * 0.5 + clamp((pitchT - trimPitch(live.afcs.trim)) / 8, -0.3, 0.3),
-      roll: clamp((ap.bank - f.roll) / 10, -1, 1) * 0.55 + f.roll / 120,
-      yaw: 0,
-    };
-    // autotrim — not on the ground, and not with the pitch-trim servo failed (red PTRM)
-    if (!f.onGround && !live.afcs.fail.trim) {
-      const trimT = clamp((pitchT - 1.5) / 4, -1, 1);
-      live.afcs = { ...live.afcs, trim: live.afcs.trim + clamp(trimT - live.afcs.trim, -0.06 * dt, 0.06 * dt) };
-    }
-  }
-  const k = clamp(dt * 5, 0, 1);
-  live.eff = {
-    pitch: lerp(live.eff.pitch, tgt.pitch, k),
-    roll: lerp(live.eff.roll, tgt.roll, k),
-    yaw: lerp(live.eff.yaw, tgt.yaw, k),
-  };
-  live.trimRate = (live.afcs.trim - live.trimPrev) / Math.max(dt, 1e-3);
-  live.trimPrev = live.afcs.trim;
+  const eff = { ...live.eff };
+  const servo = stepSurfaces("da40", dt, live.fs, s.ctrl, eff, ap, live.afcs.trim, !live.afcs.fail.trim, {
+    trimPrev: live.trimPrev,
+  });
+  if (servo.trim !== live.afcs.trim) live.afcs = { ...live.afcs, trim: servo.trim };
+  live.eff = eff;
+  live.trimRate = servo.trimRate;
+  live.trimPrev = servo.trimPrev;
 }

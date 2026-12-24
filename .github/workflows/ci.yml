@@ -23,6 +23,7 @@ jobs:
           cache: npm
       - run: npm ci --prefer-offline
       # The same checks as npm run check; unit tests run concurrently in the matrix below.
+      - run: npm run sim:check
       - run: npm run format:check
       - run: npm run fleet:check
       - run: npm run typecheck

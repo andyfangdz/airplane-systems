@@ -19,6 +19,5 @@ export type {
   PfdData,
   SpeedBands,
 } from "./types";
-export { drawPFD } from "./pfd";
-export { drawMFD } from "./mfd";
+export { drawPFD, drawMFD } from "./player";
 export { drawAltimeterDial, drawStandbyAirspeed, drawStandbyAltimeter, drawStandbyAttitude } from "./standby";

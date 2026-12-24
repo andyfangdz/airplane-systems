@@ -1,13 +1,16 @@
 # Engines
 
-Standalone engine simulations, separate from the airplanes: `/engines/<id>` (for example `/engines/io390`).
+Standalone engine simulations have their own routes at `/engines/<id>` (for example `/engines/io390`).
+
+The integrator lives in [simulation/src/engine.rs](../simulation/src/engine.rs). The standalone engine pages, carburetor and fuel-injector studies use it for each numerical step. The aircraft panels retain their own response curves in [simulation/src/aircraft.rs](../simulation/src/aircraft.rs). See [the Rust build and test guide](../simulation/README.md) before changing either model.
 
 ```
 engines/
   types.ts        EngineSpec: everything one engine needs, with the document and page for each published number
   index.ts        ENGINES registry (picker order), ENGINE_IDS, engineById
-  model/          The physics, shared by every engine (pure functions of a spec and a mutable EngineState)
-    engine.ts     step(): controls, environment and failures in, the engine state advanced by dt
+  model/          Engine data, initialization, reference functions and bindings shared by every engine
+    engine.ts     step() advances a caller-owned EngineState through the Rust integrator
+    rust.ts       Packs installation tables, controls, failures, state and individual cylinders
     atmosphere.ts ISA and unit constants
     performance.ts  The manufacturer's power chart (the reference the model is calibrated to), friction, pumping
     induction.ts  Throttle as a compressible orifice, manifold pressure, volumetric efficiency from the chart

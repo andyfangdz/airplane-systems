@@ -3,6 +3,8 @@
  * Everything here is pure so it can run in the store, in useFrame, or in tests.
  */
 import type { CasLevel } from "../types";
+import { exchange } from "@/simulation/records";
+import { Operation, CirrusSupply, CirrusBuses } from "@/simulation/layout.generated";
 import { CRUISE_ALT, ambientInHg, cruiseFlight, enginePower, throttleMap } from "./flight";
 import {
   ELECTRICAL_FACTS,
@@ -132,9 +134,6 @@ export const initialLive = () => ({
   starve: 0,
 });
 
-/** BAT 2 alone keeps the PFD going "approximately 30 minutes" (POH 3-13). */
-const BAT2_LIFE = 30;
-
 export interface Elec extends Record<BusId, number> {
   alt1: boolean;
   alt2: boolean;
@@ -183,61 +182,59 @@ export interface Elec extends Record<BusId, number> {
  */
 export function solve(s: Sim, _prev?: Elec): Elec {
   const e = s.elec,
-    run = s.eng.running,
-    t = e.tBat;
-  const cb = (name: string) => !s.cb[name];
-  const alt1 = run && e.alt1 && !e.fail.alt1 && e.bat1 && cb("ALT 1"); // ALT 1 field needs BAT 1 on
-  const alt2 = run && e.alt2 && !e.fail.alt2 && (e.bat1 || e.bat2) && cb("ALT 2"); // ALT 2 field from ESS BUS 2
-  const bat1Life = alt2 ? 30 : 15;
-  // time on batteries counts whether or not the engine turns (stopping it must not bring a flat battery back)
-  const bat1Dead = e.fail.bat1 || (!alt1 && t >= bat1Life);
-  const bat2From = e.bat1 && !e.fail.bat1 ? bat1Life : 0;
-  const bat2Dead = !alt1 && !alt2 && t >= bat2From + BAT2_LIFE;
-  const bat1ok = e.bat1 && !bat1Dead;
-  const bat2ok = e.bat2 && !bat2Dead && cb("BAT 2");
-  const D = 0.7; // diode drop
-  const mdb1 = Math.max(alt1 ? ELECTRICAL_FACTS.alt1Voltage.value : 0, bat1ok ? 24.3 : 0);
-  const mdb2 = Math.max(alt2 ? ELECTRICAL_FACTS.alt2Voltage.value : 0, mdb1 ? mdb1 - D : 0); // MDB1 → MDB2 only
-  // Ess Dist Bus: diode-fed from MDB 1, from BAT 1 ahead of its 125 A fuse (the same voltage as MDB 1 here) and from MDB 2.
-  // ESS BUS 2 hangs straight off it; ESS BUS 1 through the ESSENTIAL POWER breaker, and BAT 2 joins ESS BUS 1 through the
-  // BAT 2 breaker, so with the alternators and BAT 1 gone BAT 2 feeds the Ess Dist Bus and ESS BUS 2 back through
-  // ESSENTIAL POWER (POH 7-52, Fig 7-10)
-  const bat2v = bat2ok ? 24.2 : 0,
-    essPwr = cb("ESSENTIAL POWER");
-  const edbIn = Math.max(mdb1, mdb2) ? Math.max(mdb1, mdb2) - D : 0;
-  const edb = Math.max(edbIn, essPwr ? bat2v : 0);
-  const ess1 = Math.max(essPwr ? edb : 0, bat2v),
-    ess2 = edb;
-  const r = (v: number) => Math.round(v * 10) / 10;
+    cb = (name: string) => !s.cb[name];
+  const source = {
+    enabled1: s.eng.running && e.alt1 && !e.fail.alt1 && cb("ALT 1"),
+    enabled2: s.eng.running && e.alt2 && !e.fail.alt2 && cb("ALT 2"),
+    bat1: e.bat1,
+    bat2: e.bat2,
+    bat1Fail: e.fail.bat1,
+    bat2Breaker: cb("BAT 2"),
+    essential: cb("ESSENTIAL POWER"),
+    minutes: e.tBat,
+    turbo: false,
+    previous1: false,
+    previous2: false,
+    v1: ELECTRICAL_FACTS.alt1Voltage.value,
+    v2: ELECTRICAL_FACTS.alt2Voltage.value,
+  } satisfies Record<(typeof CirrusSupply)[number], number | boolean>;
+  const power = {
+    mdb1: 0,
+    mdb2: 0,
+    ess1: 0,
+    ess2: 0,
+    edb: 0,
+    conv: 0,
+    alt1: false,
+    alt2: false,
+    bat1ok: false,
+    bat2ok: false,
+    bat1Dead: false,
+    bat2Dead: false,
+    bat1Charging: false,
+    bat2Charging: false,
+    bat2Supplying: false,
+    a1: 0,
+    a2: 0,
+    b1: 0,
+  };
+  exchange(Operation.networkCirrus, [[CirrusBuses, power]], [[CirrusSupply, source]]);
+  const { mdb1, mdb2, edb, ess1, ess2, conv, ...generation } = power;
   const buses: Record<BusId, number> = {
-    mdb1: r(mdb1),
-    mdb2: r(mdb2),
-    edb: r(edb),
-    ess1: r(ess1),
-    ess2: r(ess2),
-    ...distributionBranches({ mdb1: r(mdb1), mdb2: r(mdb2) }),
+    mdb1,
+    mdb2,
+    edb,
+    ess1,
+    ess2,
+    ...distributionBranches({ mdb1, mdb2 }),
     avx: 0,
-    // BAT 1 ahead of its relay (Fig 7-10): the charging voltage while ALT 1 charges it through the closed relay
-    conv: bat1Dead ? 0 : alt1 && bat1ok ? r(mdb1) : 24.4,
+    conv,
   };
   buses.avx = e.avionics && breakerPowered("avionics", buses, s.cb) ? buses[BREAKERS.avionics.bus] : 0;
   const powered = (load: Parameters<typeof loadPowered>[0]) => loadPowered(load, buses, s.cb, s.avx);
   return {
     ...buses,
-    alt1,
-    alt2,
-    bat1ok,
-    bat2ok,
-    bat1Dead,
-    bat2Dead,
-    bat1Charging: bat1ok && mdb1 > 26,
-    // BAT 2 is charged from ESS BUS 1 (POH 7-49)
-    bat2Charging: bat2ok && ess1 > 26,
-    bat2Supplying: bat2ok && ess1 < 26,
-    // illustrative currents (normal readout from the training deck: ALT1 +23, ALT2 +13, BAT1 +1)
-    a1: alt1 ? (alt2 ? 23 : 36) : 0,
-    a2: alt2 ? (alt1 ? 13 : 22) : 0,
-    b1: !bat1ok ? 0 : alt1 ? 1 : alt2 ? -14 : -36,
+    ...generation,
     pfd: !s.avx.pfdFail && powered("pfd"),
     mfd: powered("mfd"),
     stby: powered("standby"),
@@ -247,7 +244,7 @@ export function solve(s: Sim, _prev?: Elec): Elec {
     pitotPwr: powered("pitot"),
     stallPwr: powered("stall"),
     boostPwr: powered("boost"),
-    starterPwr: powered("starter") && bat1ok,
+    starterPwr: powered("starter") && generation.bat1ok,
     pitchTrim: powered("pitchTrim"),
     rollTrim: powered("rollTrim"),
     navPwr: powered("nav"),

@@ -1,0 +1,414 @@
+// !$*UTF8*$!
+{
+  archiveVersion = 1;
+  classes = {};
+  objectVersion = 77;
+  objects = {
+    5C00000000000000000000F0 /* Compile Rust simulations */ = {
+      isa = PBXShellScriptBuildPhase;
+      buildActionMask = 2147483647;
+      files = ();
+      alwaysOutOfDate = 1;
+      name = "Compile Rust simulations";
+      outputPaths = ("$(DERIVED_FILE_DIR)/libairplane_sim.a");
+      runOnlyForDeploymentPostprocessing = 0;
+      shellPath = /bin/bash;
+      shellScript = "bash \"$SRCROOT/build-rust.sh\"";
+    };
+    5A00000000000000000000F0 /* Compile Rust simulations */ = {
+      isa = PBXShellScriptBuildPhase;
+      buildActionMask = 2147483647;
+      files = ();
+      alwaysOutOfDate = 1;
+      name = "Compile Rust simulations";
+      outputPaths = ("$(DERIVED_FILE_DIR)/libairplane_sim.a");
+      runOnlyForDeploymentPostprocessing = 0;
+      shellPath = /bin/bash;
+      shellScript = "bash \"$SRCROOT/build-rust.sh\"";
+    };
+    5A0000000000000000000001 /* Project */ = {
+      isa = PBXProject;
+      attributes = { BuildIndependentTargetsInParallel = 1; LastSwiftUpdateCheck = 1600; LastUpgradeCheck = 1600; };
+      buildConfigurationList = 5A0000000000000000000010;
+      developmentRegion = en;
+      knownRegions = (en, Base);
+      mainGroup = 5A0000000000000000000002;
+      minimizedProjectReferenceProxies = 1;
+      preferredProjectObjectVersion = 77;
+      productRefGroup = 5A0000000000000000000003;
+      projectDirPath = "";
+      projectRoot = "";
+      targets = (5C0000000000000000000004, 5C1000000000000000000001, 5B2000000000000000000001, 5B1000000000000000000001, 5A0000000000000000000004);
+    };
+    5A0000000000000000000002 = {
+      isa = PBXGroup;
+      children = (5A0000000000000000000005, 5B2000000000000000000002, 5B1000000000000000000002, 5A0000000000000000000006, 5A0000000000000000000003);
+      sourceTree = "<group>";
+    };
+    5A0000000000000000000003 = {
+      isa = PBXGroup;
+      children = (5A0000000000000000000007, 5C0000000000000000000007, 5C1000000000000000000003, 5B2000000000000000000003, 5B1000000000000000000003);
+      name = Products;
+      sourceTree = "<group>";
+    };
+    5A0000000000000000000004 /* AirplaneSystems */ = {
+      isa = PBXNativeTarget;
+      buildConfigurationList = 5A0000000000000000000011;
+      buildPhases = (5A00000000000000000000F0, 5A0000000000000000000008, 5A0000000000000000000009, 5A000000000000000000000A);
+      buildRules = ();
+      dependencies = ();
+      fileSystemSynchronizedGroups = (5A0000000000000000000005);
+      name = AirplaneSystems;
+      productName = AirplaneSystems;
+      productReference = 5A0000000000000000000007;
+      productType = "com.apple.product-type.application";
+    };
+    5A0000000000000000000005 = {
+      isa = PBXFileSystemSynchronizedRootGroup;
+      path = AirplaneSystems;
+      sourceTree = "<group>";
+    };
+    5A0000000000000000000006 /* Generated library */ = {
+      isa = PBXFileReference;
+      lastKnownFileType = folder;
+      path = Library;
+      sourceTree = "<group>";
+    };
+    5A0000000000000000000007 = {
+      isa = PBXFileReference;
+      explicitFileType = wrapper.application;
+      includeInIndex = 0;
+      path = AirplaneSystems.app;
+      sourceTree = BUILT_PRODUCTS_DIR;
+    };
+    5A0000000000000000000008 = {
+      isa = PBXSourcesBuildPhase;
+      buildActionMask = 2147483647;
+      files = ();
+      runOnlyForDeploymentPostprocessing = 0;
+    };
+    5A0000000000000000000009 = {
+      isa = PBXFrameworksBuildPhase;
+      buildActionMask = 2147483647;
+      files = ();
+      runOnlyForDeploymentPostprocessing = 0;
+    };
+    5A000000000000000000000A = {
+      isa = PBXResourcesBuildPhase;
+      buildActionMask = 2147483647;
+      files = (5A000000000000000000000B);
+      runOnlyForDeploymentPostprocessing = 0;
+    };
+    5A000000000000000000000B = {isa = PBXBuildFile; fileRef = 5A0000000000000000000006; };
+    5A0000000000000000000010 = {
+      isa = XCConfigurationList;
+      buildConfigurations = (5A0000000000000000000012, 5A0000000000000000000013);
+      defaultConfigurationIsVisible = 0;
+      defaultConfigurationName = Release;
+    };
+    5A0000000000000000000011 = {
+      isa = XCConfigurationList;
+      buildConfigurations = (5A0000000000000000000014, 5A0000000000000000000015);
+      defaultConfigurationIsVisible = 0;
+      defaultConfigurationName = Release;
+    };
+    5A0000000000000000000012 = {
+      isa = XCBuildConfiguration;
+      buildSettings = {
+        CLANG_ENABLE_MODULES = YES;
+        DEBUG_INFORMATION_FORMAT = dwarf;
+        ENABLE_TESTABILITY = YES;
+        IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+        MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+        ONLY_ACTIVE_ARCH = YES;
+        SDKROOT = iphoneos;
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+        SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+      };
+      name = Debug;
+    };
+    5A0000000000000000000013 = {
+      isa = XCBuildConfiguration;
+      buildSettings = {
+        CLANG_ENABLE_MODULES = YES;
+        DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+        IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+        SDKROOT = iphoneos;
+        SWIFT_COMPILATION_MODE = wholemodule;
+        VALIDATE_PRODUCT = YES;
+      };
+      name = Release;
+    };
+    5A0000000000000000000014 = {
+      isa = XCBuildConfiguration;
+      buildSettings = {
+        ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+        CODE_SIGN_STYLE = Automatic;
+        CURRENT_PROJECT_VERSION = 1;
+        GENERATE_INFOPLIST_FILE = YES;
+        INFOPLIST_KEY_CFBundleDisplayName = "Airplane Systems";
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+        INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+        INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+        MARKETING_VERSION = 1.0;
+        SWIFT_OBJC_BRIDGING_HEADER = "Simulation.h";
+        OTHER_LDFLAGS = ("$(inherited)", "$(DERIVED_FILE_DIR)/libairplane_sim.a");
+        PRODUCT_BUNDLE_IDENTIFIER = com.andyfangdz.AirplaneSystems;
+        PRODUCT_NAME = "$(TARGET_NAME)";
+        SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+        SUPPORTS_MACCATALYST = NO;
+        SWIFT_VERSION = 5.0;
+        TARGETED_DEVICE_FAMILY = "1,2";
+      };
+      name = Debug;
+    };
+    5A0000000000000000000015 = {
+      isa = XCBuildConfiguration;
+      buildSettings = {
+        ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+        CODE_SIGN_STYLE = Automatic;
+        CURRENT_PROJECT_VERSION = 1;
+        GENERATE_INFOPLIST_FILE = YES;
+        INFOPLIST_KEY_CFBundleDisplayName = "Airplane Systems";
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+        INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+        INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+        MARKETING_VERSION = 1.0;
+        SWIFT_OBJC_BRIDGING_HEADER = "Simulation.h";
+        OTHER_LDFLAGS = ("$(inherited)", "$(DERIVED_FILE_DIR)/libairplane_sim.a");
+        PRODUCT_BUNDLE_IDENTIFIER = com.andyfangdz.AirplaneSystems;
+        PRODUCT_NAME = "$(TARGET_NAME)";
+        SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+        SUPPORTS_MACCATALYST = NO;
+        SWIFT_VERSION = 5.0;
+        TARGETED_DEVICE_FAMILY = "1,2";
+      };
+      name = Release;
+    };
+    5B1000000000000000000001 /* AirplaneSystemsTests */ = {
+      isa = PBXNativeTarget;
+      buildConfigurationList = 5B1000000000000000000004;
+      buildPhases = (5B1000000000000000000005, 5B1000000000000000000006);
+      buildRules = ();
+      dependencies = (5B1000000000000000000007);
+      fileSystemSynchronizedGroups = (5B1000000000000000000002);
+      name = AirplaneSystemsTests;
+      productName = AirplaneSystemsTests;
+      productReference = 5B1000000000000000000003;
+      productType = "com.apple.product-type.bundle.unit-test";
+    };
+    5B1000000000000000000002 = {isa = PBXFileSystemSynchronizedRootGroup; path = UnitTests; sourceTree = "<group>"; };
+    5B1000000000000000000003 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = AirplaneSystemsTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+    5B1000000000000000000004 = {isa = XCConfigurationList; buildConfigurations = (5B1000000000000000000008, 5B1000000000000000000009); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+    5B1000000000000000000005 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+    5B1000000000000000000006 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+    5B1000000000000000000007 = {isa = PBXTargetDependency; target = 5A0000000000000000000004; targetProxy = 5B1000000000000000000010; };
+    5B1000000000000000000010 = {isa = PBXContainerItemProxy; containerPortal = 5A0000000000000000000001; proxyType = 1; remoteGlobalIDString = 5A0000000000000000000004; remoteInfo = AirplaneSystems; };
+    5B1000000000000000000008 = {
+      isa = XCBuildConfiguration;
+      buildSettings = {
+        GENERATE_INFOPLIST_FILE = YES;
+        PRODUCT_BUNDLE_IDENTIFIER = com.andyfangdz.AirplaneSystemsTests;
+        PRODUCT_NAME = "$(TARGET_NAME)";
+        SWIFT_VERSION = 5.0;
+        TARGETED_DEVICE_FAMILY = "1,2";
+        BUNDLE_LOADER = "$(TEST_HOST)"; TEST_HOST = "$(BUILT_PRODUCTS_DIR)/AirplaneSystems.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/AirplaneSystems";
+      };
+      name = Debug;
+    };
+    5B1000000000000000000009 = {
+      isa = XCBuildConfiguration;
+      buildSettings = {
+        GENERATE_INFOPLIST_FILE = YES;
+        PRODUCT_BUNDLE_IDENTIFIER = com.andyfangdz.AirplaneSystemsTests;
+        PRODUCT_NAME = "$(TARGET_NAME)";
+        SWIFT_VERSION = 5.0;
+        TARGETED_DEVICE_FAMILY = "1,2";
+        BUNDLE_LOADER = "$(TEST_HOST)"; TEST_HOST = "$(BUILT_PRODUCTS_DIR)/AirplaneSystems.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/AirplaneSystems";
+      };
+      name = Release;
+    };
+    5B2000000000000000000001 /* AirplaneSystemsUITests */ = {
+      isa = PBXNativeTarget;
+      buildConfigurationList = 5B2000000000000000000004;
+      buildPhases = (5B2000000000000000000005, 5B2000000000000000000006);
+      buildRules = ();
+      dependencies = (5B2000000000000000000007);
+      fileSystemSynchronizedGroups = (5B2000000000000000000002);
+      name = AirplaneSystemsUITests;
+      productName = AirplaneSystemsUITests;
+      productReference = 5B2000000000000000000003;
+      productType = "com.apple.product-type.bundle.ui-testing";
+    };
+    5B2000000000000000000002 = {isa = PBXFileSystemSynchronizedRootGroup; path = UITests; sourceTree = "<group>"; };
+    5B2000000000000000000003 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = AirplaneSystemsUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+    5B2000000000000000000004 = {isa = XCConfigurationList; buildConfigurations = (5B2000000000000000000008, 5B2000000000000000000009); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+    5B2000000000000000000005 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+    5B2000000000000000000006 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+    5B2000000000000000000007 = {isa = PBXTargetDependency; target = 5A0000000000000000000004; targetProxy = 5B2000000000000000000010; };
+    5B2000000000000000000010 = {isa = PBXContainerItemProxy; containerPortal = 5A0000000000000000000001; proxyType = 1; remoteGlobalIDString = 5A0000000000000000000004; remoteInfo = AirplaneSystems; };
+    5B2000000000000000000008 = {
+      isa = XCBuildConfiguration;
+      buildSettings = {
+        GENERATE_INFOPLIST_FILE = YES;
+        PRODUCT_BUNDLE_IDENTIFIER = com.andyfangdz.AirplaneSystemsUITests;
+        PRODUCT_NAME = "$(TARGET_NAME)";
+        SWIFT_VERSION = 5.0;
+        TARGETED_DEVICE_FAMILY = "1,2";
+        TEST_TARGET_NAME = AirplaneSystems;
+      };
+      name = Debug;
+    };
+    5B2000000000000000000009 = {
+      isa = XCBuildConfiguration;
+      buildSettings = {
+        GENERATE_INFOPLIST_FILE = YES;
+        PRODUCT_BUNDLE_IDENTIFIER = com.andyfangdz.AirplaneSystemsUITests;
+        PRODUCT_NAME = "$(TARGET_NAME)";
+        SWIFT_VERSION = 5.0;
+        TARGETED_DEVICE_FAMILY = "1,2";
+        TEST_TARGET_NAME = AirplaneSystems;
+      };
+      name = Release;
+    };
+    5C0000000000000000000004 /* AirplaneSystemsMac */ = {
+      isa = PBXNativeTarget;
+      buildConfigurationList = 5C0000000000000000000011;
+      buildPhases = (5C00000000000000000000F0, 5C0000000000000000000008, 5C0000000000000000000009, 5C000000000000000000000A);
+      buildRules = ();
+      dependencies = ();
+      fileSystemSynchronizedGroups = (5A0000000000000000000005);
+      name = AirplaneSystemsMac;
+      productName = "Airplane Systems";
+      productReference = 5C0000000000000000000007;
+      productType = "com.apple.product-type.application";
+    };
+    5C0000000000000000000007 = {
+      isa = PBXFileReference;
+      explicitFileType = wrapper.application;
+      includeInIndex = 0;
+      path = "Airplane Systems.app";
+      sourceTree = BUILT_PRODUCTS_DIR;
+    };
+    5C0000000000000000000008 = {
+      isa = PBXSourcesBuildPhase;
+      buildActionMask = 2147483647;
+      files = ();
+      runOnlyForDeploymentPostprocessing = 0;
+    };
+    5C0000000000000000000009 = {
+      isa = PBXFrameworksBuildPhase;
+      buildActionMask = 2147483647;
+      files = ();
+      runOnlyForDeploymentPostprocessing = 0;
+    };
+    5C000000000000000000000A = {
+      isa = PBXResourcesBuildPhase;
+      buildActionMask = 2147483647;
+      files = (5C000000000000000000000B);
+      runOnlyForDeploymentPostprocessing = 0;
+    };
+    5C000000000000000000000B = {isa = PBXBuildFile; fileRef = 5A0000000000000000000006; };
+    5C0000000000000000000011 = {
+      isa = XCConfigurationList;
+      buildConfigurations = (5C0000000000000000000014, 5C0000000000000000000015);
+      defaultConfigurationIsVisible = 0;
+      defaultConfigurationName = Release;
+    };
+    5C0000000000000000000014 = {
+      isa = XCBuildConfiguration;
+      buildSettings = {
+        ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+        CURRENT_PROJECT_VERSION = 1;
+        GENERATE_INFOPLIST_FILE = YES;
+        INFOPLIST_KEY_CFBundleDisplayName = "Airplane Systems";
+        MARKETING_VERSION = 1.0;
+        SWIFT_OBJC_BRIDGING_HEADER = "Simulation.h";
+        OTHER_LDFLAGS = ("$(inherited)", "$(DERIVED_FILE_DIR)/libairplane_sim.a");
+        PRODUCT_BUNDLE_IDENTIFIER = com.andyfangdz.AirplaneSystemsMac;
+        PRODUCT_MODULE_NAME = AirplaneSystemsMac;
+        PRODUCT_NAME = "Airplane Systems";
+        INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.education";
+        ENABLE_APP_SANDBOX = YES;
+        ENABLE_HARDENED_RUNTIME = YES;
+        SDKROOT = macosx;
+        SUPPORTED_PLATFORMS = macosx;
+        MACOSX_DEPLOYMENT_TARGET = 14.0;
+        SWIFT_VERSION = 5.0;
+      };
+      name = Debug;
+    };
+    5C0000000000000000000015 = {
+      isa = XCBuildConfiguration;
+      buildSettings = {
+        ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+        CURRENT_PROJECT_VERSION = 1;
+        GENERATE_INFOPLIST_FILE = YES;
+        INFOPLIST_KEY_CFBundleDisplayName = "Airplane Systems";
+        MARKETING_VERSION = 1.0;
+        SWIFT_OBJC_BRIDGING_HEADER = "Simulation.h";
+        OTHER_LDFLAGS = ("$(inherited)", "$(DERIVED_FILE_DIR)/libairplane_sim.a");
+        PRODUCT_BUNDLE_IDENTIFIER = com.andyfangdz.AirplaneSystemsMac;
+        PRODUCT_MODULE_NAME = AirplaneSystemsMac;
+        PRODUCT_NAME = "Airplane Systems";
+        INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.education";
+        ENABLE_APP_SANDBOX = YES;
+        ENABLE_HARDENED_RUNTIME = YES;
+        SDKROOT = macosx;
+        SUPPORTED_PLATFORMS = macosx;
+        MACOSX_DEPLOYMENT_TARGET = 14.0;
+        SWIFT_VERSION = 5.0;
+      };
+      name = Release;
+    };
+    5C1000000000000000000001 /* AirplaneSystemsMacTests */ = {
+      isa = PBXNativeTarget;
+      buildConfigurationList = 5C1000000000000000000004;
+      buildPhases = (5C1000000000000000000005, 5C1000000000000000000006);
+      buildRules = ();
+      dependencies = (5C1000000000000000000007);
+      fileSystemSynchronizedGroups = (5B1000000000000000000002);
+      name = AirplaneSystemsMacTests;
+      productName = AirplaneSystemsMacTests;
+      productReference = 5C1000000000000000000003;
+      productType = "com.apple.product-type.bundle.unit-test";
+    };
+    5C1000000000000000000003 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = AirplaneSystemsMacTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+    5C1000000000000000000004 = {isa = XCConfigurationList; buildConfigurations = (5C1000000000000000000008, 5C1000000000000000000009); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+    5C1000000000000000000005 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+    5C1000000000000000000006 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+    5C1000000000000000000007 = {isa = PBXTargetDependency; target = 5C0000000000000000000004; targetProxy = 5C1000000000000000000010; };
+    5C1000000000000000000010 = {isa = PBXContainerItemProxy; containerPortal = 5A0000000000000000000001; proxyType = 1; remoteGlobalIDString = 5C0000000000000000000004; remoteInfo = AirplaneSystemsMac; };
+    5C1000000000000000000008 = {
+      isa = XCBuildConfiguration;
+      buildSettings = {
+        GENERATE_INFOPLIST_FILE = YES;
+        PRODUCT_BUNDLE_IDENTIFIER = com.andyfangdz.AirplaneSystemsMacTests;
+        PRODUCT_NAME = "$(TARGET_NAME)";
+        SWIFT_VERSION = 5.0;
+        SDKROOT = macosx;
+        SUPPORTED_PLATFORMS = macosx;
+        MACOSX_DEPLOYMENT_TARGET = 14.0;
+        BUNDLE_LOADER = "$(TEST_HOST)"; TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Airplane Systems.app/Contents/MacOS/Airplane Systems";
+      };
+      name = Debug;
+    };
+    5C1000000000000000000009 = {
+      isa = XCBuildConfiguration;
+      buildSettings = {
+        GENERATE_INFOPLIST_FILE = YES;
+        PRODUCT_BUNDLE_IDENTIFIER = com.andyfangdz.AirplaneSystemsMacTests;
+        PRODUCT_NAME = "$(TARGET_NAME)";
+        SWIFT_VERSION = 5.0;
+        SDKROOT = macosx;
+        SUPPORTED_PLATFORMS = macosx;
+        MACOSX_DEPLOYMENT_TARGET = 14.0;
+        BUNDLE_LOADER = "$(TEST_HOST)"; TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Airplane Systems.app/Contents/MacOS/Airplane Systems";
+      };
+      name = Release;
+    };
+  };
+  rootObject = 5A0000000000000000000001;
+}

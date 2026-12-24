@@ -16,18 +16,9 @@
  *   NAV/APR/REV: reverts to ROL with the old mode symbol flashing — no chime, no PFD annunciation.
  * - PT arrows show autotrim direction; solid PT without arrow = trim fault (red PITCH TRIM on the PFD).
  */
-import {
-  bankToHdg,
-  gsDots,
-  isLoc,
-  navDots,
-  pathVs,
-  stdRateBank,
-  trackHdg,
-  type FlightCmd,
-  type FlightState,
-  type NavSrc,
-} from "./flight";
+import { Kap, KapInput, Operation } from "@/simulation/layout.generated";
+import { transition } from "@/simulation/records";
+import { director, gsDots, isLoc, navDots, type FlightCmd, type FlightState, type NavSrc } from "./flight";
 
 export type Kap140Lat = "ROL" | "HDG" | "NAV" | "APR" | "REV";
 export type Kap140Vert = "VS" | "ALT" | "GS";
@@ -359,144 +350,101 @@ export function kap140Key(st: Kap140State, key: Kap140Key, fs: FlightState): Kap
   return s;
 }
 
-/** Per-frame logic: self-test, holds, captures, reversions, alerter, PT arrow. Same object back when nothing changed. */
+// One-based mode and zone codes match simulation/src/autopilot.rs.
+const laterals: Kap140Lat[] = ["ROL", "HDG", "NAV", "APR", "REV"];
+const verticals: Kap140Vert[] = ["VS", "ALT", "GS"];
+const tones: Kap140State["toneKind"][] = [null, "pft", "disc", "alert"];
+const zones: Kap140State["alert"]["zone"][] = ["at", "near", "out"];
+
+/** Automatic transitions, altitude alerter and autotrim after flight integration. */
 export function kap140Tick(st: Kap140State, fs: FlightState, dt: number): Kap140State {
   if (!st.powered) return st;
-  const now = fs.t;
-  let s: Kap140State | null = null;
-  const w = () => (s ??= { ...st, alert: { ...st.alert } });
-  const c = () => s ?? st;
-
-  if (!st.ready && now - st.on >= PFT_S + TEST_S) {
-    const x = w();
-    x.ready = true;
-    x.tone = now + 2;
-    x.toneKind = "pft";
-  }
-  if (st.ap && (kap140P(st, now) || kap140R(st) || st.fail.trim || fs.fail.att)) disengage(w(), now);
-  if (!c().ready) return c();
-
-  // continuous UP/DN
-  if (c().ap && c().hold && c().vert === "VS") {
-    const x = w();
-    x.vsRef = clamp(x.vsRef + (x.hold === "UP" ? 300 : -300) * dt, VS_MIN, VS_MAX);
-    x.disp = "vs";
-    x.dispUntil = now + 3;
-  }
-  // reversions: nav source switched / signal lost → ROL, old symbol flashes
-  const a = c();
-  if (
-    a.ap &&
-    (a.lat === "NAV" || a.lat === "APR" || a.lat === "REV" || a.latArm) &&
-    (!fs.navValid || fs.navSrc !== a.src)
-  ) {
-    const x = w();
-    x.lostLat = x.latArm ?? x.lat;
-    x.lat = "ROL";
-    x.latArm = null;
-    x.gsArm = false;
-    if (x.vert === "GS") {
-      x.vert = "VS";
-      x.vsRef = clamp(r100(fs.vs), VS_MIN, VS_MAX);
-      x.lostGs = true;
-    }
-  }
-  if (c().ap && c().vert === "GS" && fs.gsErr == null) {
-    const x = w();
-    x.vert = "VS";
-    x.vsRef = clamp(r100(fs.vs), VS_MIN, VS_MAX);
-    x.lostGs = true;
-    x.gsArm = true;
-  }
-  if (c().lostGs && c().gsArm && fs.gsErr != null && c().vert !== "GS") w().lostGs = false;
-  // lateral capture, then GS arming at localizer lock-on
-  const b = c(),
-    d = navDots(fs);
-  if (b.ap && b.latArm && d != null && Math.abs(d) < 2) {
-    const x = w();
-    x.lat = b.latArm;
-    x.latArm = null;
-    if (x.lat === "APR" && isLoc(fs.navSrc) && fs.gsErr != null) x.gsArm = true;
-  }
-  // glideslope capture (locks out the preselect)
-  const g = gsDots(fs),
-    e = c();
-  if (e.ap && e.gsArm && e.lat === "APR" && g != null && g >= -0.15 && g <= 0.3) {
-    const x = w();
-    x.vert = "GS";
-    x.gsArm = false;
-    x.altArm = false;
-  }
-  // altitude preselect capture
-  const f = c(),
-    err = f.selAlt - fs.alt;
-  if (
-    f.ap &&
-    f.altArm &&
-    f.vert === "VS" &&
-    !f.hold &&
-    Math.sign(fs.vs) === Math.sign(err) &&
-    Math.abs(err) <= Math.max(30, Math.abs(fs.vs) * 0.15)
-  ) {
-    const x = w();
-    x.vert = "ALT";
-    x.altRef = f.selAlt;
-    x.altArm = false;
-  }
-  // altitude alerter
-  const al = c().alert,
-    dist = Math.abs(fs.alt - c().selAlt),
-    side = Math.sign(fs.alt - c().selAlt);
-  const zone = dist <= 200 ? "at" : dist <= 1000 ? "near" : "out";
-  if (zone !== al.zone || (side !== al.side && side !== 0)) {
-    const x = w(),
-      n = { ...al, zone } as Kap140State["alert"];
-    if (zone === "near" && al.zone !== "near") {
-      n.from = al.zone === "at" ? "at" : "out";
-      x.tone = now + 1.5;
-      x.toneKind = "alert";
-    }
-    if (side !== al.side && side !== 0 && al.side !== 0 && !al.crossed) {
-      n.crossed = true;
-      n.flashUntil = now + 2;
-    }
-    if (side !== 0) n.side = side;
-    x.alert = n;
-  }
-  // PT arrow: autotrim follows the commanded pitch change
-  const h = c();
-  const cmd = kap140Command(h, fs);
-  const pt = !cmd || h.fail.trim ? null : cmd.vs! - fs.vs > 80 ? "up" : cmd.vs! - fs.vs < -80 ? "dn" : null;
-  if (pt !== h.pt) w().pt = pt;
-  if (pt) {
-    const x = w();
-    x.trim = clamp(x.trim + (pt === "up" ? 0.02 : -0.02) * dt, -1, 1);
-  }
-  return c();
+  const state = {
+    ready: st.ready,
+    ap: st.ap,
+    hold: st.hold === "UP" ? 1 : st.hold === "DN" ? -1 : 0,
+    lat: laterals.indexOf(st.lat) + 1,
+    latArm: st.latArm ? laterals.indexOf(st.latArm) + 1 : 0,
+    vert: verticals.indexOf(st.vert) + 1,
+    gsArm: st.gsArm,
+    altArm: st.altArm,
+    lostLat: st.lostLat ? laterals.indexOf(st.lostLat) + 1 : 0,
+    lostGs: st.lostGs,
+    vsRef: st.vsRef,
+    altRef: st.altRef,
+    apFlash: st.apFlash,
+    tone: st.tone,
+    toneKind: tones.indexOf(st.toneKind),
+    showVs: false,
+    dispUntil: st.dispUntil,
+    pt: st.pt === "up" ? 1 : st.pt === "dn" ? -1 : 0,
+    trim: st.trim,
+    zone: zones.indexOf(st.alert.zone) + 1,
+    from: zones.indexOf(st.alert.from) + 1,
+    side: st.alert.side,
+    crossed: st.alert.crossed,
+    flashUntil: st.alert.flashUntil,
+  };
+  const input = {
+    now: fs.t,
+    dt,
+    readyTime: st.on + (PFT_S + TEST_S),
+    failed: !!(kap140P(st, fs.t) || kap140R(st) || st.fail.trim || fs.fail.att),
+    trimFail: !!st.fail.trim,
+    navLost: !fs.navValid || fs.navSrc !== st.src,
+    loc: isLoc(fs.navSrc),
+    dots: navDots(fs) ?? NaN,
+    gs: gsDots(fs) ?? NaN,
+    gsErr: fs.gsErr ?? 0,
+    selected: st.selAlt,
+    altitude: fs.alt,
+    vs: fs.vs,
+    ias: fs.ias,
+    vsMin: VS_MIN,
+    vsMax: VS_MAX,
+  };
+  if (!transition(Operation.autopilotKap, Kap, state, KapInput, input)) return st;
+  return {
+    ...st,
+    ready: state.ready,
+    ap: state.ap,
+    hold: state.hold === 1 ? "UP" : state.hold === -1 ? "DN" : null,
+    lat: laterals[state.lat - 1],
+    latArm: state.latArm ? (laterals[state.latArm - 1] as Kap140State["latArm"]) : null,
+    vert: verticals[state.vert - 1],
+    gsArm: state.gsArm,
+    altArm: state.altArm,
+    lostLat: laterals[state.lostLat - 1] ?? null,
+    lostGs: state.lostGs,
+    vsRef: state.vsRef,
+    altRef: state.altRef,
+    apFlash: state.apFlash,
+    tone: state.tone,
+    toneKind: tones[state.toneKind],
+    disp: state.showVs ? "vs" : st.disp,
+    dispUntil: state.dispUntil,
+    pt: state.pt === 1 ? "up" : state.pt === -1 ? "dn" : null,
+    trim: state.trim,
+    alert: {
+      zone: zones[state.zone - 1],
+      from: state.from === 1 ? "at" : "out",
+      side: state.side,
+      crossed: state.crossed,
+      flashUntil: state.flashUntil,
+    },
+  };
 }
 
 /** What the servos fly while engaged (null when disengaged). Standard-rate turns, limited to ~18°; ALT holds with ±20 ft steps, held UP/DN = ±500 fpm. */
 export function kap140Command(st: Kap140State, fs: FlightState): FlightCmd | null {
   if (!st.powered || !st.ap) return null;
-  // "the KAP 140 limits bank angle in the 182T to approximately 18°" — Supplement 3 as bound in the N780CP POH
-  // (182TPHAUS-S3-01) p. S3-35; Rev 2 (S3-02) gives no figure
-  const maxB = Math.min(stdRateBank(fs), 18);
-  const bank =
-    st.lat === "HDG"
-      ? bankToHdg(fs, fs.hdgBug, maxB)
-      : st.lat === "NAV" || st.lat === "APR"
-        ? bankToHdg(fs, trackHdg(fs), maxB)
-        : st.lat === "REV"
-          ? bankToHdg(fs, trackHdg(fs, true), maxB)
-          : 0;
-  const held = st.hold ? (st.hold === "UP" ? 500 : -500) : null;
-  const vs =
-    st.vert === "VS"
-      ? st.vsRef
-      : st.vert === "ALT"
-        ? (held ?? clamp((st.altRef - fs.alt) * 5, -1000, 1000))
-        : pathVs(fs) - clamp((fs.gsErr ?? 0) * 6, -600, 600);
-  return { bank, vs };
+  return director(
+    fs,
+    st.lat,
+    st.vert,
+    { alt: st.altRef, vs: st.vsRef },
+    { kap: true, hold: st.hold ? (st.hold === "UP" ? 1 : -1) : 0 },
+  );
 }
 
 /* ---------- LCD ---------- */

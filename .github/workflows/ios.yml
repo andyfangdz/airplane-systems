@@ -1,0 +1,56 @@
+name: Native iOS
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ios/**
+      - simulation/**
+      - .github/workflows/ios.yml
+      - aircraft/**
+      - components/**
+      - engines/**
+      - fdr/**
+      - lib/**
+      - maneuvers/**
+      - tests/engine-mount.ts
+      - package*.json
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulator:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci --prefer-offline
+      - name: Build Rust kernels for Swift and check the WebAssembly layouts
+        run: |
+          rustup target add aarch64-apple-ios-sim x86_64-apple-ios
+          npm run sim:check
+          cd simulation
+          cargo test --locked
+          cargo rustc --locked --lib --release --crate-type staticlib
+      - run: npm run ios:build
+      - run: npm run ios:test -- --trace "$RUNNER_TEMP/wasm-frames.json" --gdu-trace "$RUNNER_TEMP/gdu.json"
+      - name: Check Swift decoding, native Rust and camera framing
+        run: |
+          swiftc -import-objc-header ios/Simulation.h ios/AirplaneSystems/{Library,Transforms,Simulation}.swift ios/Tests/Verify.swift simulation/target/release/libairplane_sim.a -o "$RUNNER_TEMP/verify"
+          "$RUNNER_TEMP/verify" "$RUNNER_TEMP/wasm-frames.json" "$RUNNER_TEMP/gdu.json"
+      - name: Install the Metal compiler if the image lacks it
+        run: xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
+      - name: Build SwiftUI and Metal for Simulator
+        run: |
+          xcodebuild -project ios/AirplaneSystems.xcodeproj -scheme AirplaneSystems \
+            -configuration Debug -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO build

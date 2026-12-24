@@ -1,3 +1,6 @@
+import { invoke } from "@/simulation/wasm";
+import { pack, unpack, exchange } from "@/simulation/records";
+import { Operation, Flight, Command, Guidance, ServoInput, ServoState, Surfaces } from "@/simulation/layout.generated";
 /**
  * Shared "flight state" for the avionics layer: a tiny deterministic integrator so the autopilots
  * (GFC 700, KAP 140) have something to fly and the PFD something to show. A teaching visual, not a
@@ -193,33 +196,143 @@ export function initFlight(p: Partial<FlightState> = {}): FlightState {
  */
 export function stepFlight(fs: FlightState, cmd: FlightCmd, dt: number, cfg = FLIGHT_DEFAULT): FlightState {
   if (!(dt > 0)) return fs;
-  const n: FlightState = { ...fs, t: fs.t + dt };
-  if (fs.onGround) return { ...n, roll: 0, vs: 0, iasDot: 0 };
-  const rr = cfg.rollRate * dt;
-  n.roll = fs.roll + clamp(clamp(cmd.bank, -cfg.maxBank, cfg.maxBank) - fs.roll, -rr, rr);
-  n.slip = clamp(((fs.roll - n.roll) / dt) * 0.04, -1, 1);
-  n.hdg = wrap360(fs.hdg + turnRate(n) * dt);
-  if (fs.hdgTurn != null) {
-    const t = fs.hdgTurn - wrap180(n.hdg - fs.hdg);
-    n.hdgTurn = Math.abs(t) < 180 || Math.abs(t) > 340 ? undefined : t;
-  }
-  let vsT = cmd.vs ?? (cmd.pitch != null ? vsForPitch(fs, cmd.pitch) : fs.vs);
-  if (fs.ias <= cfg.vMin) vsT = Math.min(vsT, vsForIas(fs, cfg.vMin, cfg)); // out of climb authority: mush at vMin
-  n.vs = fs.vs + clamp((clamp(vsT, -4000, 3000) - fs.vs) / cfg.tauVs, -600, 600) * dt;
-  n.alt = fs.alt + (n.vs / 60) * dt;
-  n.iasDot = (trimIas(fs, cfg) - n.vs / cfg.fpmPerKt - fs.ias) / cfg.tauIas;
-  n.ias = Math.max(cfg.vMin - 3, fs.ias + n.iasDot * dt);
-  n.pitch = pitchFor(n, n.vs);
-  const g = tasOf(n) / 3600; // nm/s
-  n.x = fs.x + g * Math.sin(n.hdg * D2R) * dt;
-  n.y = fs.y + g * Math.cos(n.hdg * D2R) * dt;
-  n.xtk = fs.xtk + g * Math.sin((n.hdg - fs.crs) * D2R) * dt;
-  if (fs.gsErr != null) n.gsErr = fs.gsErr + ((n.vs - pathVs(n)) / 60) * dt;
-  if (fs.vpath) n.vpath = { ...fs.vpath, err: fs.vpath.err + ((n.vs - fs.vpath.vs) / 60) * dt };
-  return n;
+  const data = new Float64Array(Flight.length + Command.length);
+  pack(data, 0, Flight, { ...fs, gsErr: fs.gsErr ?? NaN, pathErr: fs.vpath?.err, pathVs: fs.vpath?.vs });
+  pack(data, Flight.length, Command, {
+    ...cfg,
+    ...cmd,
+    dt,
+    vertical: cmd.vs,
+    onGround: fs.onGround,
+    crs: fs.crs,
+    power: fs.power,
+  });
+  invoke(Operation.flightFly, data);
+  const result = { ...fs };
+  unpack(data, 0, flightFields, result);
+  if (fs.hdgTurn != null && Number.isNaN(data[Flight.indexOf("hdgTurn")])) result.hdgTurn = undefined;
+  if (fs.vpath && !fs.onGround) result.vpath = { ...fs.vpath, err: data[Flight.indexOf("pathErr")] };
+  return result;
+}
+const flightFields = Flight.slice(0, Flight.indexOf("pathErr"));
+
+// Map the two panels' named modes onto the shared director inputs. A
+// missing pitch or VS channel is represented by NaN only at the ABI boundary.
+const lateralModes: Record<string, number> = {
+  ROL: 0,
+  HDG: 1,
+  GPS: 2,
+  VOR: 2,
+  LOC: 2,
+  VAPP: 2,
+  NAV: 2,
+  APR: 2,
+  BC: 3,
+  REV: 3,
+};
+const verticalModes: Record<string, number> = { PIT: 0, VS: 1, FLC: 2, ALT: 3, ALTS: 3, GS: 4, GP: 4, VPTH: 5 };
+export function director(
+  fs: FlightState,
+  lat: string,
+  vert: string,
+  ref: { rol?: number; pit?: number; alt: number; vs: number; ias?: number },
+  options: {
+    kap?: boolean;
+    maxBank?: number;
+    pitMin?: number;
+    pitMax?: number;
+    gaPitch?: number;
+    vmo?: number;
+    flight?: FlightCfg;
+    overspeed?: boolean;
+    hold?: number;
+  },
+): FlightCmd {
+  const data = new Float64Array(Guidance.length);
+  pack(data, 0, Guidance, {
+    ...fs,
+    ...(options.flight ?? FLIGHT_DEFAULT),
+    ...options,
+    kap: !!options.kap,
+    overspeed: !!options.overspeed,
+    hold: options.hold ?? 0,
+    lateral: lateralModes[lat] ?? 4,
+    vertical: verticalModes[vert] ?? (options.kap ? 4 : 6),
+    scale: cdiFullScale(fs.navSrc),
+    gsErr: fs.gsErr ?? 0,
+    pathVs: fs.vpath?.vs ?? 0,
+    pathErr: fs.vpath?.err ?? 0,
+    refRoll: ref.rol ?? 0,
+    refPitch: ref.pit,
+    refAlt: ref.alt,
+    refVs: ref.vs,
+    refIas: ref.ias,
+  });
+  invoke(Operation.flightGuidance, data);
+  const bank = data[Guidance.indexOf("bank")],
+    vs = data[Guidance.indexOf("vs")],
+    pitch = data[Guidance.indexOf("pitch")];
+  return options.kap
+    ? { bank, vs }
+    : { bank, vs: Number.isNaN(vs) ? undefined : vs, pitch: Number.isNaN(pitch) ? undefined : pitch };
 }
 
-/** Pilot's yoke → command: roll −1..1 → bank ±30°, pitch −1..1 → ±10° around `trimPitch`. */
+interface Axes {
+  pitch: number;
+  roll: number;
+  yaw: number;
+}
+
+/** Sample after the AP tick, using the command from the beginning of the flight step. */
+export function stepSurfaces(
+  model: "c172s" | "c182t" | "da40",
+  dt: number,
+  fs: FlightState,
+  pilot: Axes,
+  surfaces: Axes,
+  command: FlightCmd | null,
+  trim: number,
+  autotrim: boolean,
+  options: { stall?: number; warn?: boolean; stallDemo?: boolean; trimPrev?: number },
+) {
+  const state = {
+    trim,
+    trimPrev: options.trimPrev ?? trim,
+    trimRate: 0,
+    stallDemo: !!options.stallDemo,
+    horn: false,
+    vs: fs.vs,
+  } satisfies Record<(typeof ServoState)[number], number | boolean>;
+  const input = {
+    dt,
+    diamond: model === "da40",
+    skylane: model === "c182t",
+    ground: fs.onGround,
+    autotrim,
+    stall: options.stall ?? 0,
+    warn: !!options.warn,
+    ias: fs.ias,
+    alt: fs.alt,
+    roll: fs.roll,
+    pitch: fs.pitch,
+    bank: command?.bank ?? NaN,
+    targetPitch: command?.pitch ?? NaN,
+    targetVs: command?.vs ?? NaN,
+  } satisfies Record<(typeof ServoInput)[number], number | boolean>;
+  exchange(
+    Operation.flightServos,
+    [
+      [Surfaces, surfaces],
+      [ServoState, state],
+    ],
+    [
+      [ServoInput, input],
+      [Surfaces, pilot],
+    ],
+  );
+  return state;
+}
+
 export const yokeCmd = (roll: number, pitch: number, trimPitch = 2): FlightCmd => ({
   bank: roll * 30,
   pitch: trimPitch + pitch * 10,
