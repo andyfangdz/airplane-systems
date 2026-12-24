@@ -19,10 +19,11 @@ final class StudyTests: XCTestCase {
     return session
   }
 
-  func testGDUDisplaysAndElectricalReversion() throws {
+  func testGDUDisplaysAndElectricalReversion() async throws {
     let study = try session()
     let displays = study.panel.displays
-    func halves() throws -> (Data, Data) {
+    func halves() async throws -> (Data, Data) {
+      await displays.finishDrawing()
       let image = try XCTUnwrap(displays.image)
       XCTAssertEqual(image.width, 2048)
       XCTAssertEqual(image.height, 768)
@@ -46,12 +47,13 @@ final class StudyTests: XCTestCase {
       study.choose(model)
       study.select(try XCTUnwrap(model.systems.first { $0.id == "avionics" }))
       study.paused = true
-      let normal = try halves()
+      let normal = try await halves()
       XCTAssertNotEqual(normal.0, normal.1, id)
       XCTAssertTrue(
         normal.0.contains(where: { $0 > 0 }) && normal.1.contains(where: { $0 > 0 }), id)
       let atlas = try XCTUnwrap(displays.image)
       displays.update(study.snapshot.flight)
+      await displays.finishDrawing()
       XCTAssertTrue(displays.image === atlas, "Unchanged display should reuse the atlas")
       #if os(macOS)
         let attachment = XCTAttachment(
@@ -63,12 +65,12 @@ final class StudyTests: XCTestCase {
       attachment.lifetime = .keepAlways
       add(attachment)
       study.update(key: "avx.backup", value: 1)
-      let backup = try halves()
+      let backup = try await halves()
       XCTAssertTrue(backup.0 == backup.1 && backup.0 != normal.0, id)
       study.update(key: "avx.backup", value: 0)
       study.inspector = false
       study.update(key: "avx.pfdFail", value: 1)
-      let reverted = try halves()
+      let reverted = try await halves()
       XCTAssertFalse(reverted.0.contains(where: { $0 != 0 }), id)
       XCTAssertTrue(reverted.1.contains(where: { $0 != 0 }), id)
       XCTAssertTrue(displays.mfd)
@@ -82,31 +84,38 @@ final class StudyTests: XCTestCase {
       } else {
         study.update(key: "avx.mfdFail", value: 1)
       }
-      let dark = try halves()
+      let dark = try await halves()
       XCTAssertFalse(dark.0.contains(where: { $0 != 0 }) || dark.1.contains(where: { $0 != 0 }), id)
       XCTAssertNil(study.error)
     }
   }
 
-  func testGDUAutopilotAndPitotStudy() throws {
+  func testGDUAutopilotAndPitotStudy() async throws {
     let study = try session()
     let plane = try XCTUnwrap(study.models.first { $0.id == "c172s" })
     study.choose(plane)
     study.select(try XCTUnwrap(plane.systems.first { $0.id == "autopilot" }))
     let screens = study.panel.displays
+    await screens.finishDrawing()
     let autopilot = try XCTUnwrap(screens.image)
     study.update(key: "fs:hdgBug", value: 230)
+    await screens.finishDrawing()
     XCTAssertFalse(screens.image === autopilot)
     study.choose(try XCTUnwrap(study.models.first { $0.id == "pitot-static" }))
     XCTAssertNil(screens.image)
     study.update(key: "avionics", value: 1)
     XCTAssertTrue(screens.singleDisplay)
     XCTAssertFalse(screens.mfd)
+    await screens.finishDrawing()
     let working = try XCTUnwrap(screens.image)
     study.update(key: "adc", value: 1)
+    await screens.finishDrawing()
     XCTAssertNil(study.snapshot.flight?.airspeed)
     XCTAssertFalse(screens.image === working)
+    // Pull the power while the painter is still busy with the last page.
+    study.update(key: "adc", value: 0)
     study.update(key: "avionics", value: 0)
+    await screens.finishDrawing()
     XCTAssertNil(screens.image)
     XCTAssertNil(study.error)
   }
@@ -114,6 +123,8 @@ final class StudyTests: XCTestCase {
   private final class DisplayProbe: StudyDisplay {
     var cycles: [Float] = []
     var elapsedTimes: [Double] = []
+    var pictures = 0
+    func refreshDisplays(_ session: StudySession) { pictures += 1 }
     func refresh(_ session: StudySession, elapsed: Double) {
       elapsedTimes.append(elapsed)
       if let cycle = session.motion["cycle"] { cycles.append(cycle) }
@@ -209,6 +220,44 @@ final class StudyTests: XCTestCase {
     XCTAssertNotEqual(study.viewState.revision, study.cameraRevision)
   }
 
+  func testAirplaneSystemsFitEveryStageShape() async throws {
+    let study = try session()
+    for model in study.models where model.category == "Airplanes" {
+      study.choose(model)
+      await study.loadModel()
+      let assets = try XCTUnwrap(study.assets)
+      let parts = assets.assembly.parts
+      for system in model.systems where !["overview", "avionics"].contains(system.id) {
+        study.select(system)
+        let name = model.id + " " + system.id
+        let framing = Orbit.framing(system, parts: parts, equipped: study.equipped)
+        var orbit = Orbit()
+        // A phone with and without the inspector, then a desktop window.
+        for aspect: Float in [1.4, 0.6, 1] {
+          orbit.aspect = aspect
+          orbit.reset(for: study, system: system, assets: assets)
+          for part in framing.parts {
+            let center = Point3(point: part.center)
+            let e = Point3(point: part.extent)
+            for i in 0..<8 {
+              let corner =
+                center
+                + Point3(i & 1 == 0 ? e.x : -e.x, i & 2 == 0 ? e.y : -e.y, i & 4 == 0 ? e.z : -e.z)
+              let p = orbit.projection * SIMD4(corner, 1)
+              XCTAssertGreaterThan(p.w, 0, name)
+              XCTAssertLessThan(max(abs(p.x), abs(p.y)) / p.w, 1, "\(name) \(part.name) \(aspect)")
+            }
+          }
+        }
+        // Wings and tail stay in every view that shows the whole airplane.
+        if ["airframe", "controls", "fuel", "lighting"].contains(system.id) {
+          XCTAssertFalse(framing.closeUp, name)
+        }
+        if ["engine", "propeller"].contains(system.id) { XCTAssertTrue(framing.closeUp, name) }
+      }
+    }
+  }
+
   func testDisplaySamplesThreeDistinctCrankPosesPerTickAcrossWrap() throws {
     let study = try session()
     study.choose(try XCTUnwrap(study.models.first { $0.id == "io390" }))
@@ -301,7 +350,7 @@ final class StudyTests: XCTestCase {
   }
 
   #if os(iOS)
-    func testFullScreenInstrumentsStayLiveWithoutUpdatingTheCoveredCockpit() throws {
+    func testFullScreenInstrumentsStayLiveWithoutUpdatingTheCoveredCockpit() async throws {
       let study = try session()
       let plane = try XCTUnwrap(study.models.first { $0.id == "c172s" })
       study.choose(plane)
@@ -309,16 +358,22 @@ final class StudyTests: XCTestCase {
       let probe = DisplayProbe()
       study.display = probe
       let displays = study.panel.displays
+      await displays.finishDrawing()
       let before = try XCTUnwrap(displays.image)
+      probe.pictures = 0
       displays.expanded = true
       study.update(key: "fs:hdgBug", value: 230)
       for _ in 0..<6 { study.update(StudySession.tickSeconds) }
+      await displays.finishDrawing()
       XCTAssertNotNil(displays.image)
       XCTAssertFalse(before === displays.image)
+      XCTAssertEqual(probe.pictures, 0)
       XCTAssertTrue(probe.elapsedTimes.isEmpty)
       displays.expanded = false
       study.update(key: "fs:hdgBug", value: 231)
       XCTAssertEqual(probe.elapsedTimes, [0])
+      await displays.finishDrawing()
+      XCTAssertEqual(probe.pictures, 1)
     }
 
     func testExplodeAndReassembleWhilePaused() async throws {
@@ -377,6 +432,98 @@ final class StudyTests: XCTestCase {
       study.update(key: "explode", value: 1)
       XCTAssertEqual(view.assemblySeparation, 1)
       XCTAssertEqual(view.presentedOrbit.distance, destination.distance, accuracy: 0.0001)
+    }
+
+    func testCameraFliesBetweenViewsAndCoasts() async throws {
+      let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+      let scene = try XCTUnwrap(scenes.first { $0.activationState == .foregroundActive } ?? scenes.first)
+      let window = try XCTUnwrap(scene.keyWindow ?? scene.windows.first)
+      let study = try session()
+      let model = try XCTUnwrap(study.models.first { $0.id == "sr20" })
+      study.choose(model)
+      await study.loadModel()
+      study.paused = true
+      let assets = try XCTUnwrap(study.assets)
+      let view = StudyView(
+        frame: CGRect(x: 0, y: 0, width: 240, height: 180), device: MTLCreateSystemDefaultDevice())
+      view.cameraState = study.viewState
+      try view.prepare(assets, engine: false)
+      window.addSubview(view)
+      defer { view.removeFromSuperview() }
+      study.display = view
+      view.refresh(study)
+      // The first view of a model appears in place.
+      XCTAssertFalse(view.cameraState.moving)
+
+      let overview = view.presentedOrbit
+      var start = CACurrentMediaTime()
+      study.select(try XCTUnwrap(model.systems.first { $0.id == "engine" }))
+      view.refresh(study)
+      XCTAssertTrue(view.cameraState.moving)
+      XCTAssertEqual(view.presentedOrbit.target, overview.target)
+      XCTAssertEqual(view.presentedOrbit.distance, overview.distance, accuracy: 0.0001)
+      let engine = view.orbit
+      XCTAssertNotEqual(engine.target, overview.target)
+      view.displayFrame(at: start + 0.5)
+      let middle = view.presentedOrbit
+      XCTAssertEqual(middle.distance, (overview.distance + engine.distance) / 2, accuracy: 0.3)
+      // A new sample of the paused study must not end the flight.
+      view.refresh(study)
+      XCTAssertTrue(view.cameraState.moving)
+      view.displayFrame(at: start + 1.1)
+      XCTAssertFalse(view.cameraState.moving)
+      XCTAssertEqual(view.presentedOrbit.target, engine.target)
+
+      // Focus on a part and return to the saved view, both in flight.
+      let part = try XCTUnwrap(assets.assembly.parts.firstIndex { $0.name == "GSU 75 ADAHRS 1" })
+      start = CACurrentMediaTime()
+      study.inspect(part, focus: true)
+      view.refresh(study)
+      XCTAssertTrue(view.cameraState.moving)
+      view.displayFrame(at: start + 1.1)
+      let focus = view.presentedOrbit
+      start = CACurrentMediaTime()
+      study.inspect(nil)
+      view.refresh(study)
+      XCTAssertTrue(view.cameraState.moving)
+      XCTAssertEqual(view.presentedOrbit.target, focus.target)
+      view.displayFrame(at: start + 1.1)
+      XCTAssertEqual(view.presentedOrbit.target, engine.target)
+      XCTAssertEqual(view.presentedOrbit.distance, engine.distance, accuracy: 0.0001)
+
+      // A touch stops the camera where it is.
+      start = CACurrentMediaTime()
+      study.orient(.top)
+      view.refresh(study)
+      view.displayFrame(at: start + 0.4)
+      let caught = view.presentedOrbit
+      view.holdCamera()
+      XCTAssertFalse(view.cameraState.moving)
+      XCTAssertEqual(view.presentedOrbit.pitch, caught.pitch, accuracy: 0.0001)
+      XCTAssertEqual(view.presentedOrbit.distance, caught.distance, accuracy: 0.0001)
+
+      // A slow release stays put. A flick keeps turning, then settles.
+      view.release(CGPoint(x: 20, y: 0), pan: false)
+      XCTAssertNil(view.coast)
+      let yaw = view.orbit.yaw
+      start = CACurrentMediaTime()
+      view.release(CGPoint(x: 600, y: 0), pan: false)
+      XCTAssertNotNil(view.coast)
+      for frame in 1...240 { view.displayFrame(at: start + Double(frame) / 60) }
+      XCTAssertNil(view.coast)
+      XCTAssertEqual(yaw - view.orbit.yaw, 600 / 5.003 * 0.009, accuracy: 0.03)
+
+      // The walk moves between stations, and Reduce Motion cuts.
+      study.walk(to: 0)
+      view.refresh(study)
+      XCTAssertTrue(view.cameraState.moving)
+      view.reduceMotion = true
+      study.walk(to: 1)
+      view.refresh(study)
+      XCTAssertFalse(view.cameraState.moving)
+      XCTAssertEqual(view.presentedOrbit.target, view.orbit.target)
+      view.release(CGPoint(x: 600, y: 0), pan: false)
+      XCTAssertNil(view.coast)
     }
 
     func testMetalDrawableMatchesActiveDisplay() async throws {
@@ -731,13 +878,16 @@ final class StudyTests: XCTestCase {
         pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
       spec.usage = .renderTarget
       spec.storageMode = .shared
-      let color = try XCTUnwrap(device.makeTexture(descriptor: spec))
-      target.colorAttachments[0].texture = color
+      // Resolve the same four samples per pixel as the view on screen.
+      target.colorAttachments[0].resolveTexture = try XCTUnwrap(device.makeTexture(descriptor: spec))
+      spec.textureType = .type2DMultisample
+      spec.sampleCount = StudyView.samples
+      spec.storageMode = .private
+      target.colorAttachments[0].texture = try XCTUnwrap(device.makeTexture(descriptor: spec))
       target.colorAttachments[0].loadAction = .clear
-      target.colorAttachments[0].storeAction = .store
+      target.colorAttachments[0].storeAction = .multisampleResolve
       target.colorAttachments[0].clearColor = StudyBackdrop(.light).clear
       spec.pixelFormat = .depth32Float
-      spec.storageMode = .private
       target.depthAttachment.texture = try XCTUnwrap(device.makeTexture(descriptor: spec))
       target.depthAttachment.loadAction = .clear
       return target
@@ -746,7 +896,7 @@ final class StudyTests: XCTestCase {
       _ view: StudyView, in target: MTLRenderPassDescriptor, name: String, includeGrid: Bool = true
     ) async throws -> (CGImage, [UInt32])
     {
-      let color = try XCTUnwrap(target.colorAttachments[0].texture)
+      let color = try XCTUnwrap(target.colorAttachments[0].resolveTexture)
       let width = color.width
       let height = color.height
       let command = try XCTUnwrap(view.render(target, includeGrid: includeGrid))
@@ -803,7 +953,9 @@ final class StudyTests: XCTestCase {
         view.orbit.reset(for: study, system: system, assets: assets)
         if system.id == "avionics" {
           if model.id == "sr20" { XCTAssertEqual(study.snapshot.flight?.headingText, "360") }
-          view.updateDisplays(study.panel.displays)
+          await study.panel.displays.finishDrawing()
+          view.refreshDisplays(study)
+          await view.finishUpload()
         }
         #if os(macOS) && EXPORT_LIBRARY_PREVIEWS
           if system.id == "overview" {
@@ -845,7 +997,13 @@ final class StudyTests: XCTestCase {
             let background = isolated[0]
             let lines = pixels.indices.filter { isolated[$0] == background && pixels[$0] != background }
             XCTAssertGreaterThan(lines.count, width, name)
-            let solid = pixels.indices.filter { isolated[$0] != background }
+            // Antialiasing blends the outline with whatever is behind it. The
+            // floor must not show through anywhere inside the outline.
+            let solid = pixels.indices.filter { i in
+              [0, -1, 1, -width, width].allSatisfy {
+                pixels.indices.contains(i + $0) && isolated[i + $0] != background
+              }
+            }
             let unobscured = solid.filter { pixels[$0] == isolated[$0] }
             XCTAssertGreaterThan(unobscured.count, solid.count * 99 / 100, name)
           }

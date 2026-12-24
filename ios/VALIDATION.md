@@ -50,6 +50,21 @@ The Mac Debug test rendered 50 offscreen orbit frames per model at 1280 × 960. 
 
 The first repository run timed out on one IO-390 test during concurrent builds. All 45 tests in that file passed in isolation. The full `npm run check` rerun passed 5,502 unit tests, 141 compiled React tests and 99 trusted-preview tests. All 33 offline deployment tests passed separately.
 
+## Smoother camera and background displays
+
+Tested December 24, 2026 with Xcode 27.3 on an iPhone 18 Pro simulator and Apple silicon Mac. No physical device was used, so frame rate, battery use and the Duo's own layouts are unmeasured for this change.
+
+The scene now uses 4× multisampling. Moves between systems, stations and focused parts ease over one second, a touch stops them, and a flick keeps turning the model briefly. A new test checks that all seven airplanes keep the framed parts in view at phone, tall phone and square shapes. Flight controls, fuel, lighting and structure views show the whole airplane.
+
+A background actor now paints the cockpit displays. An optimized Mac harness timed 200 simulation updates on the main thread for each view, before and after the change on the same machine:
+
+| Update on the main thread, avionics and autopilot views | Before       | After      |
+| ------------------------------------------------------- | ------------ | ---------- |
+| 95th percentile                                         | 19.4–20.3 ms | 1.2–1.5 ms |
+| Longest                                                 | 21.1–23.0 ms | 2.4–4.2 ms |
+
+All 19 iPhone and 15 Mac hosted tests passed. Eight of nine applicable iPhone UI tests passed. `testInspectorAndPartSelectionSurviveRotation` still fails while clearing the part search, as it did before this change.
+
 ## Mini G1000 and Perspective+
 
 On December 12, 2026, the C172S Avionics view ran in the [Mac Release app](Validation/g1000-mac.png) and on [iPhone 18 Pro Simulator](Validation/g1000-iphone.jpg). The [SR22T on iPhone Duo Simulator](Validation/g1000-duo.jpg) shows the Perspective+ layout. The [two screen images](Validation/g1000-perspective.jpg) show the native rendering before Metal projects it onto the panel. On the [11-inch iPad Pro in portrait](Validation/g1000-ipad.jpg), placing the readings beside the display keeps the compass and softkey row visible at the same time.

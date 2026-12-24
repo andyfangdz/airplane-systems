@@ -47,12 +47,23 @@ import SwiftUI
 // The current Metal surface receives these updates for this window only.
 @MainActor protocol StudyDisplay: AnyObject {
   func refresh(_ session: StudySession, elapsed: Double)
+  func refreshDisplays(_ session: StudySession)
 }
 
 @MainActor @Observable final class StudySession {
   static let tickSeconds = 1.0 / 20
   private let defaults: UserDefaults
-  init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+  init(defaults: UserDefaults = .standard) {
+    self.defaults = defaults
+    panel.displays.onImage = { [weak self] in
+      guard let self else { return }
+      #if os(iOS)
+        // The full-screen viewer covers the cockpit. It catches up on closing.
+        if panel.displays.expanded { return }
+      #endif
+      display?.refreshDisplays(self)
+    }
+  }
 
   private(set) var models: [StudyModel] = []
   private(set) var model: StudyModel?
@@ -181,6 +192,8 @@ import SwiftUI
     camera = position.mode
     cameraRevision += 1
     if var orbit = position.orbit {
+      viewState.departure = viewState.presented
+      viewState.land()
       orbit.aspect = viewState.orbit.aspect
       viewState.orbit = orbit
       viewState.revision = cameraRevision
@@ -245,8 +258,8 @@ import SwiftUI
 
   private func flushPanel() {
     guard panelPending, inspector || system?.id == "avionics" else { return }
-    // Screen planes stay live even with the inspector closed. Compose once
-    // per instrument sample, independently of the display link and solver.
+    // Screen planes stay live even with the inspector closed. Sample once per
+    // instrument update, independently of the display link and solver.
     panel.displays.update(snapshot.flight)
     if inspector { panel.apply(snapshot) }
     panelPending = !inspector
@@ -257,7 +270,6 @@ import SwiftUI
     _ next: Snapshot?, motion nextMotion: [String: Float], elapsed: Double, immediate: Bool
   ) {
     let moved = motion != nextMotion
-    let previousImage = panel.displays.image
     if moved { motion = nextMotion }
     if let next, next != snapshot {
       snapshot = next
@@ -267,10 +279,10 @@ import SwiftUI
     if immediate || paused || panelElapsed >= 0.2 { flushPanel() }
     #if os(iOS)
       // The full-screen viewer consumes the same instrument images directly.
-      // Skip motion and texture uploads for the covered 3D cockpit.
+      // Skip motion for the covered 3D cockpit.
       if panel.displays.expanded { return }
     #endif
-    if moved || previousImage !== panel.displays.image || immediate {
+    if moved || immediate {
       display?.refresh(self, elapsed: immediate ? 0 : elapsed)
     }
   }

@@ -42,18 +42,48 @@ extension Orbit {
     let group = engine && system.id != "overview" && study.step == nil
     let isolated = group && study.xray ? parts.filter { $0.sys.contains(system.id) } : []
     var overview: [Part] = []
+    var closeUp = false
+    var airplaneSystem = false
     if study.step == nil && (system.id == "overview" || engine) {
       overview = isolated.isEmpty ? parts : isolated
       if assets.id == "eights-on-pylons" {
         // Fit the maneuver paths, excluding the surrounding farmland.
         overview = parts.filter { $0.role == "wind0" || $0.role == "wind15" }
       }
+    } else if study.step == nil, study.model?.category == "Airplanes" {
+      airplaneSystem = true
+      (overview, closeUp) = Self.framing(system, parts: parts, equipped: study.equipped)
     }
     reset(
       study.step?.cam ?? system.cam, mode: study.camera,
       focus: study.focused.map { parts[$0] }, overview: overview,
-      centerGroup: !isolated.isEmpty, exploded: engine && study.motion["explode"] == 1,
+      centerGroup: !isolated.isEmpty || airplaneSystem,
+      closeUp: closeUp, exploded: engine && study.motion["explode"] == 1,
       preserveViewAngleAndZoom: preserveViewAngleAndZoom)
+  }
+
+  // The authored cameras suit a desktop window. Compare each one with the
+  // distance that shows the whole airplane to see what its author meant.
+  static func framing(_ system: StudySystem, parts: [Part], equipped: Bool)
+    -> (parts: [Part], closeUp: Bool)
+  {
+    let airplane = parts.filter { $0.skin && $0.visible(equipped: equipped) }
+    var whole = Orbit()
+    whole.reset(system.cam, mode: .original, focus: nil, overview: airplane, centerGroup: true)
+    let closeness = whole.radius / whole.distance
+    // A wide view keeps both wings and the tail in the picture.
+    if closeness > 0.58 { return (airplane, false) }
+    // A look at the instrument panel stays where it is. Antennas and wiring
+    // of the same system can reach the tail.
+    if closeness < 0.2 { return ([], false) }
+    let group = parts.filter {
+      $0.sys.contains(system.id) && $0.spotlightOnly != true && $0.screen == nil
+        && $0.visible(equipped: equipped)
+    }
+    // Wiring that runs to the wingtips needs nearly as much room as the airplane.
+    var close = Orbit()
+    close.reset(system.cam, mode: .original, focus: nil, overview: group, centerGroup: true)
+    return close.distance > 0.65 * whole.distance ? (airplane, false) : (group, true)
   }
 }
 
@@ -126,15 +156,13 @@ final class StudyView: MTKView, StudyDisplay {
 
   private weak var study: StudySession?
   private var playback = MotionPlayback()
-  private var explosion: AssemblyTransition?
-  private var cameraFrom: Orbit?
-  private var progress: Float = 1
-  var presentedOrbit: Orbit {
-    cameraFrom.map { orbit.moving(from: $0, fraction: progress) } ?? orbit
-  }
+  private var explosion: Transition?
+  private(set) var coast: Coast?
+  var presentedOrbit: Orbit { cameraState.presented }
   var assemblySeparation: Float? { previousMotion["explode"] }
   private var link: CADisplayLink?
   private var pendingDraw = false
+  private var separation: Float = 0
 
   func requestFrame() {
     // While animating, submit camera changes and the new pose together.
@@ -144,15 +172,26 @@ final class StudyView: MTKView, StudyDisplay {
   private var visibleInputs = Set<String>()
 
   fileprivate func stopPlayback() {
+    coast = nil
+    cameraState.land()
+    stopMotion()
+  }
+
+  // Pausing the airplane or starting a walk leaves a camera move under way.
+  private func stopMotion() {
+    playback = MotionPlayback()
+    explosion = nil
+    stopClockIfIdle()
+  }
+
+  private func stopClockIfIdle() {
+    guard playback.end == nil, explosion == nil, coast == nil, !cameraState.moving else { return }
     link?.invalidate()
     link = nil
     if pendingDraw {
       pendingDraw = false
       invalidateSurface()
     }
-    playback = MotionPlayback()
-    explosion = nil
-    cameraFrom = nil
   }
 
   private func animate() {
@@ -173,7 +212,7 @@ final class StudyView: MTKView, StudyDisplay {
 
   func displayFrame(at timestamp: Double) {
     guard let session = study, session.display === self, let parts = session.assets?.assembly.parts,
-      window != nil, session.windowVisible, !reduceMotion, session.step == nil
+      window != nil, session.windowVisible, !reduceMotion
     else {
       stopPlayback()
       return
@@ -182,14 +221,21 @@ final class StudyView: MTKView, StudyDisplay {
     // timeline so main-thread scheduling jitter doesn't modulate shaft speed.
     let time = timestamp - 1.0 / 60 - StudySession.tickSeconds
     var motion = playback.pose(at: time) ?? previousMotion
-    if let explosion {
-      progress = explosion.progress(at: timestamp)
-      motion["explode"] = explosion.value(at: progress)
+    if cameraState.moving {
+      cameraState.advance(to: timestamp)
       pendingDraw = true
-      if progress == 1 {
-        self.explosion = nil
-        cameraFrom = nil
-      }
+    }
+    if var coast {
+      let delta = coast.step(to: timestamp)
+      self.coast = coast.finished ? nil : coast
+      moveCamera(CGPoint(x: CGFloat(delta.x), y: CGFloat(delta.y)), pan: coast.pan)
+    }
+    if let explosion {
+      let progress = explosion.progress(at: timestamp)
+      motion["explode"] = explosion.value(at: progress)
+      separation = progress
+      pendingDraw = true
+      if progress == 1 { self.explosion = nil }
     } else if let assemblySeparation, motion["explode"] != assemblySeparation {
       // A solver sample can predate the last frame of the presentation.
       motion["explode"] = assemblySeparation
@@ -205,7 +251,7 @@ final class StudyView: MTKView, StudyDisplay {
     if let end = playback.end, time > end + StudySession.tickSeconds / 2 {
       playback = MotionPlayback()
     }
-    if playback.end == nil && explosion == nil { stopPlayback() }
+    stopClockIfIdle()
   }
 
   func refresh(_ session: StudySession, elapsed: Double = 0) {
@@ -216,23 +262,35 @@ final class StudyView: MTKView, StudyDisplay {
     motion["equipment"] = session.equipped ? 1 : 0
     let now = CACurrentMediaTime()
     let sameSystem = style?.system == system.id && step == nil
-    let canAnimate = sameSystem && !reduceMotion && window != nil && session.windowVisible
+    let canMove = style != nil && !reduceMotion && window != nil && session.windowVisible
+    let canAnimate = canMove && sameSystem
     let goal = motion["explode"]
     let previousGoal = explosion?.to ?? assemblySeparation
     let toggled = sameSystem && goal != nil && previousGoal != nil && goal != previousGoal
-    if !canAnimate { stopPlayback() }
-    if cameraState.revision != session.cameraRevision {
-      let origin = presentedOrbit
-      orbit.reset(for: session, system: system, assets: assets, preserveViewAngleAndZoom: toggled)
-      cameraState.revision = session.cameraRevision
-      cameraFrom = canAnimate && toggled ? origin : nil
+    if !canMove { stopPlayback() } else if !canAnimate { stopMotion() }
+    let restored = cameraState.departure
+    cameraState.departure = nil
+    if restored != nil || cameraState.revision != session.cameraRevision {
+      let origin = restored ?? presentedOrbit
+      if cameraState.revision != session.cameraRevision {
+        orbit.reset(for: session, system: system, assets: assets, preserveViewAngleAndZoom: toggled)
+        cameraState.revision = session.cameraRevision
+      }
+      coast = nil
+      cameraState.land()
+      if canMove {
+        // The camera follows the assemblies in step when they move apart.
+        cameraState.fly(
+          from: origin, start: now, duration: toggled ? Transition.assembly : Transition.camera)
+        animate()
+      }
     }
     if canAnimate, toggled, let goal, let from = assemblySeparation {
-      explosion = AssemblyTransition(from: from, to: goal, start: now)
-      progress = 0
+      explosion = Transition(from: from, to: goal, start: now, duration: Transition.assembly)
+      separation = 0
       animate()
     }
-    let screenChanged = system.id == "avionics" && updateDisplays(session.panel.displays)
+    refreshDisplays(session)
     if elapsed > 0, canAnimate, !session.paused, style?.equipment == motion["equipment"],
       style?.wind == motion["wind"]
     {
@@ -241,21 +299,20 @@ final class StudyView: MTKView, StudyDisplay {
         playback.append(motion, from: previousMotion, at: now, elapsed: elapsed)
         animate()
       }
-      if screenChanged { requestFrame() }
       return
     }
     if let explosion {
       playback = MotionPlayback()
-      motion["explode"] = explosion.value(at: progress)
+      motion["explode"] = explosion.value(at: separation)
     } else {
-      stopPlayback()
+      stopMotion()
     }
     let moved = updateAppearance(
       assets.assembly.parts, system: system, xray: session.xray, dark: dark,
       selected: session.selected, step: step, motion: motion,
       walkIndex: session.walkIndex, playing: !reduceMotion && step == nil,
       focusing: session.focused != nil && session.focused == session.selected)
-    if screenChanged || moved { requestFrame() }
+    if moved { requestFrame() }
   }
 
   var cameraState = CameraState()
@@ -268,6 +325,7 @@ final class StudyView: MTKView, StudyDisplay {
     let xray, dark, focusing: Bool
     let selected, step: Int?
     let equipment, wind: Float?
+    let screens: Bool
   }
   private var style: Style?
   // A shaft assembly can contain dozens of separate meshes. Group by
@@ -302,7 +360,9 @@ final class StudyView: MTKView, StudyDisplay {
   var onPick: ((Int?) -> Void)?
   var onReset: (() -> Void)?
   private var queue: MTLCommandQueue?
-  private var pipeline: MTLRenderPipelineState?
+  // Every Metal device that runs the app supports four samples.
+  static let samples = 4
+  private var pipeline, pickPipeline: MTLRenderPipelineState?
   private var gridPipeline: MTLRenderPipelineState?
   private var groundY: Float?
   private var opaqueDepth, transparentDepth: MTLDepthStencilState?
@@ -310,17 +370,27 @@ final class StudyView: MTKView, StudyDisplay {
   private var materials = [Appearance]()
   private var paint, cockpit: MTLTexture?
   private var lastImage: CGImage?
-  @discardableResult func updateDisplays(_ displays: CockpitDisplays) -> Bool {
-    guard let device, let image = displays.image, image !== lastImage else { return false }
-    // Each command buffer retains its immutable texture until GPU completion.
-    guard
-      let texture = try? MTKTextureLoader(device: device).newTexture(
-        cgImage: image, options: [.SRGB: false, .generateMipmaps: true])
-    else { return false }
-    cockpit = texture
+  private var upload: Task<Void, Never>?
+  // MetalKit copies the picture and builds its smaller sizes in the background.
+  // Each command buffer retains its immutable texture until GPU completion.
+  func refreshDisplays(_ session: StudySession) {
+    guard session.system?.id == "avionics", let device,
+      let image = session.panel.displays.image, image !== lastImage
+    else { return }
     lastImage = image
-    return true
+    upload = Task { [weak self] in
+      let texture = try? await MTKTextureLoader(device: device).newTexture(
+        cgImage: image, options: [.SRGB: false, .generateMipmaps: true])
+      // A newer picture may have finished first.
+      guard let self, let texture, lastImage === image else { return }
+      let first = cockpit == nil
+      cockpit = texture
+      // The screens show plain glass until there is a picture to put on them.
+      if first, let study { refresh(study) } else { requestFrame() }
+    }
   }
+
+  func finishUpload() async { await upload?.value }
 
   private var pickAt: CGPoint?
   private var spin: Float = 0
@@ -359,6 +429,10 @@ final class StudyView: MTKView, StudyDisplay {
     enableSetNeedsDisplay = true
     depthStencilPixelFormat = .depth32Float
     colorPixelFormat = .bgra8Unorm
+    sampleCount = Self.samples
+    // Four depth samples per pixel would cost more memory than the picture.
+    // Apple GPUs keep them in tile memory and never write them out.
+    if device.supportsFamily(.apple1) { depthStencilStorageMode = .memoryless }
     #if os(iOS)
       isMultipleTouchEnabled = true
       registerForTraitChanges([UITraitDisplayScale.self]) { (view: StudyView, _) in
@@ -369,6 +443,7 @@ final class StudyView: MTKView, StudyDisplay {
     descriptor.vertexFunction = library.makeFunction(name: "studyVertex")
     descriptor.fragmentFunction = library.makeFunction(name: "studyFragment")
     descriptor.depthAttachmentPixelFormat = depthStencilPixelFormat
+    descriptor.rasterSampleCount = Self.samples
     let attachment = descriptor.colorAttachments[0]!
     attachment.pixelFormat = colorPixelFormat
     attachment.isBlendingEnabled = true
@@ -377,6 +452,10 @@ final class StudyView: MTKView, StudyDisplay {
     attachment.sourceRGBBlendFactor = .sourceAlpha
     attachment.destinationRGBBlendFactor = .oneMinusSourceAlpha
     pipeline = try device.makeRenderPipelineState(descriptor: descriptor)
+    // Part IDs can't be averaged, so the pick pass keeps one sample.
+    descriptor.rasterSampleCount = 1
+    pickPipeline = try device.makeRenderPipelineState(descriptor: descriptor)
+    descriptor.rasterSampleCount = Self.samples
     if groundY != nil {
       descriptor.vertexFunction = library.makeFunction(name: "gridVertex")
       descriptor.fragmentFunction = library.makeFunction(name: "gridFragment")
@@ -460,6 +539,7 @@ final class StudyView: MTKView, StudyDisplay {
     private func invalidateSurface() { needsDisplay = true }
 
     override func mouseDown(with event: NSEvent) {
+      holdCamera()
       anchor = event.locationInWindow
       dragging = false
     }
@@ -555,7 +635,14 @@ final class StudyView: MTKView, StudyDisplay {
     @objc private func drag(_ gesture: UIPanGestureRecognizer) {
       let delta = gesture.translation(in: self)
       gesture.setTranslation(.zero, in: self)
-      moveCamera(delta, pan: gesture.minimumNumberOfTouches == 2)
+      let pan = gesture.minimumNumberOfTouches == 2
+      moveCamera(delta, pan: pan)
+      if gesture.state == .ended { release(gesture.velocity(in: self), pan: pan) }
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+      holdCamera()
+      super.touchesBegan(touches, with: event)
     }
 
     override func didMoveToWindow() {
@@ -578,22 +665,30 @@ final class StudyView: MTKView, StudyDisplay {
   #endif
 
   private func zoomBy(_ factor: Float) {
-    orbit.zoom(by: factor)
-    cameraFrom?.zoom(by: factor)
+    cameraState.adjust { $0.zoom(by: factor) }
     describeZoom("\(Int((100 / orbit.zoomScale).rounded())) percent")
     requestFrame()
   }
 
   private func moveCamera(_ delta: CGPoint, pan: Bool) {
-    if pan {
-      let height = Float(max(1, bounds.height))
-      orbit.pan(Float(delta.x), Float(delta.y), height: height)
-      cameraFrom?.pan(Float(delta.x), Float(delta.y), height: height)
-    } else {
-      orbit.yaw -= Float(delta.x) * 0.009
-      orbit.pitch = min(1.569, max(-1.569, orbit.pitch + Float(delta.y) * 0.009))
-    }
+    let (x, y) = (Float(delta.x), Float(delta.y))
+    let height = Float(max(1, bounds.height))
+    cameraState.adjust { if pan { $0.pan(x, y, height: height) } else { $0.turn(x, y) } }
     requestFrame()
+  }
+
+  // Touching the model catches a coasting or flying camera.
+  func holdCamera() {
+    coast = nil
+    // Separating assemblies carry their camera along until they stop.
+    if explosion == nil { cameraState.hold() }
+  }
+
+  func release(_ velocity: CGPoint, pan: Bool) {
+    guard !reduceMotion, window != nil else { return }
+    coast = Coast(
+      velocity: [Float(velocity.x), Float(velocity.y)], pan: pan, at: CACurrentMediaTime())
+    if coast != nil { animate() }
   }
 
   private func resizeStage(scale: CGFloat) {
@@ -604,7 +699,7 @@ final class StudyView: MTKView, StudyDisplay {
       let aspect = Float(size.width / size.height)
       if drawableSize != size || orbit.aspect != aspect {
         drawableSize = size
-        orbit.aspect = aspect
+        cameraState.adjust { $0.aspect = aspect }
         requestFrame()
       }
     }
@@ -618,7 +713,7 @@ final class StudyView: MTKView, StudyDisplay {
     let next = Style(
       system: system.id, xray: xray, dark: dark, focusing: focusing, selected: selected,
       step: walkIndex,
-      equipment: motion["equipment"], wind: motion["wind"])
+      equipment: motion["equipment"], wind: motion["wind"], screens: cockpit != nil)
     // Reuse colors, pick masks and every static transform between simulation samples.
     if style == next { return updateTransforms(parts, motion: motion, playing: playing) }
     spin = playing ? motion["spin"] ?? 0 : 0
@@ -732,7 +827,7 @@ final class StudyView: MTKView, StudyDisplay {
     -> MTLCommandBuffer?
   {
     guard !materials.isEmpty, let device, let command = queue?.makeCommandBuffer(),
-      let pipeline, let vertices, let indices, tables.count == 3,
+      let pipeline, let pickPipeline, let vertices, let indices, tables.count == 3,
       available.wait(timeout: .now()) == .success
     else { return nil }
     let table = tables[tableIndex]
@@ -746,7 +841,7 @@ final class StudyView: MTKView, StudyDisplay {
     let projection = camera.projection
     func encode(_ descriptor: MTLRenderPassDescriptor, passes: [SIMD4<Float>]) {
       guard let encoder = command.makeRenderCommandEncoder(descriptor: descriptor) else { return }
-      encoder.setRenderPipelineState(pipeline)
+      encoder.setRenderPipelineState(passes[0].x >= 2 ? pickPipeline : pipeline)
       encoder.setFragmentTexture(paint, index: 0)
       encoder.setFragmentTexture(cockpit ?? paint, index: 1)
       encoder.setVertexBuffer(vertices, offset: 0, index: 0)
