@@ -58,6 +58,22 @@ function stairCheek(x: number) {
     .translate(x - 0.0215, 0, 0);
 }
 
+function trimToSkin(tray: THREE.BufferGeometry) {
+  // Trim the hidden corners of the risers to the shallow curved door tray.
+  // At the top and bottom of the skin a rectangular riser would poke through.
+  const vertices = tray.getAttribute("position");
+  for (let i = 0; i < vertices.count; i++) {
+    const p = fromOpen(new THREE.Vector3().fromBufferAttribute(vertices, i));
+    const inner = FUSE.onSkin(p.x, p.y, -1, 1).z + 0.008;
+    if (p.z >= inner) continue;
+    p.z = inner;
+    const q = atOpen(p);
+    vertices.setXYZ(i, q.x, q.y, q.z);
+  }
+  tray.computeVertexNormals();
+  return tray;
+}
+
 export function addEntry(cat: Catalogue) {
   function moving(geo: () => THREE.BufferGeometry, deployed: boolean, options: Omit<PartSpec, "geo" | "sys">) {
     cat.part(
@@ -119,19 +135,7 @@ export function addEntry(cat: Catalogue) {
           box(0.625, riser - 0.024, 0.028).translate(p.x, p.y + riser / 2 - 0.005, p.z + going / 2),
         ]),
       ]);
-      // Trim the hidden corners of the risers to the shallow curved door tray.
-      // At the top and bottom of the skin a rectangular riser would poke through.
-      const vertices = tray.getAttribute("position");
-      for (let i = 0; i < vertices.count; i++) {
-        const p = fromOpen(new THREE.Vector3().fromBufferAttribute(vertices, i));
-        const inner = FUSE.onSkin(p.x, p.y, -1, 1).z + 0.008;
-        if (p.z >= inner) continue;
-        p.z = inner;
-        const q = atOpen(p);
-        vertices.setXYZ(i, q.x, q.y, q.z);
-      }
-      tray.computeVertexNormals();
-      return tray;
+      return trimToSkin(tray);
     },
     true,
     {
@@ -140,8 +144,24 @@ export function addEntry(cat: Catalogue) {
       pin: true,
       note: "Six steps are built into the inside face of the door. The molded stair sides follow the curvature of the outer skin.",
       color: "#dbdcda",
-      solidColor: "#e0e0db",
+      solidColor: "#a9aaa6",
     },
+  );
+  moving(
+    () =>
+      trimToSkin(
+        mergeGeos(
+          steps.map((p) =>
+            new RoundedBoxGeometry(0.585, riser - 0.03, 0.034, 1, 0.004).translate(
+              p.x,
+              p.y + riser / 2 - 0.005,
+              p.z + going / 2,
+            ),
+          ),
+        ),
+      ),
+    true,
+    { id: "entry.riser-inserts", name: "Stair risers", solidColor: "#5d6165" },
   );
   moving(
     () =>

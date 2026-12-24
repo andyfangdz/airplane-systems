@@ -35,4 +35,18 @@ concealBehindTrim(CAT, [
   "Mixture control cable",
   "Throttle control cable",
   "Selector valve enclosure",
+  // Under-floor runs whose tops reach the carpet.
+  "Rudder turnbuckle",
+  "GSM 86 servo mount",
+  "Pitch servo capstan",
+  "Capstan stiffener ring",
+  "Capstan cable guard",
+  "Capstan bridle wrap",
+  "Capstan groove exit transitions",
+  "Bridle cable clamp",
+  "Bridle cable end fitting",
+  "Bridle clamp spacer",
+  "Pitch trim adapter → pitch servo harness",
+  "Flap torque tube coupler",
+  "WX-500 processor (optional)",
 ]);

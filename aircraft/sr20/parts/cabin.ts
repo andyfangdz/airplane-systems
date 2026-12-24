@@ -9,7 +9,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { mergeGeos, roundEnds, sweepGeo } from "@/lib/geometry";
 import { clamp, ease, type Vec3 } from "@/lib/math";
-import { flapKnob } from "@/aircraft/cirrus/cockpit";
+import { extinguisherBottle, extinguisherMount, flapKnob } from "@/aircraft/cirrus/cockpit";
 import { glareshield, instrumentPanel } from "@/aircraft/cirrus/glareshield";
 import { FUSE, box, cyl, tubeGeo } from "../geometry";
 import { useSR20 } from "../store";
@@ -544,40 +544,15 @@ part(() => box(0.03, 0.004, 0.025), ["caps", "cabin"], {
 // POH 7-94 and AMM 26-20, Fig 26-20-1. The cradle bridges to the
 // left duct trim. Model the bottle horizontally with the head facing aft.
 const extinguisher: Vec3 = [2.115, -0.411, -0.457];
-part(
-  () =>
-    mergeGeos([
-      cyl(0.036, 0.181, "x", 24),
-      new THREE.SphereGeometry(0.036, 24, 10).scale(0.62, 1, 1).translate(-0.089, 0, 0),
-      cyl(0.014, 0.03, "x").translate(-0.109, 0, 0),
-    ]),
-  ["cabin"],
-  {
-    id: "parts.cabin.fire-extinguisher.030",
-    pos: extinguisher,
-    color: "#D32640",
-    name: "Fire extinguisher",
-    note: "Halon 1211, class B & C. Quick-release bracket on the forward, outboard wall of the pilot footwell (POH 7-94, AMM 26-20 Fig 26-20-1). Horizontal bottle shown with the head aft. Size, offset and head direction are illustrative.",
-    pin: true,
-  },
-);
-part(
-  () =>
-    mergeGeos([
-      ...[-0.051, 0.055].flatMap((x) => [
-        cyl(0.038, 0.012, "x", 24).translate(x, 0, 0),
-        box(0.022, 0.025, 0.037).translate(x, 0, -0.059),
-      ]),
-      box(0.165, 0.038, 0.011).translate(0, 0, -0.04),
-      cyl(0.013, 0.026, "x", 16).translate(-0.13, 0, 0),
-      ...[-1, 1].map((s) =>
-        new RoundedBoxGeometry(0.008, 0.079, 0.016, 1, 0.003).rotateZ(s * 0.12).translate(-0.136 - s * 0.009, 0.024, 0),
-      ),
-      cyl(0.012, 0.02, "z").translate(-0.132, 0, 0.016),
-    ]),
-  ["cabin"],
-  { id: "parts.cabin.extinguisher-mount", pos: extinguisher, color: "#36393C" },
-);
+part(extinguisherBottle, ["cabin"], {
+  id: "parts.cabin.fire-extinguisher.030",
+  pos: extinguisher,
+  color: "#D32640",
+  name: "Fire extinguisher",
+  note: "Halon 1211, class B & C. Quick-release bracket on the forward, outboard wall of the pilot footwell (POH 7-94, AMM 26-20 Fig 26-20-1). Horizontal bottle shown with the head aft. Size, offset and head direction are illustrative.",
+  pin: true,
+});
+part(extinguisherMount, ["cabin"], { id: "parts.cabin.extinguisher-mount", pos: extinguisher, color: "#36393C" });
 part(() => new RoundedBoxGeometry(0.26, 0.107, 0.167, 2, 0.028), ["cabin"], {
   id: "parts.cabin.armrest-egress-hammer-hour-meters.031",
   pos: [1.315, -0.219, 0],

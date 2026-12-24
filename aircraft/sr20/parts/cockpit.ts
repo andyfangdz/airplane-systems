@@ -8,6 +8,7 @@ import type { Vec3 } from "@/lib/math";
 import { box, cyl, topY } from "../geometry";
 import { live } from "../model";
 import { useSR20 } from "../store";
+import { leverSlots, mixtureGrip, powerGrip } from "@/aircraft/cirrus/cockpit";
 import { STACK } from "./cabin";
 import { part } from "./catalogue";
 
@@ -43,18 +44,7 @@ for (const [key, offset, name, color, value, note] of [
     () =>
       mergeGeos([
         box(0.015, 0.139, 0.006).translate(0, 0.068, 0),
-        key === "power"
-          ? new RoundedBoxGeometry(0.044, 0.037, 0.071, 2, 0.015).translate(0, 0.138, 0)
-          : mergeGeos([
-              cyl(0.017, 0.029, "z", 20),
-              ...Array.from({ length: 6 }, (_, i) =>
-                cyl(0.006, 0.027, "z", 10).translate(
-                  0.016 * Math.cos((i * Math.PI) / 3),
-                  0.016 * Math.sin((i * Math.PI) / 3),
-                  0,
-                ),
-              ),
-            ]).translate(0, 0.137, 0),
+        key === "power" ? powerGrip().translate(0, 0.138, 0) : mixtureGrip().translate(0, 0.137, 0),
       ]),
     ["engine", "cabin"],
     {
@@ -72,11 +62,11 @@ for (const [key, offset, name, color, value, note] of [
     },
   );
 // Lever slots and raised quadrant rails, approximate proportions from Fig. 7-7.
-part(
-  () => mergeGeos([-0.035, 0.04].map((z) => new RoundedBoxGeometry(0.131, 0.006, 0.017, 1, 0.003).translate(0, 0, z))),
-  ["cabin", "engine"],
-  { id: "parts.cockpit.quadrant", color: "#151719", pos: [CONSOLE_LEVERS[0], -0.27, 0] },
-);
+part(() => leverSlots(), ["cabin", "engine"], {
+  id: "parts.cockpit.quadrant",
+  color: "#151719",
+  pos: [CONSOLE_LEVERS[0], -0.27, 0],
+});
 part(
   () => mergeGeos([-1, 1].map((s) => new RoundedBoxGeometry(0.544, 0.013, 0.012, 1, 0.006).translate(0, 0, s * 0.108))),
   ["cabin"],

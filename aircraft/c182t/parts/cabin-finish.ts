@@ -22,4 +22,5 @@ concealBehindTrim(CAT, [
   "Cabin manifold",
   "Aileron cable pulley (lower forward cabin)",
   "Steering bungee spring",
+  "Tailcone stringer",
 ]);

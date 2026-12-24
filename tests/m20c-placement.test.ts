@@ -360,12 +360,13 @@ describe("M20C gear wells and occupied cabin (OM pp. 6–7)", () => {
   }, 30_000); // Builds the refined source hull in addition to both wing skins.
 
   it("puts the Johnson-bar handle in the matching lock socket at both ends", () => {
-    const handle = namedPart(CAT, "Gear handle safety latch (thumb button)");
+    const handle = namedPart(CAT, "Landing gear retraction lever (Johnson bar)");
+    expect(bounds(handle, new THREE.Matrix4()).max.y).toBeCloseTo(JBAR.len, 5);
     for (const [f, name] of [
       [0, "Down-lock socket"],
       [1, "Up-lock socket"],
     ] as const) {
-      const p = bounds(handle, gearMatrix("jbar", f)).getCenter(V(0, 0, 0));
+      const p = V(0, JBAR.len, 0).applyMatrix4(gearMatrix("jbar", f));
       const socket = bounds(namedPart(CAT, name)).getCenter(V(0, 0, 0));
       expect(p.distanceTo(socket)).toBeLessThan(0.021);
       expect(f === 0 ? p.x > JBAR.pivot[0] : p.x < JBAR.pivot[0]).toBe(true);

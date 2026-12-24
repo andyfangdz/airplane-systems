@@ -86,6 +86,7 @@ A third pass the same day compared each cabin with photographs of the real airpl
 - Every gauge and display is now drawn on iPhone and Mac with X-ray off: the M20C gauges and radios, all Falcon 6X displays, the MD302, the Cessna and DA40 round standby instruments, and the PFD and MFD in place on the panel. The app replays the web drawing code through a small canvas recorder. The library check replays every face of all seven airplanes and confirms that a paused airplane sends nothing new.
 - Seats have shaped cushions, backs and head cushions. The SR22T shares the SR20's keypads, pedals, air vents, climate knobs, flap knob and parking brake handle. The C172S belts are flat black webbing.
 - Windshields and windows are clear from inside instead of tinted by the livery.
+- A follow-up closed a gap in the DA40 roof and seated its GPS antennas, gave the canopy window a seal and catch, shortened the M20C gear lever so its socket sits below the panel instead of over it, and shared the SR20's levers and extinguisher with the SR22T. It also toned down the Falcon 6X stairs and hid under-floor parts and C182T stringers that showed through the trim.
 
 Seats, trim and panel layouts are visual fits, not measurements. The control wheels overlap the bottom of the PFD in the C172S and C182T, as in the real airplanes.
 

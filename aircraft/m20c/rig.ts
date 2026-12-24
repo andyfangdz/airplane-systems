@@ -74,7 +74,7 @@ export const SERVO = {
 
 /* ---------- gear ---------- */
 /** Johnson bar pivot on the floor between the seats: handle up and forward in the down-lock socket under the panel; swung down and aft to the floor socket. */
-export const JBAR = { pivot: [1.25, -0.66, 0.0] as Vec3, len: 0.62, downAng: 15 * D2R, upAng: 90 * D2R };
+export const JBAR = { pivot: [1.25, -0.66, 0.0] as Vec3, len: 0.4, downAng: 15 * D2R, upAng: 90 * D2R };
 export const johnsonAngle = (fraction: number) => lerp(-JBAR.downAng, JBAR.upAng, clamp(fraction, 0, 1));
 export const johnsonTip = (fraction: number) =>
   V(0, JBAR.len, 0)

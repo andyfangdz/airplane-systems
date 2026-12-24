@@ -9,7 +9,7 @@ import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { mergeGeos, roundEnds, sweepGeo, tubeGeo } from "@/lib/geometry";
 import { clamp, ease, type Vec3 } from "@/lib/math";
-import { flapKnob } from "@/aircraft/cirrus/cockpit";
+import { extinguisherBottle, extinguisherMount, flapKnob } from "@/aircraft/cirrus/cockpit";
 import { glareshield, instrumentPanel } from "@/aircraft/cirrus/glareshield";
 import { FUSE, box, cyl, lowerSkinY } from "../geometry";
 import { live } from "../model";
@@ -732,16 +732,18 @@ part(() => box(0.03, 0.004, 0.025), ["caps", "cabin"], {
   name: "CAPS cover black forward tab",
   note: "Pull this black tab at the forward edge to remove the cover (POH 13772-007 7-96). Size schematic.",
 });
-part(() => cyl(0.04, 0.24), ["cabin"], {
+// Forward outboard side of the pilot-side footwell (POH 13772-007 7-93; Fig 7-20 item 32, p. 7-88). The POH gives no
+// dimensions: the SR20's bottle and cradle at the matching station.
+const extinguisher: Vec3 = [2.115, -0.411, -0.457];
+part(extinguisherBottle, ["cabin"], {
   id: "parts.cabin.fire-extinguisher.034",
-  // Forward outboard side of the pilot-side footwell (POH 13772-007 7-93; Fig 7-20 item 32, p. 7-88). The POH gives no
-  // dimensions: position approximate, set 30 mm higher and 20 mm inboard so the bottle clears the curved belly.
-  pos: [2.18, -0.42, -0.48],
+  pos: extinguisher,
   color: "#D32640",
   name: "Fire extinguisher",
-  note: "Halon 1211, class B & C. Mounted on the forward outboard side of the pilot-side footwell (POH 13772-007 7-93). About 2.5 lb; check gauge/pin preflight. Position approximate.",
+  note: "Halon 1211, class B & C. Mounted on the forward outboard side of the pilot-side footwell (POH 13772-007 7-93). About 2.5 lb; check gauge/pin preflight. Position and shape approximate.",
   pin: true,
 });
+part(extinguisherMount, ["cabin"], { id: "parts.cabin.extinguisher-mount", pos: extinguisher, color: "#36393C" });
 // POH 7-94: the egress hammer lies in the centre armrest (aft end here; size and position approximate). Registered
 // first, it carries the armrest's label, which keeps it clear of the fire extinguisher's in the default cabin view.
 part(() => box(0.06, 0.02, 0.03), ["cabin"], {

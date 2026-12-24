@@ -17,6 +17,7 @@ import type { Vec3 } from "@/lib/math";
 import { box, cyl, topY } from "../geometry";
 import { flapPositionLit, live } from "../model";
 import { useSR22T } from "../store";
+import { leverSlots, mixtureGrip, powerGrip } from "@/aircraft/cirrus/cockpit";
 import { STACK } from "./cabin";
 import { CONSOLE_QUADRANT, part } from "./catalogue";
 
@@ -127,7 +128,7 @@ const LEVER_SWING = 0.35;
 const leverPitch = (v: number) => LEVER_SWING * (1 - 2 * v);
 /** Lever in its pivot frame: a shaft from just above the console top (y −0.27, cabin.ts) to the grip. */
 const leverGeo = (grip: THREE.BufferGeometry) =>
-  mergeGeos([box(0.012, 0.13, 0.01).translate(0, 0.125, 0), grip.translate(0, 0.2, 0)]);
+  mergeGeos([box(0.012, 0.125, 0.01).translate(0, 0.1275, 0), grip.translate(0, 0.2, 0)]);
 (
   [
     [
@@ -136,7 +137,7 @@ const leverGeo = (grip: THREE.BufferGeometry) =>
         -0.035,
         "Power lever",
         "#20262B",
-        box(0.03, 0.03, 0.05),
+        powerGrip(),
         () => SR().eng.lever,
         "Single-lever power (throttle) control, labelled MAX-POWER-IDLE: cable-linked to the throttle body / fuel-metering valve; toward MAX opens the throttle and meters more fuel. No propeller control; the governor holds 2500 RPM (POH 13772-007 7-32; Fig 7-7 item 8, 7-34; Fig 7-4 (2 of 2) item 13, 7-15).",
       ],
@@ -147,7 +148,7 @@ const leverGeo = (grip: THREE.BufferGeometry) =>
         0.04,
         "Mixture lever",
         "#C8313B",
-        cyl(0.014, 0.02, "z", 16),
+        mixtureGrip(),
         () => SR().eng.mix,
         "Mixture control lever, labelled RICH-MIXTURE-CUTOFF: cable-linked to the mixture valve in the engine-driven fuel pump; forward enriches, full aft (CUTOFF) closes the valve (POH 13772-007 7-32; Fig 7-7 item 10, 7-34; Fig 7-4 (2 of 2) item 13, 7-15).",
       ],
@@ -169,6 +170,11 @@ const leverGeo = (grip: THREE.BufferGeometry) =>
     note: note + " Travel and size illustrative.",
   }),
 );
+part(() => leverSlots(0.016), ["cabin"], {
+  id: "parts.cockpit.lever-slots",
+  color: "#151719",
+  pos: [CONSOLE_QUADRANT[0], -0.262, CONSOLE_QUADRANT[2]],
+});
 // Right side face of the console box (cabin.ts: z 0.13), level with the lever pivot.
 part(() => cyl(0.025, 0.012, "z", 24), ["engine", "cabin"], {
   id: "parts.cockpit.friction-control-wheel.006",

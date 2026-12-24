@@ -1,5 +1,6 @@
 /** M20C landing gear: manual Johnson bar and its sockets, torque tube, mains and nose gear with rubber discs, brakes, lights and horn. */
-
+import * as THREE from "three";
+import { mergeGeos } from "@/lib/geometry";
 import { V, type Vec3 } from "@/lib/math";
 
 import { FW, PANEL_X, box, cyl, sph, tubeGeo, wingP } from "../geometry";
@@ -224,38 +225,56 @@ part(() => box(0.012, 0.43, NOSE_WELL.halfWidth * 2), ["gear", "cabin"], {
     note: "One of two curved nose wheel-well doors, fitted to the actual lower-cowl aperture. The schematic inclined hinges and 4 mm panel thickness are approximate; the linkage holds the doors open while the tire passes, then closes them over the retracted gear.",
   }),
 );
+/** Steel cup over the end of the lowered handle. Shape illustrative. */
+const downLockSocket = () =>
+  mergeGeos([
+    cyl(0.021, 0.03, "y", 24).translate(0, 0.008, 0),
+    new THREE.TorusGeometry(0.0205, 0.0028, 8, 24).rotateX(Math.PI / 2).translate(0, -0.007, 0),
+  ]).rotateZ(-JBAR.downAng);
+/** Distance from the socket forward to the panel, whose lower edge carries it. */
+const socketReach = PANEL_X - johnsonTip(0).x;
+part(() => box(socketReach, 0.006, 0.034).translate(socketReach / 2 + 0.008, 0.02, 0), ["gear"], {
+  id: "parts.gear.down-lock-bracket",
+  pos: johnsonTip(0).toArray() as Vec3,
+  color: "#3F4B54",
+  solidColor: "#8E959A",
+});
 // Johnson bar and its sockets
 part(
   () => {
-    const g = cyl(0.016, JBAR.len, "y");
-    g.translate(0, JBAR.len / 2, 0);
-    return g;
+    // Plain tube with a ribbed steel hand grip at the free end, as in cabin photographs.
+    const tube = JBAR.len - 0.12;
+    return mergeGeos([
+      cyl(0.011, tube, "y", 20).translate(0, tube / 2, 0),
+      cyl(0.0155, 0.12, "y", 20).translate(0, tube + 0.06, 0),
+      ...[0.012, 0.03, 0.048, 0.066, 0.084].map((y) => cyl(0.0175, 0.007, "y", 20).translate(0, tube + y, 0)),
+    ]);
   },
   ["gear"],
   {
     id: "parts.gear.landing-gear-retraction-lever-johnson-bar.016",
     parent: "jbar",
     color: "#D32640",
+    solidColor: "#B4B9BD",
     name: "Landing gear retraction lever (Johnson bar)",
     note: "Manual retraction: press the thumb latch, slide the handle out of the down-lock socket under the panel and swing it rapidly down to the floor into the up-lock socket. To lower: out of the floor socket and forward to the panel until it locks — check for the green light (OM p. 6–7). Easiest at low airspeed; max 120 mph.",
     pin: true,
   },
 );
-part(() => sph(0.03), ["gear"], {
+part(() => cyl(0.0075, 0.012, "x", 16), ["gear"], {
   id: "parts.gear.gear-handle-safety-latch-thumb-button.017",
   parent: "jbar",
-  pos: [0, JBAR.len, 0],
+  pos: [-0.019, JBAR.len - 0.022, 0],
   color: "#1B1F23",
   name: "Gear handle safety latch (thumb button)",
   note: "Thumb-operated latch on the down socket prevents unlocking the gear unless deliberately released (OM p. 6). Not factory-fitted on s/n 1852, 1940–2050 (1962 supplement).",
   pin: true,
 });
-part(() => box(0.05, 0.06, 0.05), ["gear"], {
+part(downLockSocket, ["gear"], {
   id: "parts.gear.down-lock-socket.018",
-  pos: johnsonTip(0)
-    .add(V(0, 0.02, 0))
-    .toArray() as Vec3,
+  pos: johnsonTip(0).toArray() as Vec3,
   color: "#3F4B54",
+  solidColor: "#8E959A",
   name: "Down-lock socket",
   note: "Under the instrument panel between the seats; the handle locks in here with the gear down. The red light means the handle is not sufficiently engaged (OM p. 6).",
   pin: true,
