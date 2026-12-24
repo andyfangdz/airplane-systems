@@ -1,7 +1,7 @@
 import { act } from "@react-three/fiber";
 import { paint } from "./paint.mjs";
 import { createElement } from "react";
-import { Mesh } from "three";
+import { Color, Mesh } from "three";
 import { row, sample, writeMesh } from "./mesh.mjs";
 
 export async function airplane(meta, load, output) {
@@ -11,6 +11,7 @@ export async function airplane(meta, load, output) {
   const { useView } = await load("lib/view.ts");
   const { specGeo } = await load("lib/catalogue.ts");
   const { sysColor } = await load("lib/systems.ts");
+  const { finishMat } = await load("lib/materials.ts");
   const { CAT, TAIL_SHELLS = [], PROP, DOOR_POSE } = await source("parts/index.ts");
   const { Model } = await source("Airplane.tsx");
   // The SR22T sets the cabin skin and glass in a frame callback, after mounting.
@@ -42,6 +43,14 @@ export async function airplane(meta, load, output) {
         useView.setState({ spot });
       }
     }
+    // Interior trim and fairings ghost like the skin in X-ray but keep their own
+    // color when solid. Everything else in the skin takes the exterior white.
+    function solidColor(p, sys) {
+      const color =
+        p.solidColor ?? (p.sys && (p.fairing || p.plate) ? (p.color ?? sysColor(sys[0], "light")) : undefined);
+      if (color) return new Color(color).getHex();
+      return p.finish ? finishMat[p.finish].color.getHex() : undefined;
+    }
     const specs = new Map([...CAT.shells, ...TAIL_SHELLS, ...CAT.surfaces].map((p) => [specGeo(p), p]));
     const rows = [],
       found = new Set();
@@ -63,7 +72,7 @@ export async function airplane(meta, load, output) {
         sys,
         skin: !p.sys || !!p.fairing || !!p.axis || !!p.plate,
         color: p.color ?? sysColor(sys[0], "light"),
-        solid: p.solidColor ? parseInt(p.solidColor.slice(1), 16) : undefined,
+        solid: solidColor(p, sys),
         prop: p.parent?.startsWith("blade:") ? PROP : undefined,
       });
       entry.source = part;

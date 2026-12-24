@@ -1,6 +1,6 @@
 /** Geometry and motion of the early G6 console. The reference fixes relative
  * locations, not surveyed clearance dimensions. Keep the simulator state isolated. */
-import { Box3, Mesh, MeshBasicMaterial, Raycaster, Vector3 } from "three";
+import { Box3, DoubleSide, Mesh, MeshBasicMaterial, Raycaster, Vector3 } from "three";
 import { afterEach, expect, it } from "vitest";
 import { BREAKERS } from "@/aircraft/sr20/electrical-installation";
 import { FLOWS } from "@/aircraft/sr20/flows";
@@ -9,6 +9,7 @@ import { CAT } from "@/aircraft/sr20/parts";
 import { STACK } from "@/aircraft/sr20/parts/cabin";
 import { FUEL_SELECTOR } from "@/aircraft/sr20/parts/fuel";
 import { useSR20 } from "@/aircraft/sr20/store";
+import { SYS } from "@/aircraft/sr20/systems";
 import { namedPart, partBounds, points, worldGeometry } from "./placement-helpers";
 
 const saved = useSR20.getState();
@@ -34,6 +35,29 @@ it("puts the selector ahead of the armrest and over the two feeds and outlet (PO
   }
   for (const name of ["HOBBS hour meter", "FLIGHT hour meter", "Emergency egress hammer"]) {
     expect(armrest.containsBox(bounds(name)), name).toBe(true);
+  }
+});
+
+it("keeps the glareshield clear of both screens from the avionics view and from 30 cm above it", () => {
+  const shield = new Mesh(worldGeometry(part("Glareshield")), new MeshBasicMaterial({ side: DoubleSide }));
+  const eye = new Vector3(...SYS.find((s) => s.id === "avionics")!.cam[0]);
+  try {
+    // The lit screens drawn by Airplane.tsx, 0.211 × 0.158 m.
+    for (const [name, z] of [
+      ["PFD", -0.24],
+      ["MFD", 0.053],
+    ] as const)
+      for (const up of [0, 0.15, 0.3])
+        for (let i = -6; i <= 6; i++)
+          for (let j = -6; j <= 6; j++) {
+            const from = eye.clone().setY(eye.y + up);
+            const to = new Vector3(2.275, 0.1 + (0.079 * i) / 6, z + (0.1055 * j) / 6);
+            const ray = new Raycaster(from, to.clone().sub(from).normalize(), 0, from.distanceTo(to));
+            expect(ray.intersectObject(shield), `${name} ${i},${j} from ${up} m up`).toHaveLength(0);
+          }
+  } finally {
+    shield.geometry.dispose();
+    shield.material.dispose();
   }
 });
 

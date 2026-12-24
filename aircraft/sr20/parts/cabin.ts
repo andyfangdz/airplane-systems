@@ -20,26 +20,87 @@ part(() => sectionSlab(2.3, -0.18, 0.3, 0.97, 0.04, 2.32), ["avionics", "cabin"]
   name: "Instrument panel",
   note: "All-metal sectional panel under a composite glareshield.",
 });
-// The brow wraps over the display bezels and into the outboard cheeks
-// (POH Fig 7-4). Carry each rounded edge all the way back to the panel.
-part(
-  () =>
-    mergeGeos([
-      sectionSlab(2.24, 0.277, 0.35, 0.95, 0.2, 2.36),
-      sectionSlab(2.232, 0.212, 0.289, 0.948, 0.112, 2.29),
-      new RoundedBoxGeometry(0.148, 0.089, 0.625, 3, 0.033).translate(2.205, 0.257, 0),
-      ...[-1, 1].map((s) =>
-        new RoundedBoxGeometry(0.116, 0.077, 0.143, 3, 0.032).rotateX(s * 0.48).translate(2.222, 0.227, s * 0.319),
+/**
+ * Glareshield: one thin padded lip that arches over both displays and down around the outboard vents (POH Fig 7-4 and the
+ * N594M cockpit photograph), then rises forward to the windshield diffuser. The outline is a visual fit.
+ */
+function glareshield() {
+  // Half outlines from the centreline outboard, as [z, y]: the middle of the lip, and the forward edge under the windshield.
+  const mirror = (half: [number, number][]) =>
+    new THREE.CatmullRomCurve3(
+      [...half.slice(1).reverse(), ...half.map(([z, y]) => [-z, y] as const)].map(
+        ([z, y]) => new THREE.Vector3(0, y, z),
       ),
-    ]),
-  ["cabin"],
-  {
-    id: "parts.cabin.glareshield.002",
-    color: "#202428",
-    name: "Glareshield",
-    note: "Projects over the panel; windshield diffuser outlet runs along its base.",
-  },
-);
+      false,
+      "centripetal",
+    );
+  const lip = mirror([
+    [0, 0.244],
+    [0.14, 0.241],
+    [0.28, 0.232],
+    [0.385, 0.214],
+    [0.446, 0.18],
+    [0.474, 0.13],
+    [0.482, 0.07],
+    [0.484, 0.01],
+  ]);
+  const forward = mirror([
+    [0, 0.342],
+    [0.14, 0.34],
+    [0.26, 0.325],
+    [0.345, 0.29],
+    [0.4, 0.24],
+    [0.432, 0.17],
+    [0.45, 0.09],
+    [0.456, 0.01],
+  ]);
+  // Lip section, [x, offset outward from its middle], from the panel around the rounded aft edge.
+  const section = [
+    [2.285, -0.016],
+    [2.206, -0.016],
+    [2.196, -0.012],
+    [2.19, -0.005],
+    [2.19, 0.005],
+    [2.196, 0.012],
+    [2.206, 0.016],
+  ];
+  const rows = 72;
+  const xyz: number[] = [];
+  const index: number[] = [];
+  const width = section.length + 3;
+  for (let i = 0; i <= rows; i++) {
+    const p = lip.getPoint(i / rows);
+    const d = lip.getTangent(i / rows);
+    // The curve runs from +z to −z, so this points away from the displays.
+    const [ny, nz] = [-d.z, d.y];
+    for (const [x, r] of section) xyz.push(x, p.y + ny * r, p.z + nz * r);
+    const edge = new THREE.Vector3(2.206, p.y + ny * 0.016, p.z + nz * 0.016);
+    const front = forward.getPoint(i / rows).setX(2.34);
+    for (const t of [1 / 3, 2 / 3, 1]) xyz.push(...edge.clone().lerp(front, t).toArray());
+    if (i === rows) break;
+    for (let j = 0; j < width - 1; j++) {
+      const a = i * width + j;
+      index.push(a, a + 1, a + width, a + 1, a + width + 1, a + width);
+    }
+  }
+  // Close the two lower ends.
+  for (let j = 1; j < width - 1; j++) {
+    const end = rows * width;
+    index.push(0, j + 1, j, end, end + j, end + j + 1);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(xyz, 3));
+  g.setAttribute("uv", new THREE.Float32BufferAttribute(new Float32Array((xyz.length / 3) * 2), 2));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  return g;
+}
+part(glareshield, ["cabin"], {
+  id: "parts.cabin.glareshield.002",
+  color: "#202428",
+  name: "Glareshield",
+  note: "Projects over the panel; windshield diffuser outlet runs along its base.",
+});
 /** Prism: a profile in the x–y plane (side view) extruded across z0…z1. */
 function prism(pts: [number, number][], z0: number, z1: number) {
   const g = new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y))), {

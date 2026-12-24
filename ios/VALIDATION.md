@@ -65,6 +65,12 @@ A background actor now paints the cockpit displays. An optimized Mac harness tim
 
 All 19 iPhone and 15 Mac hosted tests passed. Eight of nine applicable iPhone UI tests passed. `testInspectorAndPartSelectionSurviveRotation` still fails while clearing the part search, as it did before this change.
 
+### Cockpits with X-ray off
+
+The SR20 glareshield was a thick block that covered the top of the PFD, on the web as well. It is now a thin lip fitted by eye to the N594M photograph. A test checks sight lines to both screens from the avionics view and from up to 30 cm above it.
+
+The export had marked interior trim, some engine parts and bare-metal spinners as exterior skin, so they turned white with X-ray off. They now use their web colors. Offscreen renders of the SR20, SR22T, C172S, C182T, DA40 and Falcon 6X overviews and cockpits, and the M20C overview, were reviewed. In the C172S, the front shoulder harness still crosses part of the PFD, as it does on the web.
+
 ## Mini G1000 and Perspective+
 
 On December 12, 2026, the C172S Avionics view ran in the [Mac Release app](Validation/g1000-mac.png) and on [iPhone 18 Pro Simulator](Validation/g1000-iphone.jpg). The [SR22T on iPhone Duo Simulator](Validation/g1000-duo.jpg) shows the Perspective+ layout. The [two screen images](Validation/g1000-perspective.jpg) show the native rendering before Metal projects it onto the panel. On the [11-inch iPad Pro in portrait](Validation/g1000-ipad.jpg), placing the readings beside the display keeps the compass and softkey row visible at the same time.

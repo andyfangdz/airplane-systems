@@ -88,6 +88,14 @@ for (const model of library) {
     assert.ok(parts.some((p) => p.name === "Left cabin door" && p.painted));
     assert.ok(parts.some((p) => p.name === "Door window" && p.solid === p.color));
   }
+  if (id === "sr20") {
+    // Interior trim keeps its own color with X-ray off, instead of the exterior white.
+    for (const name of ["Crew footwell trim", "Flap switch panel"])
+      assert.ok(
+        parts.some((p) => p.name === name && p.skin && p.solid === p.color),
+        name,
+      );
+  }
   if (["sr20", "c172s", "c182t", "da40", "m20c"].includes(id)) {
     const cowling = parts.filter((p) => p.name === "Cowling inspection region");
     assert.ok(cowling.length && cowling.every((p) => p.spotlightOnly), id + " inspection overlay");
